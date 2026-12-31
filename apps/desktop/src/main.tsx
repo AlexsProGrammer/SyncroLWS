@@ -17,6 +17,12 @@ import { initDeepLink } from './core/deep-link';
 import { getAllTools, discoverAndRegisterTools } from './registry/ToolRegistry';
 
 import { eventBus } from './core/events';
+import { installErrorHandlers } from './core/errors';
+import { ErrorBoundary } from './ui/components/ErrorBoundary';
+
+// From here on errors are logged and announced, see index.html.
+(window as unknown as { __booted: boolean }).__booted = true;
+installErrorHandlers();
 
 async function bootstrap(): Promise<void> {
   // ── PiP mode: lightweight timer window, skip full bootstrap ───────────────
@@ -111,7 +117,9 @@ async function bootstrap(): Promise<void> {
   // ── 5. Mount React ──────────────────────────────────────────────────────────
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
-      <App />
+      <ErrorBoundary name="SyncroLWS">
+        <App />
+      </ErrorBoundary>
     </React.StrictMode>,
   );
 }

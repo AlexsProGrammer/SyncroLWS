@@ -27,6 +27,10 @@ import {
   runBackupNow,
   listAvailableBackups,
   restoreFromBackup,
+  restoreBlockedReason,
+  getBackupStatus,
+  type BackupList,
+  type BackupStatus,
 } from '@/core/backup';
 import { exportWorkspace, importWorkspace, downloadJsonBundle, pickJsonBundle, type ImportPolicy } from '@/core/workspaceIO';
 import { useWorkspaceStore } from '@/store/workspaceStore';
@@ -888,6 +892,7 @@ function SyncStatusPanel(): React.ReactElement | null {
   const pendingChanges = useSyncStore((s) => s.pendingChanges);
   const lastError = useSyncStore((s) => s.lastError);
   const online = useSyncStore((s) => s.online);
+  const userToken = useSyncStore((s) => s.userToken);
   const [, force] = useState(0);
 
   // Refresh "Xs ago" labels each second.
@@ -901,7 +906,15 @@ function SyncStatusPanel(): React.ReactElement | null {
     void syncEngine.refreshPending();
   }, []);
 
-  if (!deviceToken) return null;
+  if (!deviceToken && !userToken) return null;
+
+  const uploadEverything = (): void => {
+    const question =
+      'Upload every entry of this workspace to the server again? ' +
+      'Use this on the device with the most complete data if the server has lost entries.';
+    if (!window.confirm(question)) return;
+    void syncEngine.uploadEverythingAgain();
+  };
 
   return (
     <div className="rounded-lg border border-border p-3 space-y-2">
@@ -946,22 +959,38 @@ function SyncStatusPanel(): React.ReactElement | null {
           Error: {lastError}
         </p>
       )}
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={uploadEverything}
+        disabled={!isSyncActive || inFlight || !online}
+      >
+        Upload everything again
+      </Button>
     </div>
   );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 // ── BackupSettingsPanel ───────────────────────────────────────────────────────
 
 function BackupSettingsPanel(): React.ReactElement {
   const [config, setConfig] = useState<BackupConfig>(DEFAULT_BACKUP_CONFIG);
-  const [snapshots, setSnapshots] = useState<string[]>([]);
+  const [list, setList] = useState<BackupList>({ folder: '', total_size: 0, backups: [] });
+  const [status, setStatus] = useState<BackupStatus>({ lastSuccessAt: null, lastError: null });
+  const restoreBlocked = restoreBlockedReason();
   const [busy, setBusy] = useState(false);
   const [importPolicy, setImportPolicy] = useState<ImportPolicy>('skip');
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [c, snaps] = await Promise.all([getBackupConfig(), listAvailableBackups()]);
+    const [c, s] = await Promise.all([getBackupConfig(), getBackupStatus()]);
     setConfig(c);
-    setSnapshots(snaps);
+    setStatus(s);
+    setList(await listAvailableBackups());
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -989,11 +1018,14 @@ function BackupSettingsPanel(): React.ReactElement {
     }
   };
 
-  const onRestore = async (timestamp: string): Promise<void> => {
-    if (!window.confirm(`Restore from snapshot ${timestamp}? This overwrites the current databases.`)) return;
+  const onRestore = async (name: string): Promise<void> => {
+    const question =
+      `Restore the backup ${name}? The app restarts and replaces your data with the backup. ` +
+      'The current state is kept as a "before-restore" backup.';
+    if (!window.confirm(question)) return;
     setBusy(true);
     try {
-      await restoreFromBackup(timestamp);
+      await restoreFromBackup(name);
     } finally {
       setBusy(false);
     }
@@ -1039,7 +1071,7 @@ function BackupSettingsPanel(): React.ReactElement {
         <div>
           <h2 className="text-lg font-semibold text-foreground">Backup schedule</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Snapshots copy your profile + active workspace SQLite files into <code className="rounded bg-muted px-1 text-xs">$APPDATA/backups</code>.
+            A backup holds your profile, all its workspaces and their files.
           </p>
         </div>
 
@@ -1125,24 +1157,43 @@ function BackupSettingsPanel(): React.ReactElement {
           </Button>
         </div>
 
+        {status.lastError && (
+          <p role="alert" className="rounded-lg border border-destructive p-3 text-xs text-destructive">
+            The last backup failed: {status.lastError}
+          </p>
+        )}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+          <dt className="text-muted-foreground">Last successful backup</dt>
+          <dd>{status.lastSuccessAt ? new Date(status.lastSuccessAt).toLocaleString() : 'Never'}</dd>
+          <dt className="text-muted-foreground">Folder</dt>
+          <dd className="break-all font-mono">{list.folder}</dd>
+          <dt className="text-muted-foreground">Size of all backups</dt>
+          <dd>{formatBytes(list.total_size)}</dd>
+        </dl>
+        <p className="text-xs text-muted-foreground">
+          This folder is on the same disk as your data. Copy it elsewhere to survive a disk failure.
+        </p>
+        {restoreBlocked && <p className="text-xs text-amber-600">{restoreBlocked}</p>}
+
         <div className="rounded-lg border border-border">
           <div className="border-b border-border bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
-            Snapshots ({snapshots.length})
+            Backups ({list.backups.length})
           </div>
-          {snapshots.length === 0 ? (
-            <p className="px-3 py-3 text-xs text-muted-foreground">No snapshots yet.</p>
+          {list.backups.length === 0 ? (
+            <p className="px-3 py-3 text-xs text-muted-foreground">No backups yet.</p>
           ) : (
             <ul className="max-h-64 divide-y divide-border overflow-y-auto">
-              {snapshots.map((ts) => (
-                <li key={ts} className="flex items-center justify-between px-3 py-2 text-xs">
-                  <span className="font-mono">{ts}</span>
+              {list.backups.map((b) => (
+                <li key={b.name} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                  <span className="font-mono">{b.name}</span>
+                  <span className="ml-auto text-muted-foreground">{formatBytes(b.size)}</span>
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busy}
-                    onClick={() => void onRestore(ts)}
+                    disabled={busy || restoreBlocked !== null}
+                    onClick={() => void onRestore(b.name)}
                   >
-                    Restore
+                    Restore…
                   </Button>
                 </li>
               ))}

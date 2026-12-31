@@ -36,4 +36,5 @@ describe.skipIf(!process.env['TEST_DATABASE_URL'])('sync between two devices', (
     await second.sync();
     expect(await second.store.getEntity(core.id)).toBeNull();
   });
+
 });

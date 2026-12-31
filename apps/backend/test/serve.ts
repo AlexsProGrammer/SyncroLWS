@@ -3,6 +3,7 @@
  * two-device tests in `apps/desktop`. Prints one JSON line when ready and
  * cleans up when its stdin closes.
  */
+import { createInterface } from 'node:readline';
 import { createTestDatabase, testEnv } from './database';
 
 async function main(): Promise<void> {
@@ -19,7 +20,13 @@ async function main(): Promise<void> {
     JSON.stringify({ ready: true, url: server.url, profileId: first.profileId, devices: [first, second] }),
   );
 
-  process.stdin.resume();
+  // A test can make the server lose its entries: write "lose-entities".
+  const { db } = await import('../src/db/client');
+  const { baseEntities } = await import('../src/db/schema');
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    if (line !== 'lose-entities') return;
+    void db.delete(baseEntities).then(() => console.log('lost'));
+  });
   process.stdin.on('end', () => {
     void server
       .close()

@@ -9,7 +9,9 @@ import { EntityDetailSheetHost } from './ui/components/EntityDetailSheetHost';
 import { AddAspectDialogHost } from './ui/components/AddAspectDialogHost';
 import { getTool, getToolByEntityType } from './registry/ToolRegistry';
 import { eventBus } from './core/events';
-import { startBackupScheduler } from './core/backup';
+import { announceRestoreResult, startBackupScheduler } from './core/backup';
+import { ErrorBoundary } from './ui/components/ErrorBoundary';
+import { EmptyEventsCleanup } from './ui/components/EmptyEventsCleanup';
 import { useWorkspaceStore, type WorkspaceTool } from './store/workspaceStore';
 import { useProfileStore } from './store/profileStore';
 import { useSyncStore } from './store/syncStore';
@@ -239,6 +241,7 @@ export default function App(): React.ReactElement {
       toast({ title, description: body, variant });
     };
     eventBus.on('notification:show', onNotification);
+    void announceRestoreResult().catch((err) => console.error('[backup]', err));
     return () => { eventBus.off('notification:show', onNotification); };
   }, []);
 
@@ -366,7 +369,9 @@ export default function App(): React.ReactElement {
               </div>
             </div>
           ) : (
-            renderedView
+            <ErrorBoundary key={activeView} name={headerTitle}>
+              {renderedView}
+            </ErrorBoundary>
           )}
         </div>
       </main>
@@ -374,7 +379,10 @@ export default function App(): React.ReactElement {
       {/* ── Global overlays ─────────────────────────────────────────────── */}
       <CommandPalette />
       <Toaster />
-      <EntityDetailSheetHost />
+      <ErrorBoundary name="The detail view">
+        <EntityDetailSheetHost />
+      </ErrorBoundary>
+      <EmptyEventsCleanup />
       <AddAspectDialogHost />
       <ChangePasswordDialog
         open={showForcedChange || showVoluntaryChange}

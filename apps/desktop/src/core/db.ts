@@ -41,6 +41,29 @@ export async function executeWriteAtomic(callback: () => Promise<void>): Promise
   await writeMutex.runExclusive(callback);
 }
 
+// ── Transactions ──────────────────────────────────────────────────────────────
+
+export interface Statement {
+  sql: string;
+  params?: unknown[];
+}
+
+/**
+ * Run statements on the active workspace DB in one transaction. The SQL plugin
+ * uses a connection pool, so `BEGIN` / `COMMIT` sent through `execute` could
+ * reach different connections; the Rust command holds a single one.
+ */
+export async function executeBatch(statements: Statement[]): Promise<void> {
+  if (!_currentProfileId || !_currentWorkspaceId) {
+    throw new Error('[db] No workspace database loaded.');
+  }
+  await invoke('execute_batch', {
+    profileId: _currentProfileId,
+    workspaceId: _currentWorkspaceId,
+    statements: statements.map((s) => ({ sql: s.sql, params: s.params ?? [] })),
+  });
+}
+
 // ── Profile DB ────────────────────────────────────────────────────────────────
 
 /**

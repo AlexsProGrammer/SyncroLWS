@@ -10,12 +10,7 @@ done
 
 echo "PostgreSQL is ready!"
 
-# Run database migrations
-echo "Running database migrations..."
-/app/apps/backend/run-migrations.sh
-
-sleep 2
-
+# Database migrations run inside the server start (src/db/migrate.ts).
 echo "Starting backend..."
 cd /app/apps/backend
 npm run dev

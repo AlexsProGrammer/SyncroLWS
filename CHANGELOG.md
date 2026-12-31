@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.5.0] — 2026-12-31
+
+Data protection (plan 02): no restart, click or crash should destroy data.
+
+> **Upgrading the server:** back up the database first, then rebuild the backend image. The new
+> migration runner recognises an existing database and does not run old scripts on it again.
+> If you disabled `run-migrations.sh` by hand, nothing needs to be undone; the script is gone.
+
+> **If your server lost entries** (check with the query below; anything above 0 means yes), update
+> the desktop app and use **Settings → Sync → Upload everything again** on the device with the most
+> complete data, **before** other devices do a full download.
+>
+> ```sql
+> SELECT count(*) FROM entity_aspects a
+> LEFT JOIN base_entities b ON b.id = a.entity_id WHERE b.id IS NULL;
+> ```
+
+### Fixed
+
+- Restarting the server no longer empties `base_entities`. Each SQL file now runs once, in its own transaction, recorded in `schema_migrations`; the server does not start if one fails or an applied file was changed.
+- Opening an entry no longer erases or rewrites its description. The editor saves only after a change, saves to the entry it was typed into, and shows changes that arrive from elsewhere.
+- The AI summary of a note now appears in the note.
+- A rejected input no longer leaves a half-created entry: entries and deletions are written in one transaction.
+- A removed aspect can be added again.
+- **Reset Data** deletes only the entries of that board or calendar. Entries also used elsewhere stay there, and the deletions sync.
+- **Remove Tool** no longer hides entries: it says how many there are and moves them to another board or deletes them.
+- An error after startup shows a notice instead of replacing the whole app. A crashing tool can be retried.
+
+### Changed
+
+- Backups hold the profile, all workspaces and all files, taken consistently while the app runs. Identical files are stored once. A restore is checked first, carried out while the app restarts, and keeps the previous state as `before-restore-…`.
+
+### Added
+
+- **Upload everything again** in Settings → Sync.
+- A one-time offer to delete the empty “New event” entries an earlier error left behind.
+- Last successful backup, folder and size in Settings → Backup, and a warning after a failed backup.
+- Rust tests for transactions, backup and restore; CI runs them.
+
+### Known limitations
+
+- Restoring is not offered for a profile connected to a server, until the sync engine can merge an older state safely.
+- Backups are stored on the same disk as the data.
+
 ## [0.4.0] — 2026-12-31
 
 > **Before you rebuild the backend image:** back up the database. Every container start runs

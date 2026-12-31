@@ -78,23 +78,32 @@ export function EntityDetailSheet({
   const [tagInput, setTagInput] = React.useState('');
   const [syncState, setSyncState] = React.useState<EntitySyncState>('synced');
 
+  /** Only the newest read may update the view; an older one that resolves late
+   *  would bring back an outdated text. */
+  const loadSeq = React.useRef(0);
+  const load = React.useCallback(async (id: string): Promise<HybridEntity | null | undefined> => {
+    const seq = ++loadSeq.current;
+    const h = await getEntity(id);
+    return seq === loadSeq.current ? h : undefined;
+  }, []);
+
   // Load entity when opened
   React.useEffect(() => {
     if (!open || !entityId) {
       setHybrid(null);
       return;
     }
-    void getEntity(entityId).then((h) => {
-      setHybrid(h);
-      setActiveTab(initialTab ?? 'general');
+    setActiveTab(initialTab ?? 'general');
+    void load(entityId).then((h) => {
+      if (h !== undefined) setHybrid(h);
     });
-  }, [open, entityId, initialTab]);
+  }, [open, entityId, initialTab, load]);
 
   // Keep in sync with bus events for this entity
   React.useEffect(() => {
     if (!entityId) return;
     const reload = (): void => {
-      void getEntity(entityId).then((h) => {
+      void load(entityId).then((h) => {
         if (h) setHybrid(h);
       });
       void getEntitySyncState(entityId).then(setSyncState);
@@ -113,7 +122,7 @@ export function EntityDetailSheet({
       eventBus.off('core:updated', reload);
       eventBus.off('sync:complete', reload);
     };
-  }, [entityId]);
+  }, [entityId, load]);
 
   // Initial sync-state fetch when the sheet opens.
   React.useEffect(() => {
@@ -123,16 +132,18 @@ export function EntityDetailSheet({
 
   if (!open || !entityId) return null;
 
-  const core = hybrid?.core;
-  const aspects = hybrid?.aspects ?? [];
+  // Right after a switch, `hybrid` still holds the previous entity.
+  const current = hybrid?.core.id === entityId ? hybrid : null;
+  const core = current?.core;
+  const aspects = current?.aspects ?? [];
   const presentTypes: string[] = aspects.map((a) => a.aspect_type);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
-  function patchCore(patch: Partial<EntityCore>): void {
-    if (!core) return;
-    setHybrid((h) => (h ? { ...h, core: { ...h.core, ...patch } } : h));
-    void updateCore(core.id, patch);
+  // Takes the id, so a late save cannot reach the entity shown by then.
+  function patchCore(id: string, patch: Partial<EntityCore>): void {
+    setHybrid((h) => (h?.core.id === id ? { ...h, core: { ...h.core, ...patch } } : h));
+    void updateCore(id, patch);
   }
 
   function patchAspect(aspect: EntityAspect, dataPatch: Record<string, unknown>): void {
@@ -170,13 +181,13 @@ export function EntityDetailSheet({
     if (!core) return;
     const t = tagInput.trim();
     if (!t || core.tags.includes(t)) return;
-    patchCore({ tags: [...core.tags, t] });
+    patchCore(core.id, { tags: [...core.tags, t] });
     setTagInput('');
   }
 
   function removeTag(tag: string): void {
     if (!core) return;
-    patchCore({ tags: core.tags.filter((t) => t !== tag) });
+    patchCore(core.id, { tags: core.tags.filter((t) => t !== tag) });
   }
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -194,12 +205,12 @@ export function EntityDetailSheet({
               {/* Color swatch button */}
               <ColorPicker
                 value={core?.color ?? '#6366f1'}
-                onChange={(c) => patchCore({ color: c })}
+                onChange={(c) => core && patchCore(core.id, { color: c })}
               />
               <div className="flex-1 space-y-2">
                 <Input
                   value={core?.title ?? ''}
-                  onChange={(e) => patchCore({ title: e.target.value })}
+                  onChange={(e) => core && patchCore(core.id, { title: e.target.value })}
                   placeholder="Untitled"
                   className="border-0 px-0 text-lg font-semibold focus-visible:ring-0"
                 />
@@ -319,29 +330,32 @@ export function EntityDetailSheet({
                 <div className="flex min-h-0 flex-1 flex-col">
                   <label className="text-xs font-medium text-muted-foreground">Description</label>
                   <div className="mt-1 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-input bg-transparent">
-                    <RichTextEditor
-                      contentJson={core?.description_json}
-                      contentMd={core?.description ?? ''}
-                      placeholder="Describe this entity…"
-                      minHeight={120}
-                      autosaveMs={600}
-                      showToolbar
-                      features={{
-                        wikiLinks: false,
-                        tagHighlight: false,
-                        taskList: true,
-                        typography: true,
-                        highlight: true,
-                        link: true,
-                      }}
-                      className="flex-1 overflow-y-auto"
-                      onChange={({ content_md, content_json }) => {
-                        patchCore({
-                          description: content_md,
-                          description_json: content_json,
-                        });
-                      }}
-                    />
+                    {core && (
+                      <RichTextEditor
+                        key={core.id}
+                        contentJson={core.description_json}
+                        contentMd={core.description}
+                        placeholder="Describe this entity…"
+                        minHeight={120}
+                        autosaveMs={600}
+                        showToolbar
+                        features={{
+                          wikiLinks: false,
+                          tagHighlight: false,
+                          taskList: true,
+                          typography: true,
+                          highlight: true,
+                          link: true,
+                        }}
+                        className="flex-1 overflow-y-auto"
+                        onChange={({ content_md, content_json }) => {
+                          patchCore(core.id, {
+                            description: content_md,
+                            description_json: content_json,
+                          });
+                        }}
+                      />
+                    )}
                   </div>
                 </div>
                 <div>

@@ -26,6 +26,17 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'create_workspace_folder':
       case 'get_workspace_path':
         return `/test/profiles/${profileUuid}/workspaces/${workspaceUuid}`;
+      case 'execute_batch': {
+        const { profileId, workspaceId, statements } = args as unknown as {
+          profileId: string;
+          workspaceId: string;
+          statements: { sql: string; params: unknown[] }[];
+        };
+        // `setup.ts` and the plugin mock must share one module instance.
+        const { runBatch: run } = await import('./db');
+        run(`sqlite:/test/profiles/${profileId}/workspaces/${workspaceId}/data.sqlite`, statements);
+        return undefined;
+      }
       default:
         throw new Error(`[test] no fake for Tauri command "${command}"`);
     }

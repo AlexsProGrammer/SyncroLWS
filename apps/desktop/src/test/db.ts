@@ -4,7 +4,10 @@
  */
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
-const databases = new Map<string, DatabaseSync>();
+// On `globalThis`, because `vi.resetModules()` gives the plugin mock a fresh
+// copy of this file and the `invoke` mock must see the same databases.
+const shared = globalThis as { __testDatabases?: Map<string, DatabaseSync> };
+const databases = (shared.__testDatabases ??= new Map<string, DatabaseSync>());
 
 /** The plugin binds JS values; SQLite itself only knows a few types. */
 function bind(params: readonly unknown[]): SQLInputValue[] {
@@ -43,6 +46,20 @@ export default class Database {
 
   async close(): Promise<boolean> {
     return true;
+  }
+}
+
+/** Stand-in for the Rust `execute_batch` command: all statements or none. */
+export function runBatch(path: string, statements: { sql: string; params: unknown[] }[]): void {
+  const db = databases.get(path);
+  if (!db) throw new Error(`[test] no database at ${path}`);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const s of statements) db.prepare(normalise(s.sql)).run(...bind(s.params));
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
   }
 }
 

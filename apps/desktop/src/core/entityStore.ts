@@ -15,7 +15,7 @@
  * `core:*` and `aspect:*` event-bus events are the only update channel.
  */
 
-import { getWorkspaceDB } from './db';
+import { executeBatch, getWorkspaceDB, type Statement } from './db';
 import { eventBus } from './events';
 import { useSyncStore } from '@/store/syncStore';
 import { useWorkspaceStore } from '@/store/workspaceStore';
@@ -192,7 +192,6 @@ export interface CreateEntityInput {
 /** Create a new base entity, optionally seeding it with aspects. */
 export async function createEntity(input: CreateEntityInput): Promise<HybridEntity> {
   assertCanMutate();
-  const db = getWorkspaceDB();
   const now = nowIso();
   const core: EntityCore = {
     id: uuid(),
@@ -211,29 +210,29 @@ export async function createEntity(input: CreateEntityInput): Promise<HybridEnti
   // Phase F: legacy `type` / `payload` / `metadata` columns have been dropped.
   // Aspect data lives exclusively in `entity_aspects`.
 
-  await db.execute(
-    `INSERT INTO base_entities
-       (id, title, description, description_json, color, icon, tags, parent_id, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-    [
-      core.id,
-      core.title,
-      core.description,
-      core.description_json ?? null,
-      core.color,
-      core.icon,
-      JSON.stringify(core.tags),
-      core.parent_id,
-      core.created_at,
-      core.updated_at,
-    ],
-  );
+  // Validate everything before the first write, then write all or nothing.
+  const aspects = (input.aspects ?? []).map((a) => buildAspect(core.id, a));
 
-  const aspects: EntityAspect[] = [];
-  for (const a of input.aspects ?? []) {
-    const aspect = await insertAspect(core.id, a);
-    aspects.push(aspect);
-  }
+  await executeBatch([
+    {
+      sql: `INSERT INTO base_entities
+              (id, title, description, description_json, color, icon, tags, parent_id, created_at, updated_at, deleted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      params: [
+        core.id,
+        core.title,
+        core.description,
+        core.description_json ?? null,
+        core.color,
+        core.icon,
+        JSON.stringify(core.tags),
+        core.parent_id,
+        core.created_at,
+        core.updated_at,
+      ],
+    },
+    ...aspects.map(insertStatement),
+  ]);
 
   eventBus.emit('core:created', { core, aspects });
   notifyDirty();
@@ -303,51 +302,53 @@ export async function updateCore(id: string, patch: CoreUpdate): Promise<EntityC
 /** Soft-delete an entity and all of its aspects. */
 export async function softDeleteEntity(id: string): Promise<void> {
   assertCanMutate();
-  const db = getWorkspaceDB();
   const now = nowIso();
-  await db.execute(
-    `UPDATE base_entities SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?`,
-    [now, now, id],
-  );
-  await db.execute(
-    `UPDATE entity_aspects SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE entity_id = ? AND deleted_at IS NULL`,
-    [now, now, id],
-  );
+  await executeBatch([
+    {
+      sql: `UPDATE base_entities SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?`,
+      params: [now, now, id],
+    },
+    {
+      sql: `UPDATE entity_aspects SET deleted_at = ?, updated_at = ?, dirty = 1
+             WHERE entity_id = ? AND deleted_at IS NULL`,
+      params: [now, now, id],
+    },
+  ]);
   eventBus.emit('core:deleted', { id });
   notifyDirty();
 }
 
 // ── Aspect CRUD ──────────────────────────────────────────────────────────────
 
-async function insertAspect(
-  entity_id: string,
-  input: {
-    aspect_type: AspectType;
-    data?: Record<string, unknown>;
-    tool_instance_id?: string | null;
-    sort_order?: number;
-  },
-): Promise<EntityAspect> {
-  const db = getWorkspaceDB();
+interface AspectInput {
+  aspect_type: AspectType;
+  data?: Record<string, unknown>;
+  tool_instance_id?: string | null;
+  sort_order?: number;
+}
+
+/** A validated aspect that is not stored yet. */
+function buildAspect(entity_id: string, input: AspectInput): EntityAspect {
   const now = nowIso();
-  const data = validateAspectData(input.aspect_type, input.data ?? {});
-  const aspect: EntityAspect = {
+  return {
     id: uuid(),
     entity_id,
     aspect_type: input.aspect_type,
-    data,
+    data: validateAspectData(input.aspect_type, input.data ?? {}),
     tool_instance_id: input.tool_instance_id ?? null,
     sort_order: input.sort_order ?? 0,
     created_at: now,
     updated_at: now,
     deleted_at: null,
   };
+}
 
-  await db.execute(
-    `INSERT INTO entity_aspects
-       (id, entity_id, aspect_type, data, tool_instance_id, sort_order, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-    [
+function insertStatement(aspect: EntityAspect): Statement {
+  return {
+    sql: `INSERT INTO entity_aspects
+            (id, entity_id, aspect_type, data, tool_instance_id, sort_order, created_at, updated_at, deleted_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+    params: [
       aspect.id,
       aspect.entity_id,
       aspect.aspect_type,
@@ -357,20 +358,42 @@ async function insertAspect(
       aspect.created_at,
       aspect.updated_at,
     ],
-  );
+  };
+}
 
+/**
+ * Store an aspect. A removed one keeps its row (and its place in the unique
+ * index), so adding it again restores that row with the new data. Its id and
+ * revision stay, which lets the change sync as an ordinary edit.
+ */
+async function insertAspect(entity_id: string, input: AspectInput): Promise<EntityAspect> {
+  const db = getWorkspaceDB();
+  const aspect = buildAspect(entity_id, input);
+  const removed = await db.select<{ id: string; created_at: string }[]>(
+    `SELECT id, created_at FROM entity_aspects
+      WHERE entity_id = ? AND aspect_type = ? AND IFNULL(tool_instance_id, '') = ?
+        AND deleted_at IS NOT NULL LIMIT 1`,
+    [entity_id, aspect.aspect_type, aspect.tool_instance_id ?? ''],
+  );
+  if (removed[0]) {
+    await db.execute(
+      `UPDATE entity_aspects
+          SET data = ?, sort_order = ?, updated_at = ?, deleted_at = NULL, dirty = 1
+        WHERE id = ?`,
+      [JSON.stringify(aspect.data), aspect.sort_order, aspect.updated_at, removed[0].id],
+    );
+    return { ...aspect, id: removed[0].id, created_at: removed[0].created_at };
+  }
+
+  const statement = insertStatement(aspect);
+  await db.execute(statement.sql, statement.params);
   return aspect;
 }
 
 /** Add a new aspect to an existing entity. Emits `aspect:added`. */
 export async function addAspect(
   entity_id: string,
-  input: {
-    aspect_type: AspectType;
-    data?: Record<string, unknown>;
-    tool_instance_id?: string | null;
-    sort_order?: number;
-  },
+  input: AspectInput,
 ): Promise<EntityAspect> {
   assertCanMutate();
   const aspect = await insertAspect(entity_id, input);
@@ -645,6 +668,112 @@ export async function listRelations(
     params,
   );
   return rows.map(rowToRelation);
+}
+
+// ── Tool instance data ───────────────────────────────────────────────────────
+
+export interface ToolInstanceUsage {
+  /** Live aspects on this tool instance. */
+  total: number;
+  byType: Partial<Record<AspectType, number>>;
+  /** Of those entries, how many live on elsewhere, by the type they have there. */
+  keptElsewhere: Partial<Record<AspectType, number>>;
+}
+
+function toCounts(rows: { aspect_type: string; n: number }[]): Partial<Record<AspectType, number>> {
+  return Object.fromEntries(rows.map((r) => [r.aspect_type, r.n]));
+}
+
+const LIVE_ON_INSTANCE = `
+  FROM entity_aspects a
+  INNER JOIN base_entities b ON b.id = a.entity_id AND b.deleted_at IS NULL
+  WHERE a.tool_instance_id = ? AND a.deleted_at IS NULL`;
+
+/** What resetting or removing a tool instance would touch. */
+export async function getToolInstanceUsage(toolInstanceId: string): Promise<ToolInstanceUsage> {
+  const db = getWorkspaceDB();
+  const byType = await db.select<{ aspect_type: string; n: number }[]>(
+    `SELECT a.aspect_type AS aspect_type, COUNT(*) AS n ${LIVE_ON_INSTANCE} GROUP BY a.aspect_type`,
+    [toolInstanceId],
+  );
+  const kept = await db.select<{ aspect_type: string; n: number }[]>(
+    `SELECT o.aspect_type AS aspect_type, COUNT(DISTINCT o.entity_id) AS n
+       FROM entity_aspects o
+      WHERE o.deleted_at IS NULL AND IFNULL(o.tool_instance_id, '') <> ?
+        AND o.entity_id IN (SELECT a.entity_id ${LIVE_ON_INSTANCE})
+      GROUP BY o.aspect_type`,
+    [toolInstanceId, toolInstanceId],
+  );
+  return {
+    total: byType.reduce((sum, r) => sum + r.n, 0),
+    byType: toCounts(byType),
+    keptElsewhere: toCounts(kept),
+  };
+}
+
+async function liveAspectsOn(toolInstanceId: string): Promise<AspectRow[]> {
+  return getWorkspaceDB().select<AspectRow[]>(
+    `SELECT a.* ${LIVE_ON_INSTANCE}`,
+    [toolInstanceId],
+  );
+}
+
+/**
+ * Delete the data of one tool instance. An entry that is also used elsewhere
+ * only loses its aspect here; the others are deleted as a whole.
+ */
+export async function deleteToolInstanceData(toolInstanceId: string): Promise<void> {
+  assertCanMutate();
+  const db = getWorkspaceDB();
+  for (const aspect of await liveAspectsOn(toolInstanceId)) {
+    await removeAspect(aspect.id);
+    const rest = await db.select<{ n: number }[]>(
+      `SELECT COUNT(*) AS n FROM entity_aspects WHERE entity_id = ? AND deleted_at IS NULL`,
+      [aspect.entity_id],
+    );
+    if (rest[0]?.n === 0) await softDeleteEntity(aspect.entity_id);
+  }
+}
+
+/** Move all entries of one tool instance to another instance of the same tool. */
+export async function moveToolInstanceData(fromId: string, toId: string): Promise<void> {
+  assertCanMutate();
+  const db = getWorkspaceDB();
+  for (const row of await liveAspectsOn(fromId)) {
+    const target = await db.select<{ deleted_at: string | null }[]>(
+      `SELECT deleted_at FROM entity_aspects
+        WHERE entity_id = ? AND aspect_type = ? AND tool_instance_id = ? LIMIT 1`,
+      [row.entity_id, row.aspect_type, toId],
+    );
+    if (!target[0]) {
+      await updateAspect(row.id, { tool_instance_id: toId });
+      continue;
+    }
+    // The entry has had a place on the target already: only one row is allowed.
+    if (target[0].deleted_at) {
+      const moved = rowToAspect(row);
+      await addAspect(row.entity_id, { ...moved, tool_instance_id: toId });
+    }
+    await removeAspect(row.id);
+  }
+}
+
+// ── Cleanup of half-created entries ──────────────────────────────────────────
+
+/**
+ * Entries left behind by an earlier bug in `createEntity`: titled "New event",
+ * without any aspect, description or relation.
+ */
+export async function findEmptyEvents(): Promise<string[]> {
+  const rows = await getWorkspaceDB().select<{ id: string }[]>(
+    `SELECT b.id AS id FROM base_entities b
+      WHERE b.deleted_at IS NULL AND b.title = 'New event' AND b.description = ''
+        AND NOT EXISTS (SELECT 1 FROM entity_aspects a
+                         WHERE a.entity_id = b.id AND a.deleted_at IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM entity_relations r
+                         WHERE r.from_entity_id = b.id OR r.to_entity_id = b.id)`,
+  );
+  return rows.map((r) => r.id);
 }
 
 // ── Workspace tool instances ─────────────────────────────────────────────────

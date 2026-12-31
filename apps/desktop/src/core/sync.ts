@@ -736,6 +736,20 @@ export const syncEngine = {
     await runSyncCycle();
   },
 
+  /**
+   * Repair for a server that lost rows: mark every row of the active workspace
+   * for upload, then sync. The server takes rows it no longer has; rows it
+   * holds in a newer version are pulled first and stay as they are.
+   */
+  async uploadEverythingAgain(): Promise<void> {
+    const db = getWorkspaceDB();
+    for (const table of ['base_entities', 'entity_aspects', 'entity_relations']) {
+      await db.execute(`UPDATE ${table} SET dirty = 1`);
+    }
+    await this.refreshPending();
+    await runSyncCycle();
+  },
+
   /** Initial pending count helper for the Settings UI. */
   async refreshPending(): Promise<void> {
     try {

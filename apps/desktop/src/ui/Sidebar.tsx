@@ -3,6 +3,8 @@ import { cn } from '@/lib/utils';
 import { eventBus } from '@/core/events';
 import { getAllTools, getTool, type Tool } from '@/registry/ToolRegistry';
 import { getDB, getWorkspaceDB } from '@/core/db';
+import { deleteToolInstanceData, moveToolInstanceData } from '@/core/entityStore';
+import { ToolDataDialog } from './components/ToolDataDialog';
 import { useProfileStore, type Profile } from '@/store/profileStore';
 import { invoke } from '@tauri-apps/api/core';
 import { transferWorkspaceToProfile } from '@/core/workspaceIO';
@@ -941,13 +943,23 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
 
   const [editShortcutToolId, setEditShortcutToolId] = useState<string | null>(null);
   const [shortcutInput, setShortcutInput] = useState('');
-  const [confirmResetTool, setConfirmResetTool] = useState<{ id: string; toolId: string; name: string } | null>(null);
+  const [toolDialog, setToolDialog] = useState<{
+    mode: 'reset' | 'remove';
+    id: string;
+    toolId: string;
+    name: string;
+  } | null>(null);
 
-  const handleRemoveTool = async (toolInstanceId: string): Promise<void> => {
+  /** Deletes or moves the entries of a tool instance, then removes it. */
+  const handleRemoveTool = async (toolInstanceId: string, moveTo: string | null): Promise<void> => {
+    setToolDialog(null);
     if (!activeWorkspaceId) return;
     try {
-      const db = getWorkspaceDB();
-      await db.execute(`DELETE FROM workspace_tools WHERE id = ?`, [toolInstanceId]);
+      // First the entries: if this fails, the tool stays and nothing is hidden.
+      if (moveTo) await moveToolInstanceData(toolInstanceId, moveTo);
+      else await deleteToolInstanceData(toolInstanceId);
+
+      await getWorkspaceDB().execute(`DELETE FROM workspace_tools WHERE id = ?`, [toolInstanceId]);
       eventBus.emit('workspace:tool-removed', {
         workspaceId: activeWorkspaceId,
         toolInstanceId,
@@ -955,47 +967,12 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       void loadWorkspaceTools();
     } catch (err) {
       console.error('[sidebar] remove tool failed:', err);
-    }
-  };
-
-  const handleResetTool = async (toolInstanceId: string, toolId: string): Promise<void> => {
-    if (!activeWorkspaceId) return;
-    try {
-      const db = getWorkspaceDB();
-      const tool = enabledTools.find((t) => t.id === toolId);
-      if (tool?.entityTypes) {
-        // Phase F: legacy `base_entities.type` column is gone — entity ↔ tool
-        // mapping now lives on `entity_aspects.aspect_type`.
-        for (const entityType of tool.entityTypes) {
-          await db.execute(
-            `DELETE FROM base_entities
-              WHERE id IN (SELECT entity_id FROM entity_aspects WHERE aspect_type = ?)`,
-            [entityType],
-          );
-          await db.execute(
-            `DELETE FROM entity_aspects WHERE aspect_type = ?`,
-            [entityType],
-          );
-        }
-      }
-      // Remove the tool instance
-      await db.execute(`DELETE FROM workspace_tools WHERE id = ?`, [toolInstanceId]);
-      eventBus.emit('workspace:tool-removed', {
-        workspaceId: activeWorkspaceId,
-        toolInstanceId,
-      });
-      void loadWorkspaceTools();
-      // Trigger view refresh
-      eventBus.emit('core:deleted', { id: '_reset_' });
       eventBus.emit('notification:show', {
-        title: 'Tool Reset',
-        body: `All data for "${tool?.name ?? toolId}" has been removed.`,
-        type: 'info',
+        title: 'The tool was not removed',
+        body: err instanceof Error ? err.message : String(err),
+        type: 'error',
       });
-    } catch (err) {
-      console.error('[sidebar] reset tool failed:', err);
     }
-    setConfirmResetTool(null);
   };
 
   const handleSaveShortcut = async (): Promise<void> => {
@@ -1204,14 +1181,14 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
-                          onClick={() => void handleRemoveTool(wt.id)}
+                          onClick={() => setToolDialog({ mode: 'remove', id: wt.id, toolId: wt.tool_id, name: wt.name })}
                         >
                           <IconPlus className="mr-2 h-3.5 w-3.5 rotate-45" />
                           Remove Tool
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           className="text-destructive focus:text-destructive"
-                          onClick={() => setConfirmResetTool({ id: wt.id, toolId: wt.tool_id, name: wt.name })}
+                          onClick={() => setToolDialog({ mode: 'reset', id: wt.id, toolId: wt.tool_id, name: wt.name })}
                         >
                           <IconTrash className="mr-2 h-3.5 w-3.5" />
                           Reset Data
@@ -1435,32 +1412,19 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
         </DialogContent>
       </Dialog>
 
-      {/* ── Reset Confirmation Dialog ──────────────────────────────────── */}
-      <Dialog open={confirmResetTool !== null} onOpenChange={(v) => !v && setConfirmResetTool(null)}>
-        <DialogContent className="max-w-xs">
-          <DialogHeader>
-            <DialogTitle>Reset Tool Data</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 mt-2">
-            <p className="text-sm text-muted-foreground">
-              This will permanently delete all data for <strong>{confirmResetTool?.name}</strong> and remove the tool from this workspace.
-              This action cannot be undone.
-            </p>
-            <div className="flex gap-2">
-              <Button
-                variant="destructive"
-                onClick={() => confirmResetTool && void handleResetTool(confirmResetTool.id, confirmResetTool.toolId)}
-                className="flex-1"
-              >
-                Reset & Remove
-              </Button>
-              <Button variant="outline" onClick={() => setConfirmResetTool(null)} className="flex-1">
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {/* ── Reset / Remove Tool Dialog ─────────────────────────────────── */}
+      {toolDialog && (
+        <ToolDataDialog
+          key={toolDialog.id}
+          mode={toolDialog.mode}
+          tool={toolDialog}
+          targets={workspaceTools.filter(
+            (wt) => wt.tool_id === toolDialog.toolId && wt.id !== toolDialog.id,
+          )}
+          onConfirm={(moveTo) => void handleRemoveTool(toolDialog.id, moveTo)}
+          onCancel={() => setToolDialog(null)}
+        />
+      )}
 
       {/* ── Workspace Rename Dialog ────────────────────────────────────── */}
       <Dialog open={renameWs !== null} onOpenChange={(v) => !v && setRenameWs(null)}>

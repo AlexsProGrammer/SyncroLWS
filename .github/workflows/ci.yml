@@ -53,5 +53,5 @@ jobs:
       # Tauri embeds the built UI at compile time.
       - run: npm ci
       - run: npm run vite:build -w desktop
-      - run: cargo check --locked
+      - run: cargo test --locked
         working-directory: apps/desktop/src-tauri

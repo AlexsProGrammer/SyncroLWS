@@ -44,7 +44,7 @@ pub async fn get_active_window() -> Result<String, String> {
 }
 
 /// Validates a UUID string (loose: 36 chars, hex digits + hyphens).
-fn validate_uuid(uuid: &str) -> Result<(), String> {
+pub(crate) fn validate_uuid(uuid: &str) -> Result<(), String> {
     if uuid.len() != 36
         || uuid
             .chars()

@@ -4,15 +4,17 @@ import { env } from './config/env';
 
 import { app, appRouter } from './app';
 import { bootstrapAdmin } from './bootstrap';
+import { runMigrations } from './db/migrate';
 
-bootstrapAdmin()
+runMigrations(env.DATABASE_URL)
+  .then(bootstrapAdmin)
   .then(() => {
     app.listen(env.PORT, () => {
       console.log(`[backend] Listening on http://localhost:${env.PORT}`);
     });
   })
   .catch((err) => {
-    console.error('[backend] Bootstrap failed:', err);
+    console.error('[backend] Startup failed:', err);
     process.exit(1);
   });
 

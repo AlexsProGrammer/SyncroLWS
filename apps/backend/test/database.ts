@@ -6,11 +6,8 @@
  * CREATE/DROP DATABASE; no test ever reads or writes its tables.
  */
 import { randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
 import { Client } from 'pg';
-
-const MIGRATIONS_DIR = path.join(__dirname, '..', 'drizzle');
+import { runMigrations } from '../src/db/migrate';
 
 async function run(connectionString: string, statements: string[]): Promise<void> {
   const client = new Client({ connectionString });
@@ -22,7 +19,10 @@ async function run(connectionString: string, statements: string[]): Promise<void
   }
 }
 
-export async function createTestDatabase(): Promise<{ url: string; drop: () => Promise<void> }> {
+export async function createTestDatabase({ migrate = true } = {}): Promise<{
+  url: string;
+  drop: () => Promise<void>;
+}> {
   const serverUrl = process.env['TEST_DATABASE_URL'];
   if (!serverUrl) {
     throw new Error(
@@ -37,11 +37,7 @@ export async function createTestDatabase(): Promise<{ url: string; drop: () => P
   url.pathname = `/${name}`;
 
   await run(serverUrl, [`CREATE DATABASE ${name}`]);
-  const migrations = readdirSync(MIGRATIONS_DIR)
-    .filter((file) => file.endsWith('.sql'))
-    .sort()
-    .map((file) => readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8'));
-  await run(url.toString(), migrations);
+  if (migrate) await runMigrations(url.toString());
 
   return {
     url: url.toString(),

@@ -26,8 +26,9 @@ export async function startTwoDevices() {
   child.stderr.on('data', (chunk) => (stderr += chunk));
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
 
+  const output = createInterface({ input: child.stdout });
   const info = await new Promise<ServerInfo>((resolve, reject) => {
-    createInterface({ input: child.stdout }).on('line', (line) => {
+    output.on('line', (line) => {
       if (line.startsWith('{"ready":true')) resolve(JSON.parse(line) as ServerInfo);
     });
     child.once('exit', (code) => reject(new Error(`test backend exited (${code}):\n${stderr}`)));
@@ -40,6 +41,10 @@ export async function startTwoDevices() {
     const db = await import('@/core/db');
     const store = await import('@/core/entityStore');
     const { syncEngine } = await import('@/core/sync');
+    const failOnError = () => {
+      const { lastError } = useSyncStore.getState();
+      if (lastError) throw new Error(`[device ${index}] sync failed: ${lastError}`);
+    };
     const { useSyncStore } = await import('@/store/syncStore');
 
     // Separate profile folders, or both devices would share the fake files.
@@ -56,8 +61,11 @@ export async function startTwoDevices() {
       store,
       async sync() {
         await syncEngine.syncNow();
-        const { lastError } = useSyncStore.getState();
-        if (lastError) throw new Error(`[device ${index}] sync failed: ${lastError}`);
+        failOnError();
+      },
+      async uploadEverythingAgain() {
+        await syncEngine.uploadEverythingAgain();
+        failOnError();
       },
     };
   }
@@ -65,6 +73,19 @@ export async function startTwoDevices() {
   return {
     first: await openDevice(0),
     second: await openDevice(1),
+    /** Delete all entries on the server, as the old migration script did. */
+    async loseServerEntities() {
+      const done = new Promise<void>((resolve) => {
+        const listen = (line: string) => {
+          if (line !== 'lost') return;
+          output.off('line', listen);
+          resolve();
+        };
+        output.on('line', listen);
+      });
+      child.stdin.write('lose-entities\n');
+      await done;
+    },
     async stop() {
       child.stdin.end();
       await exited;
