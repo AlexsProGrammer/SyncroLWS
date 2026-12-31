@@ -27,9 +27,12 @@
           '<p style="margin:.75rem 0 0;font-size:.75rem;color:#94a3b8">Open DevTools (F12) for the full stack trace.</p>' +
           '</div>';
       }
-      window.onerror = showBootstrapError;
+      // Only until main.tsx runs. After that an error must not replace the app.
+      window.onerror = function(msg, src, line, col, err) {
+        if (!window.__booted) showBootstrapError(msg, src, line, col, err);
+      };
       window.addEventListener('unhandledrejection', function(e) {
-        showBootstrapError(null, null, null, null, e.reason);
+        if (!window.__booted) showBootstrapError(null, null, null, null, e.reason);
       });
     </script>
 

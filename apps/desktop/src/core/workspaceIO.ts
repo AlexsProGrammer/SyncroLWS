@@ -17,6 +17,7 @@ import Database from '@tauri-apps/plugin-sql';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentProfileId, getCurrentWorkspaceId, getWorkspaceDB } from './db';
 import { eventBus } from './events';
+import { reidentifyWorkspace } from './reidentify';
 import type { Workspace } from '@/store/workspaceStore';
 
 export const EXPORT_BUNDLE_VERSION = 1 as const;
@@ -55,7 +56,7 @@ export async function exportWorkspace(): Promise<WorkspaceExportBundle> {
     db.select<Record<string, unknown>[]>(`SELECT * FROM entity_aspects`),
     db.select<Record<string, unknown>[]>(`SELECT * FROM entity_relations`),
     db.select<Record<string, unknown>[]>(`SELECT * FROM local_files`),
-    db.select<Record<string, unknown>[]>(`SELECT * FROM workspace_tools`).catch(() => []),
+    db.select<Record<string, unknown>[]>(`SELECT * FROM workspace_tools WHERE deleted_at IS NULL`).catch(() => []),
   ]);
 
   return {
@@ -99,6 +100,9 @@ interface InsertSpec {
 }
 
 function buildInsert(table: string, row: Record<string, unknown>, replace: boolean): { sql: string; values: unknown[] } {
+  // Imported rows are new on this device: they still have to be uploaded.
+  if ('dirty' in row) row = { ...row, dirty: 1, revision: 0 };
+  if ('base_json' in row) row = { ...row, base_json: null };
   const cols = Object.keys(row);
   const placeholders = cols.map(() => '?').join(', ');
   const verb = replace ? 'INSERT OR REPLACE' : 'INSERT';
@@ -227,6 +231,17 @@ export interface TransferParams {
 export async function transferWorkspaceToProfile(params: TransferParams): Promise<void> {
   const { sourceWorkspaceId, workspaceMeta, sourceProfileId, targetProfileId, targetProfilePath, mode } = params;
 
+  if (mode === 'move') {
+    const { useWorkspaceStore } = await import('@/store/workspaceStore');
+    const role = useWorkspaceStore
+      .getState()
+      .membership.find((m) => m.workspace_id === sourceWorkspaceId)?.role;
+    // Moving deletes the source, which for a shared workspace means for everyone.
+    if (role && role !== 'removed') {
+      throw new Error('A shared workspace can only be copied, not moved.');
+    }
+  }
+
   const destWorkspaceId = mode === 'copy' ? crypto.randomUUID() : sourceWorkspaceId;
 
   // 1. Rust copies the raw SQLite + files on disk
@@ -237,9 +252,11 @@ export async function transferWorkspaceToProfile(params: TransferParams): Promis
     dstWorkspaceUuid: destWorkspaceId,
   });
 
+  await reidentifyWorkspace(targetProfileId, destWorkspaceId);
+
   // 2. Open the target profile DB and insert the workspace row
   const targetDb = await Database.load(`sqlite:${targetProfilePath}/data.sqlite`);
-  try {
+  {
     const sortRows = await targetDb.select<{ next: number }[]>(
       `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM workspaces WHERE deleted_at IS NULL`,
     );
@@ -260,9 +277,6 @@ export async function transferWorkspaceToProfile(params: TransferParams): Promis
         now,
       ],
     );
-  } finally {
-    // Don't hold on to the foreign DB connection
-    await targetDb.close().catch(() => {});
   }
 
   // 3. For a move, soft-delete the source using the store (handles active-workspace switch)

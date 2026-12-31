@@ -1,16 +1,4 @@
-import {
-  pgTable,
-  uuid,
-  text,
-  jsonb,
-  integer,
-  bigint,
-  timestamp,
-  boolean,
-  index,
-  uniqueIndex,
-  primaryKey,
-} from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, jsonb, integer, bigint, timestamp, boolean, index, uniqueIndex, primaryKey } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 // ── global revision sequence ─────────────────────────────────────────────────
@@ -125,7 +113,37 @@ export const files = pgTable('files', {
   minio_path: text('minio_path').notNull(),
   mime_type: text('mime_type').notNull().default('application/octet-stream'),
   size_bytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+  /** Unused since `file_refs`; kept because migrations are additive. */
   reference_count: integer('reference_count').notNull().default(1),
+  orphaned_at: timestamp('orphaned_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ── file_refs (who holds which file) ────────────────────────────────────────
+// `workspace_id` is '' for uploads by older clients that did not send one.
+export const fileRefs = pgTable(
+  'file_refs',
+  {
+    hash: text('hash').notNull(),
+    workspace_id: text('workspace_id').notNull(),
+    profile_id: text('profile_id').notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.hash, t.workspace_id, t.profile_id] }) }),
+);
+
+// ── upload_sessions (chunked uploads in progress) ──────────────────────────
+export const uploadSessions = pgTable('upload_sessions', {
+  id: uuid('id').primaryKey(),
+  /** Device or user id; a session is only visible to its caller. */
+  caller: text('caller').notNull(),
+  workspace_id: text('workspace_id').notNull().default(''),
+  hash: text('hash').notNull(),
+  total_size: bigint('total_size', { mode: 'number' }).notNull(),
+  chunk_size: integer('chunk_size').notNull(),
+  chunk_count: integer('chunk_count').notNull(),
+  mime_type: text('mime_type').notNull(),
+  received: integer('received').array().notNull().default(sql`'{}'`),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -145,6 +163,8 @@ export const users = pgTable(
     must_change_password: boolean('must_change_password').notNull().default(false),
     disabled_at: timestamp('disabled_at', { withTimezone: true }),
     created_by: uuid('created_by'),
+    /** Part of every user token; raising it signs the user out everywhere. */
+    token_version: integer('token_version').notNull().default(0),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -161,6 +181,8 @@ export const devices = pgTable(
     name: text('name').notNull(),
     profile_id: text('profile_id').notNull(),
     token_hash: text('token_hash').notNull(),
+    /** Still accepted after a renewal, until the new token is first used. */
+    previous_token_hash: text('previous_token_hash'),
     last_seen_at: timestamp('last_seen_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     revoked_at: timestamp('revoked_at', { withTimezone: true }),
@@ -190,6 +212,11 @@ export const shareLinks = pgTable(
     expires_at: timestamp('expires_at', { withTimezone: true }),
     revoked_at: timestamp('revoked_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    created_by_user_id: uuid('created_by_user_id'),
+    created_by_device_id: uuid('created_by_device_id'),
+    submission_count: integer('submission_count').notNull().default(0),
+    upload_count: integer('upload_count').notNull().default(0),
+    upload_bytes: bigint('upload_bytes', { mode: 'number' }).notNull().default(0),
   },
   (t) => ({
     parentIdx: index('share_links_parent_idx').on(t.parent_entity_id),
@@ -286,6 +313,7 @@ export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type DeviceRow = typeof devices.$inferSelect;
 export type NewDeviceRow = typeof devices.$inferInsert;
+export type FileRefRow = typeof fileRefs.$inferSelect;
 export type ShareLinkRow = typeof shareLinks.$inferSelect;
 export type WorkspaceRow = typeof workspaces.$inferSelect;
 export type NewWorkspaceRow = typeof workspaces.$inferInsert;
@@ -293,3 +321,54 @@ export type WorkspaceMemberRow = typeof workspaceMembers.$inferSelect;
 export type NewWorkspaceMemberRow = typeof workspaceMembers.$inferInsert;
 export type AuditLogRow = typeof auditLog.$inferSelect;
 export type NewAuditLogRow = typeof auditLog.$inferInsert;
+
+// ── Plan 05: profiles, workspace list, tool instances ────────────────────────
+
+export const profiles = pgTable(
+  'profiles',
+  {
+    id: text('id').primaryKey(),
+    user_id: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    color: text('color').notNull().default('#6366f1'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => ({ userIdx: index('profiles_user_idx').on(t.user_id) }),
+);
+
+export const profileWorkspaces = pgTable(
+  'profile_workspaces',
+  {
+    profile_id: text('profile_id').notNull().references(() => profiles.id, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    icon: text('icon').notNull().default('folder'),
+    color: text('color').notNull().default('#6366f1'),
+    parent_id: text('parent_id'),
+    sort_order: integer('sort_order').notNull().default(0),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull(),
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
+    revision: bigint('revision', { mode: 'number' }).notNull(),
+    last_modified_by_device: uuid('last_modified_by_device'),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.profile_id, t.id] }) }),
+);
+
+export const workspaceTools = pgTable('workspace_tools', {
+  id: uuid('id').primaryKey(),
+  profile_id: text('profile_id').notNull(),
+  workspace_id: text('workspace_id').notNull(),
+  tool_id: text('tool_id').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  config: jsonb('config').notNull().default({}),
+  sort_order: integer('sort_order').notNull().default(0),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull(),
+  deleted_at: timestamp('deleted_at', { withTimezone: true }),
+  revision: bigint('revision', { mode: 'number' }).notNull(),
+  last_modified_by_device: uuid('last_modified_by_device'),
+});

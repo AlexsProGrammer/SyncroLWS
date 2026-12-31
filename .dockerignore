@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/dist-cjs
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+.git
+.turbo
+.kilo
+apps/desktop/src-tauri/target

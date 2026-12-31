@@ -31,8 +31,11 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
         return;
       }
       const summary = await ai.summarize(md, { sentences: 3 });
-      const next = `> **AI summary:** ${summary}\n\n${md}`;
-      onChange({ content_md: next });
+      const quote = `AI summary: ${summary}`;
+      onChange({
+        content_md: `${quote}\n\n${md}`,
+        content_json: prependQuote(data.content_json, md, quote),
+      });
     } catch (err) {
       setAiError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -43,6 +46,7 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
   return (
     <div className="flex h-full flex-col">
       <RichTextEditor
+        key={aspect.id}
         contentJson={data.content_json}
         contentMd={data.content_md}
         placeholder="Start writing…"
@@ -83,6 +87,22 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
       </div>
     </div>
   );
+}
+
+/** The editor shows `content_json`, so a summary has to go in there as well. */
+function prependQuote(contentJson: string | undefined, md: string, quote: string): string {
+  const paragraph = (text: string) =>
+    text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' };
+  let body: unknown[];
+  try {
+    body = (JSON.parse(contentJson ?? '') as { content: unknown[] }).content;
+  } catch {
+    body = md.split(/\n\n+/).map(paragraph);
+  }
+  return JSON.stringify({
+    type: 'doc',
+    content: [{ type: 'blockquote', content: [paragraph(quote)] }, ...body],
+  });
 }
 
 async function resolveAndOpenLink(linkText: string): Promise<void> {

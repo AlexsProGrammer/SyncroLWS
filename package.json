@@ -1,6 +1,6 @@
 {
   "name": "syncrohws",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "private": true,
   "workspaces": [
     "packages/*",
@@ -15,7 +15,8 @@
     "start:desktop": "turbo run dev --filter=desktop",
     "start:backend": "turbo run dev --filter=backend",
     "backend": "turbo run dev --filter=backend",
-    "desktop": "turbo run dev --filter=desktop"
+    "desktop": "turbo run dev --filter=desktop",
+    "test": "turbo run test"
   },
   "packageManager": "npm@11.6.2",
   "devDependencies": {
@@ -24,5 +25,6 @@
   },
   "engines": {
     "node": ">=20.0.0"
-  }
+  },
+  "license": "GPL-3.0-only"
 }

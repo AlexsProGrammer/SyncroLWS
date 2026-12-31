@@ -14,6 +14,7 @@ import {
   getAspectPlugin,
   type AspectPlugin,
 } from '@/registry/ToolRegistry';
+import { createToolInstance } from '@/core/toolInstances';
 import { addAspect, listToolInstances, type ToolInstance } from '@/core/entityStore';
 import type { EntityAspect } from '@syncrohws/shared-types';
 
@@ -118,7 +119,11 @@ export function AddAspectDialog({
       let toolInstanceId = selectedInstanceId;
 
       if (needsInstance && !toolInstanceId && newInstanceName.trim()) {
-        toolInstanceId = await createToolInstance(plugin.toolId, newInstanceName.trim());
+        toolInstanceId = await createToolInstance({
+          toolId: plugin.toolId,
+          name: newInstanceName.trim(),
+          sortOrder: 0,
+        });
       }
 
       if (needsInstance && !toolInstanceId) {
@@ -254,17 +259,4 @@ function PluginPickButton({
       </span>
     </button>
   );
-}
-
-async function createToolInstance(toolId: string, name: string): Promise<string> {
-  const { getWorkspaceDB } = await import('@/core/db');
-  const db = getWorkspaceDB();
-  const id = crypto.randomUUID();
-  const now = new Date().toISOString();
-  await db.execute(
-    `INSERT INTO workspace_tools (id, tool_id, name, description, config, sort_order, created_at)
-     VALUES (?, ?, ?, '', '{}', 0, ?)`,
-    [id, toolId, name, now],
-  );
-  return id;
 }

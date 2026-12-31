@@ -1,0 +1,98 @@
+/**
+ * Every write to `workspace_tools` (boards, calendars, …). Rows are synced, so
+ * they are never removed, only marked as deleted.
+ */
+import { executeWriteAtomic, getCurrentWorkspaceId, getWorkspaceDB } from './db';
+import { eventBus } from './events';
+import { assertCanMutate } from './permissions';
+
+export interface ToolInstanceRecord {
+  id: string;
+  tool_id: string;
+  name: string;
+  description: string;
+  config: string;
+  sort_order: number;
+  created_at: string;
+}
+
+export async function listToolRows(tool_id?: string): Promise<ToolInstanceRecord[]> {
+  return getWorkspaceDB().select<ToolInstanceRecord[]>(
+    `SELECT id, tool_id, name, description, config, sort_order, created_at
+       FROM workspace_tools
+      WHERE deleted_at IS NULL ${tool_id ? 'AND tool_id = ?' : ''}
+      ORDER BY sort_order ASC, created_at ASC`,
+    tool_id ? [tool_id] : [],
+  );
+}
+
+/** Returns the id of the new instance. It goes to the end unless told otherwise. */
+export async function createToolInstance(input: {
+  toolId: string;
+  name: string;
+  description?: string;
+  sortOrder?: number;
+}): Promise<string> {
+  assertCanMutate();
+  const db = getWorkspaceDB();
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await executeWriteAtomic(async () => {
+    const [count] = await db.select<{ n: number }[]>(`SELECT COUNT(*) AS n FROM workspace_tools`);
+    await db.execute(
+      `INSERT INTO workspace_tools
+         (id, tool_id, name, description, config, sort_order, created_at, updated_at, dirty)
+       VALUES (?, ?, ?, ?, '{}', ?, ?, ?, 1)`,
+      [
+        id,
+        input.toolId,
+        input.name,
+        input.description ?? '',
+        input.sortOrder ?? count?.n ?? 0,
+        now,
+        now,
+      ],
+    );
+  });
+  eventBus.emit('sync:dirty', undefined);
+  return id;
+}
+
+async function change(id: string, set: string, params: unknown[]): Promise<void> {
+  await getWorkspaceDB().execute(
+    `UPDATE workspace_tools SET ${set}, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1
+      WHERE id = ?`,
+    [...params, new Date().toISOString(), id],
+  );
+}
+
+/** Change single settings; the others stay. `undefined` removes a setting. */
+export async function updateToolConfig(
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<void> {
+  assertCanMutate();
+  await executeWriteAtomic(async () => {
+    const [row] = await getWorkspaceDB().select<{ config: string }[]>(
+      `SELECT config FROM workspace_tools WHERE id = ?`,
+      [id],
+    );
+    const config = JSON.parse(row?.config || '{}') as Record<string, unknown>;
+    await change(id, 'config = ?', [JSON.stringify({ ...config, ...patch })]);
+  });
+  eventBus.emit('sync:dirty', undefined);
+}
+
+export async function renameToolInstance(id: string, name: string): Promise<void> {
+  assertCanMutate();
+  await executeWriteAtomic(() => change(id, 'name = ?', [name]));
+  eventBus.emit('sync:dirty', undefined);
+}
+
+export async function removeToolInstance(id: string): Promise<void> {
+  assertCanMutate();
+  await executeWriteAtomic(() => change(id, 'deleted_at = ?', [new Date().toISOString()]));
+  const workspaceId = getCurrentWorkspaceId() ?? '';
+  eventBus.emit('workspace:tool-removed', { workspaceId, toolInstanceId: id });
+  eventBus.emit('sync:dirty', undefined);
+}

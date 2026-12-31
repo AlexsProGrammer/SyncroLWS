@@ -12,7 +12,7 @@
  */
 import { db } from './db/client';
 import { users } from './db/schema';
-import { hashPassword } from './auth';
+import { hashPassword, MIN_PASSWORD_LENGTH } from './auth';
 import { env } from './config/env';
 
 export async function bootstrapAdmin(): Promise<void> {
@@ -23,6 +23,13 @@ export async function bootstrapAdmin(): Promise<void> {
     console.error(
       '\n[backend] No users exist and OWNER_BOOTSTRAP_EMAIL/PASSWORD are not set.\n' +
       '         Set them in .env to seed the first admin on first startup, then restart.\n',
+    );
+    process.exit(1);
+  }
+
+  if (env.OWNER_BOOTSTRAP_PASSWORD.length < MIN_PASSWORD_LENGTH) {
+    console.error(
+      `[backend] OWNER_BOOTSTRAP_PASSWORD needs at least ${MIN_PASSWORD_LENGTH} characters.`,
     );
     process.exit(1);
   }

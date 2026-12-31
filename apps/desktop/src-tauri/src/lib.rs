@@ -1,7 +1,10 @@
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
+mod backup;
+mod batch;
 mod commands;
+mod secrets;
 
 // ── Deep Links ────────────────────────────────────────────────────────────────
 
@@ -36,6 +39,10 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // Before the UI can open a database: setup blocks its commands.
+            let app_data = app.path().app_data_dir()?;
+            backup::apply_pending_restore(&app_data, &app.package_info().version.to_string());
+
             // Register the custom URI scheme handler
             setup_deep_links(&app.handle().clone());
 
@@ -56,8 +63,16 @@ pub fn run() {
             commands::get_workspace_path,
             commands::copy_workspace_data,
             commands::clear_profile_data,
-            commands::stream_csv_to_sqlite,
+            commands::delete_profile_folder,
+            secrets::secret_set,
+            secrets::secret_get,
+            secrets::secret_delete,
             commands::stream_file_to_sqlite,
+            batch::execute_batch,
+            backup::create_backup,
+            backup::list_backups,
+            backup::restore_backup,
+            backup::take_restore_result,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SyncroLWS");

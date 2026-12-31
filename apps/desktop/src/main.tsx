@@ -17,6 +17,13 @@ import { initDeepLink } from './core/deep-link';
 import { getAllTools, discoverAndRegisterTools } from './registry/ToolRegistry';
 
 import { eventBus } from './core/events';
+import { installErrorHandlers } from './core/errors';
+import { ErrorBoundary } from './ui/components/ErrorBoundary';
+import { SecretsPrompt } from './ui/SecretsPrompt';
+
+// From here on errors are logged and announced, see index.html.
+(window as unknown as { __booted: boolean }).__booted = true;
+installErrorHandlers();
 
 async function bootstrap(): Promise<void> {
   // ── PiP mode: lightweight timer window, skip full bootstrap ───────────────
@@ -33,6 +40,15 @@ async function bootstrap(): Promise<void> {
     );
     return;
   }
+
+  // Tokens come from the keychain before anything uses them.
+  const { initSecrets } = await import('./core/secrets');
+  const secretsChoiceNeeded = !(await initSecrets().catch((err) => {
+    console.error('[secrets]', err);
+    return true;
+  }));
+  const { useProfileStore } = await import('./store/profileStore');
+  void useProfileStore.getState().purgeDeletedProfiles();
 
   // ── Phase T: idle/lock watcher ────────────────────────────────────────────
   const { startIdleWatcher } = await import('./core/lock');
@@ -103,7 +119,9 @@ async function bootstrap(): Promise<void> {
   // ── 3b. Phase I: start the sync engine. It no-ops until a workspace is
   // loaded AND the device is paired (deviceToken + syncUrl + isSyncActive).
   const { syncEngine } = await import('./core/sync');
+  const { startFileTransfers } = await import('./core/fileStore');
   syncEngine.start();
+  startFileTransfers();
 
   // ── 4. Register OS deep-link listener (bridges Tauri event → eventBus) ──────
   await initDeepLink();
@@ -111,7 +129,10 @@ async function bootstrap(): Promise<void> {
   // ── 5. Mount React ──────────────────────────────────────────────────────────
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
-      <App />
+      <ErrorBoundary name="SyncroLWS">
+        <App />
+        <SecretsPrompt needed={secretsChoiceNeeded} />
+      </ErrorBoundary>
     </React.StrictMode>,
   );
 }

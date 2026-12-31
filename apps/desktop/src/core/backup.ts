@@ -1,12 +1,15 @@
-import { path } from '@tauri-apps/api';
-import { copyFile, mkdir, readDir, remove } from '@tauri-apps/plugin-fs';
+/**
+ * Backups. The copying, checking and restoring happens in Rust
+ * (`src-tauri/src/backup.rs`); this module decides when and tells the user.
+ */
+import { invoke } from '@tauri-apps/api/core';
 import {
   getCurrentProfileId,
-  getCurrentWorkspaceId,
   getProfileSetting,
   setProfileSetting,
 } from './db';
 import { eventBus } from './events';
+import { useSyncStore } from '@/store/syncStore';
 
 // ── Backup config ────────────────────────────────────────────────────────────
 
@@ -47,163 +50,122 @@ export async function setBackupConfig(config: BackupConfig): Promise<void> {
   await setProfileSetting(SETTING_KEY, JSON.stringify(config));
 }
 
-// ── Internals ────────────────────────────────────────────────────────────────
+// ── Backups ──────────────────────────────────────────────────────────────────
 
 interface RunResult {
   ok: boolean;
-  backupDir?: string;
   error?: string;
 }
 
-async function appBackupsRoot(profileId: string): Promise<string> {
-  const appDataDir = await path.appDataDir();
-  return path.join(appDataDir, 'backups', profileId);
+export interface BackupList {
+  folder: string;
+  total_size: number;
+  /** Newest first. */
+  backups: { name: string; created_at: string | null; size: number }[];
 }
 
-async function profileDbPath(profileId: string): Promise<string> {
-  const appDataDir = await path.appDataDir();
-  return path.join(appDataDir, 'profiles', profileId, 'data.sqlite');
+export interface BackupStatus {
+  lastSuccessAt: string | null;
+  /** Message of the last run, if it failed. */
+  lastError: string | null;
 }
 
-async function workspaceDbPath(profileId: string, workspaceId: string): Promise<string> {
-  const appDataDir = await path.appDataDir();
-  return path.join(appDataDir, 'profiles', profileId, 'workspaces', workspaceId, 'data.sqlite');
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
-/** Run one backup snapshot and return the destination dir. */
+/** A folder name that sorts by time. */
+function timestampName(date: Date): string {
+  return date.toISOString().replace(/[:.]/g, '-');
+}
+
+/** Back up the active profile with all its workspaces and files. */
 export async function runBackupNow(): Promise<RunResult> {
   const profileId = getCurrentProfileId();
   if (!profileId) return { ok: false, error: 'No active profile.' };
 
+  const now = new Date();
   try {
-    const root = await appBackupsRoot(profileId);
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const backupDir = await path.join(root, timestamp);
-    await mkdir(backupDir, { recursive: true });
-
-    // Profile DB.
-    const profileSrc = await profileDbPath(profileId);
-    const profileDest = await path.join(backupDir, 'profile.sqlite');
-    await copyFile(profileSrc, profileDest);
-
-    // Active workspace DB if any.
-    const workspaceId = getCurrentWorkspaceId();
-    if (workspaceId) {
-      try {
-        const wsSrc = await workspaceDbPath(profileId, workspaceId);
-        const wsDest = await path.join(backupDir, `workspace_${workspaceId}.sqlite`);
-        await copyFile(wsSrc, wsDest);
-      } catch {
-        // Workspace DB may not exist yet — non-fatal.
-      }
-    }
-
-    // Mark last backup time.
-    await setProfileSetting('backup.lastRunAt', new Date().toISOString());
+    await setProfileSetting('backup.lastAttemptAt', now.toISOString());
+    const { retentionCount } = await getBackupConfig();
+    await invoke('create_backup', {
+      profileId,
+      name: timestampName(now),
+      createdAt: now.toISOString(),
+      keep: retentionCount,
+    });
+    await setProfileSetting('backup.lastRunAt', now.toISOString());
+    await setProfileSetting('backup.lastError', '');
     eventBus.emit('notification:show', {
       title: 'Backup complete',
-      body: `Snapshot saved (${timestamp.slice(0, 16).replace('T', ' ')}).`,
+      body: 'Workspaces and files are saved.',
       type: 'info',
     });
-
-    // Best-effort retention prune.
-    const config = await getBackupConfig();
-    if (config.retentionCount > 0) {
-      void pruneOldBackups(profileId, config.retentionCount).catch(() => undefined);
-    }
-
-    console.log(`[backup] Snapshot saved → ${backupDir}`);
-    return { ok: true, backupDir };
+    return { ok: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorMessage(err);
     console.error('[backup] Failed to create backup:', err);
+    await setProfileSetting('backup.lastError', message).catch(() => undefined);
+    eventBus.emit('notification:show', { title: 'Backup failed', body: message, type: 'error' });
     return { ok: false, error: message };
   }
 }
 
-async function listBackups(profileId: string): Promise<string[]> {
-  try {
-    const root = await appBackupsRoot(profileId);
-    const entries = await readDir(root);
-    return entries
-      .filter((e) => e.isDirectory)
-      .map((e) => e.name)
-      .filter((n): n is string => Boolean(n))
-      .sort(); // ISO timestamps sort lexicographically
-  } catch {
-    return [];
-  }
+export async function getBackupStatus(): Promise<BackupStatus> {
+  return {
+    lastSuccessAt: await getProfileSetting('backup.lastRunAt'),
+    lastError: (await getProfileSetting('backup.lastError')) || null,
+  };
 }
 
-async function pruneOldBackups(profileId: string, keep: number): Promise<void> {
-  const all = await listBackups(profileId);
-  if (all.length <= keep) return;
-  const root = await appBackupsRoot(profileId);
-  const stale = all.slice(0, all.length - keep);
-  for (const name of stale) {
-    try {
-      const dir = await path.join(root, name);
-      await remove(dir, { recursive: true });
-    } catch (err) {
-      console.warn(`[backup] failed to prune ${name}:`, err);
-    }
-  }
-}
-
-/** Public: list available snapshots (timestamp folder names) for the active profile. */
-export async function listAvailableBackups(): Promise<string[]> {
+export async function listAvailableBackups(): Promise<BackupList> {
   const profileId = getCurrentProfileId();
-  if (!profileId) return [];
-  const all = await listBackups(profileId);
-  return all.slice().reverse(); // newest first
+  if (!profileId) return { folder: '', total_size: 0, backups: [] };
+  return invoke<BackupList>('list_backups', { profileId });
 }
 
 /**
- * Restore from a previously-taken snapshot.
- *
- * Copies `profile.sqlite` and the matching `workspace_<id>.sqlite` (if it
- * matches the currently-active workspace) over the live DB files, then
- * fires `profile:switched` so the app re-loads its data layer.
- *
- * The app should be considered "in maintenance" while this runs; in
- * practice a full window reload after this call is the safest option —
- * the backup module emits `notification:show` to nudge the user.
+ * Why restoring is not offered, or null. A restored database is older than what
+ * the server holds, and the sync engine cannot merge that safely yet.
  */
-export async function restoreFromBackup(timestamp: string): Promise<RunResult> {
+export function restoreBlockedReason(): string | null {
+  const { deviceToken, userToken } = useSyncStore.getState();
+  if (!deviceToken && !userToken) return null;
+  return 'Restoring is not yet supported for a profile that is connected to a server.';
+}
+
+/** Check the backup, then restart the app, which restores it while starting. */
+export async function restoreFromBackup(name: string): Promise<RunResult> {
   const profileId = getCurrentProfileId();
   if (!profileId) return { ok: false, error: 'No active profile.' };
+  const blocked = restoreBlockedReason();
+  if (blocked) return { ok: false, error: blocked };
   try {
-    const root = await appBackupsRoot(profileId);
-    const backupDir = await path.join(root, timestamp);
-
-    // Profile DB.
-    const profileBackup = await path.join(backupDir, 'profile.sqlite');
-    const profileLive = await profileDbPath(profileId);
-    await copyFile(profileBackup, profileLive);
-
-    // Workspace DB (if currently loaded).
-    const workspaceId = getCurrentWorkspaceId();
-    if (workspaceId) {
-      try {
-        const wsBackup = await path.join(backupDir, `workspace_${workspaceId}.sqlite`);
-        const wsLive = await workspaceDbPath(profileId, workspaceId);
-        await copyFile(wsBackup, wsLive);
-      } catch {
-        // Workspace snapshot missing — leave existing live DB untouched.
-      }
-    }
-
-    eventBus.emit('notification:show', {
-      title: 'Restore complete',
-      body: 'Reload the app to see restored data.',
-      type: 'warning',
+    const now = new Date();
+    await invoke('restore_backup', {
+      profileId,
+      name,
+      safetyName: `before-restore-${timestampName(now)}`,
+      createdAt: now.toISOString(),
     });
-    return { ok: true, backupDir };
+    return { ok: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorMessage(err);
     console.error('[backup] Failed to restore backup:', err);
+    eventBus.emit('notification:show', { title: 'Restore failed', body: message, type: 'error' });
     return { ok: false, error: message };
   }
+}
+
+/** Tell the user how a restore went that happened while the app started. */
+export async function announceRestoreResult(): Promise<void> {
+  const result = await invoke<{ ok: boolean; message: string } | null>('take_restore_result');
+  if (!result) return;
+  eventBus.emit('notification:show', {
+    title: result.ok ? 'Restore complete' : 'Restore failed',
+    body: result.message,
+    type: result.ok ? 'info' : 'error',
+  });
 }
 
 // ── Scheduler ────────────────────────────────────────────────────────────────
@@ -268,7 +230,11 @@ export function startBackupScheduler(): () => void {
       return;
     }
 
-    const lastRun = await getProfileSetting('backup.lastRunAt');
+    // The last attempt, not the last success: a failing backup must not be
+    // retried (and reported) every minute.
+    const lastRun =
+      (await getProfileSetting('backup.lastAttemptAt')) ??
+      (await getProfileSetting('backup.lastRunAt'));
     if (shouldRun(config, lastRun, Date.now())) {
       void runBackupNow();
     }

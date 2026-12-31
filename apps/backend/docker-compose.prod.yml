@@ -1,0 +1,68 @@
+# Server setup. See docs/server.md before the first start.
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+#
+# Only the backend port is open, and only on this machine: put a reverse proxy
+# with HTTPS in front of it.
+name: ${COMPOSE_PROJECT_NAME:-backend}
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    container_name: syncrohws_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: syncrohws
+      # Only used when the volume is new. For an existing one: ALTER ROLE.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: syncrohws
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U syncrohws"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: ${MINIO_IMAGE:?set MINIO_IMAGE in .env to a fixed version (docs/server.md)}
+    container_name: syncrohws_minio
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY in .env}
+    volumes:
+      - minio_data:/data
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: apps/backend/Dockerfile
+      target: production
+    container_name: syncrohws_backend
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_BIND:-127.0.0.1}:3033:3033"
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3033"
+      # The password must not contain characters that need escaping in a URL.
+      DATABASE_URL: postgresql://syncrohws:${POSTGRES_PASSWORD}@postgres:5432/syncrohws
+      MINIO_URL: http://minio:9000
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3033/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  postgres_data:
+  minio_data:

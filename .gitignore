@@ -7,6 +7,7 @@ node_modules/
 
 # Build outputs
 dist/
+dist-cjs/
 build/
 .next/
 out/
@@ -46,3 +47,6 @@ apps/backend/drizzle/meta/*.json
 
 # MinIO local data
 minio-data/
+
+# TypeScript incremental build state
+*.tsbuildinfo

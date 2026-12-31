@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "noEmit": true,
+    "moduleResolution": "bundler",
+    "module": "ESNext",
+    "paths": {
+      "@syncrohws/shared-types": ["../../packages/shared-types/src/index.ts"]
+    }
+  },
+  "include": ["src", "test"],
+  "exclude": ["src/web"]
+}

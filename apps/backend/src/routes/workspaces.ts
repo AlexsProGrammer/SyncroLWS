@@ -15,12 +15,24 @@
  *   setMemberRole({...})       — owner only.
  *   removeMember({...})        — owner only.
  *   leave({workspace_id})      — non-owner self-removal.
+ *   transferOwnership({...})   — owner only; the old owner becomes editor.
  */
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { db } from '../db/client';
-import { users, workspaces, workspaceMembers } from '../db/schema';
+import {
+  baseEntities,
+  devices,
+  profiles,
+  workspaceTools,
+  entityAspects,
+  entityRelations,
+  tombstones,
+  users,
+  workspaces,
+  workspaceMembers,
+} from '../db/schema';
 import { t, protectedProcedure } from '../trpc';
 import { record } from '../audit';
 
@@ -159,6 +171,43 @@ const members = protectedProcedure
     }));
   });
 
+/**
+ * A workspace id may already be in use without a `workspaces` row: personal
+ * devices sync under their own ids. Creating it must not hand those rows to
+ * someone else. Rows tagged 'enterprise' can only stem from an org admin.
+ */
+async function holdsForeignRows(
+  workspaceId: string,
+  userId: string,
+  isAdmin: boolean,
+): Promise<boolean> {
+  const own = await db
+    .select({ profile_id: devices.profile_id })
+    .from(devices)
+    .where(eq(devices.user_id, userId));
+  const claimed = await db
+    .select({ profile_id: profiles.id })
+    .from(profiles)
+    .where(eq(profiles.user_id, userId));
+  const allowed = [...own, ...claimed].map((d) => d.profile_id);
+  if (isAdmin) allowed.push('enterprise');
+
+  for (const table of [baseEntities, entityAspects, entityRelations, workspaceTools, tombstones]) {
+    const rows = await db
+      .select({ profile_id: table.profile_id })
+      .from(table)
+      .where(
+        and(
+          eq(table.workspace_id, workspaceId),
+          allowed.length > 0 ? notInArray(table.profile_id, allowed) : undefined,
+        ),
+      )
+      .limit(1);
+    if (rows.length > 0) return true;
+  }
+  return false;
+}
+
 // ── create ──────────────────────────────────────────────────────────────────
 
 const create = protectedProcedure
@@ -171,13 +220,15 @@ const create = protectedProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const { userId } = requireUser(ctx);
+    const { userId, orgRole } = requireUser(ctx);
     const existing = await db
-      .select({ id: workspaces.id })
+      .select({ owner: workspaces.owner_user_id, deleted_at: workspaces.deleted_at })
       .from(workspaces)
       .where(eq(workspaces.id, input.id))
       .limit(1);
-    if (existing[0]) {
+    // Sharing is retried when the upload after this call failed.
+    if (existing[0]?.owner === userId && !existing[0].deleted_at) return { id: input.id };
+    if (existing[0] || (await holdsForeignRows(input.id, userId, orgRole === 'admin'))) {
       throw new TRPCError({ code: 'CONFLICT', message: 'Workspace id already exists.' });
     }
     await db.insert(workspaces).values({
@@ -425,7 +476,52 @@ const leave = protectedProcedure
     return { success: true };
   });
 
+// ── transferOwnership ───────────────────────────────────────────────────────
+
+/** A workspace always has exactly one owner. */
+const transferOwnership = protectedProcedure
+  .input(z.object({ workspace_id: z.string().min(1), user_id: z.string().uuid() }))
+  .mutation(async ({ ctx, input }) => {
+    const { userId } = requireUser(ctx);
+    await requireOwnerOf(input.workspace_id, userId);
+    if (input.user_id === userId) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'You are already the owner.' });
+    }
+    const [target] = await db
+      .select({ disabled_at: users.disabled_at })
+      .from(users)
+      .where(eq(users.id, input.user_id))
+      .limit(1);
+    if (!(await callerRole(input.workspace_id, input.user_id)) || !target || target.disabled_at) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: 'User is not an active member.' });
+    }
+    const member = (id: string) =>
+      and(eq(workspaceMembers.workspace_id, input.workspace_id), eq(workspaceMembers.user_id, id));
+    await db.transaction(async (tx) => {
+      // Two transfers at once must not leave two owners.
+      const moved = await tx
+        .update(workspaces)
+        .set({ owner_user_id: input.user_id })
+        .where(and(eq(workspaces.id, input.workspace_id), eq(workspaces.owner_user_id, userId)))
+        .returning({ id: workspaces.id });
+      if (moved.length === 0) {
+        throw new TRPCError({ code: 'CONFLICT', message: 'The owner has changed meanwhile.' });
+      }
+      await tx.update(workspaceMembers).set({ role: 'owner' }).where(member(input.user_id));
+      await tx.update(workspaceMembers).set({ role: 'editor' }).where(member(userId));
+    });
+    void record(ctx, {
+      action: 'workspace.role_change',
+      target_kind: 'user',
+      target_id: input.user_id,
+      workspace_id: input.workspace_id,
+      payload: { role: 'owner', previous_owner: userId },
+    });
+    return { success: true };
+  });
+
 export const workspacesRouter = t.router({
+  transferOwnership,
   list,
   members,
   create,

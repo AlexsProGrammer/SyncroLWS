@@ -5,7 +5,7 @@
  * `useAppLockStore.locked === true`. The user must type the app password
  * to unlock. Wrong attempts trigger an incremental backoff (1s/2s/5s/...).
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Input } from '@/ui/components/input';
 import { Button } from '@/ui/components/button';
 import { useAppLockStore, unlockBackoffMs } from '@/core/lock';
@@ -23,16 +23,18 @@ export function LockScreen(): React.ReactElement {
 
   useEffect(() => { inputRef.current?.focus(); }, []);
 
-  // Tick once a second while in cooldown so the countdown UI updates.
+  // Tick while in cooldown so the countdown UI updates.
   useEffect(() => {
     if (cooldownEnd <= Date.now()) return;
-    const id = setInterval(() => force((n) => n + 1), 250);
+    const id = setInterval(() => {
+      force((n) => n + 1);
+      if (Date.now() >= cooldownEnd) clearInterval(id);
+    }, 250);
     return () => clearInterval(id);
   }, [cooldownEnd]);
 
-  const remainingCooldown = useMemo(() => {
-    return Math.max(0, cooldownEnd - Date.now());
-  }, [cooldownEnd]);
+  // Not memoised: it has to shrink with every tick.
+  const remainingCooldown = Math.max(0, cooldownEnd - Date.now());
 
   const submit = async (): Promise<void> => {
     if (busy || remainingCooldown > 0) return;

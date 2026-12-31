@@ -19,15 +19,10 @@ import {
   verifyForStorage,
   hashForStorage,
 } from '@/core/auth';
+import { isTokenValid } from '@/core/token';
+import { ConnectWizard } from './ConnectWizard';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
-
-function isTokenValid(expiresAt: string | null): boolean {
-  if (!expiresAt) return false; // treat missing expiry as expired (safe default)
-  const exp = Date.parse(expiresAt);
-  if (Number.isNaN(exp)) return false;
-  return Date.now() < exp - 30_000; // 30 s buffer
-}
 
 const PALETTE = [
   '#6366f1', '#8b5cf6', '#ec4899', '#ef4444',
@@ -237,12 +232,23 @@ interface AuthPanelProps {
 type AuthState =
   | 'continue'          // enterprise + valid token
   | 'offline-pw'        // enterprise + no token + cached hash
+  | 'reauth'            // enterprise + session over: only the password is missing
   | 'full-login'        // enterprise + no token + no cache
   | 'local-pw'          // personal + localPwHash set
   | 'direct';           // personal + no localPwHash
 
-function resolveAuthState(profile: Profile, syncState: ReturnType<typeof useSyncStore.getState>): AuthState {
+function resolveAuthState(
+  profile: Profile,
+  syncState: ReturnType<typeof useSyncStore.getState>,
+  /** Switching to this profile from the open app always needs the password. */
+  switching: boolean,
+): AuthState {
   if (profile.mode === 'enterprise') {
+    const signedIn = isTokenValid(syncState.userToken, syncState.tokenExpiresAt);
+    const known = !!syncState.syncUrl && !!syncState.userEmail;
+    const cached = !!profile.enterprisePwHash && !!profile.enterprisePwSalt;
+    if (!signedIn && known) return 'reauth';
+    if (switching) return cached ? 'offline-pw' : 'full-login';
     // "Require enterprise password at login" → always ask for password, even
     // when a valid token is cached. Gives an extra factor every launch.
     if (
@@ -250,12 +256,11 @@ function resolveAuthState(profile: Profile, syncState: ReturnType<typeof useSync
       profile.enterprisePwHash &&
       profile.enterprisePwSalt
     ) return 'offline-pw';
-    if (syncState.userToken && isTokenValid(syncState.tokenExpiresAt)) return 'continue';
-    if (profile.enterprisePwHash && profile.enterprisePwSalt) return 'offline-pw';
+    if (signedIn) return 'continue';
+    if (cached) return 'offline-pw';
     return 'full-login';
   }
-  // Personal profiles: no local pw UI — always direct.
-  return 'direct';
+  return profile.localPwHash ? 'local-pw' : 'direct';
 }
 
 function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactElement {
@@ -275,7 +280,10 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
     return useSyncStore.subscribe((s) => setSyncSnap(s));
   }, [profile.id]);
 
-  const authState = resolveAuthState(profile, syncSnap);
+  const switching = useProfileStore((s) => s.gateTarget === profile.id);
+  /** "Use another account or server". */
+  const [otherAccount, setOtherAccount] = useState(false);
+  const authState = otherAccount ? 'full-login' : resolveAuthState(profile, syncSnap, switching);
 
   const { setActiveProfile, setGatePassed } = useProfileStore.getState();
   const [password, setPassword] = useState('');
@@ -362,6 +370,27 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
     }
   }, [serverUrl, email, password, profile.id, finishAuth]);
 
+  /** Online for a new session; offline with the cached password. */
+  const handleReauth = useCallback(async () => {
+    setBusy(true);
+    setError('');
+    try {
+      try {
+        await loginAndCacheHash(syncSnap.syncUrl, syncSnap.userEmail, password, profile.id);
+      } catch (err) {
+        // `fetch` rejects with a TypeError or a timeout if nobody answers.
+        const offline = err instanceof TypeError || (err as Error).name === 'TimeoutError';
+        const { enterprisePwHash: hash, enterprisePwSalt: salt } = profile;
+        if (!offline || !hash || !salt || !(await verifyForStorage(password, hash, salt))) throw err;
+      }
+      await finishAuth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [syncSnap.syncUrl, syncSnap.userEmail, password, profile, finishAuth]);
+
   const color = profile.color ?? '#6366f1';
 
   return (
@@ -405,11 +434,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
             {busy ? 'Loading…' : `Continue as ${syncSnap.userDisplayName || syncSnap.userEmail}`}
           </Button>
           <button
-            onClick={() => {
-              // Switch to full-login by clearing cached token indicator
-              // (don't actually clear — just show login form)
-              setSyncSnap((s) => ({ ...s, userToken: '' }));
-            }}
+            onClick={() => setOtherAccount(true)}
             className="text-xs text-muted-foreground underline-offset-2 hover:underline"
           >
             Switch account
@@ -456,13 +481,30 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
           {/* Offer full online login if server available (enterprise offline-pw only) */}
           {authState === 'offline-pw' && attempts >= 1 && (
             <button
-              onClick={() => setSyncSnap((s) => ({ ...s, userToken: '', enterprisePwHash: undefined as unknown as string }))}
+              onClick={() => setOtherAccount(true)}
               className="text-xs text-muted-foreground underline-offset-2 hover:underline"
             >
               Sign in online instead
             </button>
           )}
         </div>
+      )}
+
+      {authState === 'reauth' && (
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void handleReauth(); }}>
+          <p className="text-xs text-muted-foreground">
+            Enter the password of <span className="font-medium text-foreground">{syncSnap.userEmail}</span> on{' '}
+            {syncSnap.syncUrl}. Unsent changes are kept.
+          </p>
+          <Input ref={inputRef} type="password" aria-label="Password" value={password}
+            onChange={(e) => setPassword(e.target.value)} disabled={busy} />
+          {error && <p className="text-xs text-destructive">{error}</p>}
+          <Button type="submit" disabled={busy || !password}>{busy ? 'Signing in…' : 'Sign in'}</Button>
+          <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+            onClick={() => setOtherAccount(true)}>
+            Use another account or server
+          </button>
+        </form>
       )}
 
       {authState === 'full-login' && (
@@ -522,6 +564,12 @@ export function ProfileGate(): React.ReactElement {
   const profiles = useProfileStore((s) => s.profiles);
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const gateTarget = useProfileStore((s) => s.gateTarget);
+
+  React.useEffect(() => {
+    if (gateTarget) setSelected(gateTarget);
+  }, [gateTarget]);
 
   const selectedProfile = profiles.find((p) => p.id === selected) ?? null;
 
@@ -543,13 +591,13 @@ export function ProfileGate(): React.ReactElement {
 
   // Auto-select when only one personal profile (no password gate — direct entry).
   React.useEffect(() => {
-    if (profiles.length === 1 && !selected && !adding) {
+    if (profiles.length === 1 && !selected && !adding && !joining) {
       const p = profiles[0]!;
-      if (p.mode !== 'enterprise') {
+      if (p.mode !== 'enterprise' && !p.localPwHash) {
         setSelected(p.id);
       }
     }
-  }, [profiles, selected, adding]);
+  }, [profiles, selected, adding, joining]);
 
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-background">
@@ -566,6 +614,14 @@ export function ProfileGate(): React.ReactElement {
           </p>
         </div>
 
+        {joining && (
+          <ConnectWizard
+            mode="join"
+            onDone={() => useProfileStore.getState().setGatePassed(true)}
+            onCancel={() => setJoining(false)}
+          />
+        )}
+
         {/* Add-profile form */}
         {adding && (
           <AddProfileForm
@@ -575,7 +631,7 @@ export function ProfileGate(): React.ReactElement {
         )}
 
         {/* Auth panel for selected profile */}
-        {!adding && selected && selectedProfile && (
+        {!adding && !joining && selected && selectedProfile && (
           <AuthPanel
             profile={selectedProfile}
             onSuccess={handleSuccess}
@@ -584,7 +640,7 @@ export function ProfileGate(): React.ReactElement {
         )}
 
         {/* Profile grid + add button */}
-        {!adding && !selected && (
+        {!adding && !joining && !selected && (
           <div className="flex flex-col items-center gap-6 w-full">
             <div className="flex flex-wrap justify-center gap-4">
               {profiles.map((p) => (
@@ -607,6 +663,9 @@ export function ProfileGate(): React.ReactElement {
                 <span className="text-sm text-muted-foreground">Add profile</span>
               </button>
             </div>
+            <Button variant="link" onClick={() => setJoining(true)}>
+              I already use SyncroLWS on another device
+            </Button>
           </div>
         )}
       </div>

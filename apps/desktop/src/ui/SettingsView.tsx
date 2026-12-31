@@ -2,6 +2,9 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Switch } from '@/ui/components/switch';
 import { Input } from '@/ui/components/input';
 import { Button } from '@/ui/components/button';
+import { useConnectDialog } from './ConnectWizard';
+import { ConnectedDevices } from './ConnectedDevices';
+import { DeleteProfileDialog } from './DeleteProfileDialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/ui/components/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/components/select';
 import { Separator } from '@/ui/components/separator';
@@ -13,6 +16,7 @@ import {
 } from '@/ui/components/dialog';
 import { getAllTools } from '@/registry/ToolRegistry';
 import { getDB, closeProfileDB, loadProfileDB } from '@/core/db';
+import { getServerUrlError } from '@/core/serverUrl';
 import { eventBus } from '@/core/events';
 import { useProfileStore, type Profile } from '@/store/profileStore';
 import { useSyncStore } from '@/store/syncStore';
@@ -26,6 +30,10 @@ import {
   runBackupNow,
   listAvailableBackups,
   restoreFromBackup,
+  restoreBlockedReason,
+  getBackupStatus,
+  type BackupList,
+  type BackupStatus,
 } from '@/core/backup';
 import { exportWorkspace, importWorkspace, downloadJsonBundle, pickJsonBundle, type ImportPolicy } from '@/core/workspaceIO';
 import { useWorkspaceStore } from '@/store/workspaceStore';
@@ -65,7 +73,7 @@ export function SettingsView(): React.ReactElement {
   const profiles = useProfileStore((s) => s.profiles);
   const createProfile = useProfileStore((s) => s.createProfile);
   const updateProfile = useProfileStore((s) => s.updateProfile);
-  const deleteProfile = useProfileStore((s) => s.deleteProfile);
+  const [deletingProfile, setDeletingProfile] = useState<Profile | null>(null);
   const activeProfile = profiles.find((p) => p.id === activeProfileId);
   const tools = getAllTools();
   const theme = useThemeStore((s) => s.theme);
@@ -97,7 +105,8 @@ export function SettingsView(): React.ReactElement {
   const handleSaveProfile = async (): Promise<void> => {
     if (!profileName.trim()) return;
     if (isCreatingProfile) {
-      await createProfile(profileName.trim(), profileColor);
+      const created = await createProfile(profileName.trim(), profileColor);
+      await useProfileStore.getState().setActiveProfile(created.id);
     } else if (editingProfile) {
       updateProfile(editingProfile.id, { name: profileName.trim(), color: profileColor });
     }
@@ -120,21 +129,12 @@ export function SettingsView(): React.ReactElement {
   const isSyncActive = useSyncStore((s) => s.isSyncActive);
   const setSyncUrl = useSyncStore((s) => s.setSyncUrl);
   const setIsSyncActive = useSyncStore((s) => s.setIsSyncActive);
-  const encryptAtRest = useSyncStore((s) => s.encryptAtRest);
-  const setEncryptAtRest = useSyncStore((s) => s.setEncryptAtRest);
-  const setPairing = useSyncStore((s) => s.setPairing);
   const clearPairing = useSyncStore((s) => s.clearPairing);
 
   const [connectionStatus, setConnectionStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [connectionMessage, setConnectionMessage] = useState('');
 
   // ── Pairing dialog state ───────────────────────────────────────────────────
-  const [isPairing, setIsPairing] = useState(false);
-  const [pairEmail, setPairEmail] = useState('');
-  const [pairPassword, setPairPassword] = useState('');
-  const [pairDeviceName, setPairDeviceName] = useState('');
-  const [pairStatus, setPairStatus] = useState<'idle' | 'working' | 'error'>('idle');
-  const [pairError, setPairError] = useState('');
 
   // ── Load tool toggle states from DB ────────────────────────────────────────
   const loadToolStates = useCallback(async () => {
@@ -241,6 +241,12 @@ export function SettingsView(): React.ReactElement {
       setConnectionMessage('Please enter a sync URL first.');
       return;
     }
+    const urlError = getServerUrlError(syncUrl);
+    if (urlError) {
+      setConnectionStatus('error');
+      setConnectionMessage(urlError);
+      return;
+    }
 
     setConnectionStatus('testing');
     setConnectionMessage('');
@@ -272,71 +278,6 @@ export function SettingsView(): React.ReactElement {
       );
     }
   }, [syncUrl, deviceToken]);
-
-  // ── Pairing flow ─────────────────────────────────────────────────────────
-  const startPairing = useCallback(() => {
-    setPairEmail('');
-    setPairPassword('');
-    setPairDeviceName(deviceName || `Device ${navigator.platform || ''}`.trim());
-    setPairStatus('idle');
-    setPairError('');
-    setIsPairing(true);
-  }, [deviceName]);
-
-  const submitPairing = useCallback(async () => {
-    if (!syncUrl || !pairEmail || !pairPassword || !pairDeviceName.trim() || !activeProfileId) {
-      setPairStatus('error');
-      setPairError('All fields are required.');
-      return;
-    }
-    setPairStatus('working');
-    setPairError('');
-    try {
-      const base = syncUrl.replace(/\/+$/, '');
-      // 1) ownerLogin → owner JWT (kept in memory only)
-      const loginRes = await fetch(`${base}/trpc/auth.ownerLogin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: pairEmail, password: pairPassword }),
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!loginRes.ok) throw new Error(`Login failed (${loginRes.status})`);
-      const loginJson = await loginRes.json();
-      const ownerToken: string | undefined = loginJson?.result?.data?.token;
-      if (!ownerToken) throw new Error('No token returned from login.');
-
-      // 2) auth.devices.pair → device JWT
-      const pairRes = await fetch(`${base}/trpc/auth.devices.pair`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${ownerToken}`,
-        },
-        body: JSON.stringify({ deviceName: pairDeviceName.trim(), profileId: activeProfileId }),
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!pairRes.ok) throw new Error(`Pairing failed (${pairRes.status})`);
-      const pairJson = await pairRes.json();
-      const data = pairJson?.result?.data;
-      const token: string | undefined = data?.token;
-      const device = data?.device;
-      if (!token || !device?.id) throw new Error('Malformed pairing response.');
-
-      setPairing({
-        token,
-        deviceId: device.id,
-        deviceName: device.name,
-        profileId: device.profile_id,
-      });
-      setPairStatus('idle');
-      setIsPairing(false);
-      // owner password: never persisted
-      setPairPassword('');
-    } catch (err) {
-      setPairStatus('error');
-      setPairError(err instanceof Error ? err.message : 'Pairing failed.');
-    }
-  }, [syncUrl, pairEmail, pairPassword, pairDeviceName, activeProfileId, setPairing]);
 
   const unpair = useCallback(() => {
     clearPairing();
@@ -546,12 +487,12 @@ export function SettingsView(): React.ReactElement {
                     >
                       Edit
                     </Button>
-                    {profiles.length > 1 && (
+                    {profile.id !== activeProfileId && (
                       <Button
                         variant="ghost"
                         size="sm"
                         className="text-destructive hover:text-destructive"
-                        onClick={() => deleteProfile(profile.id)}
+                        onClick={() => setDeletingProfile(profile)}
                       >
                         Delete
                       </Button>
@@ -561,6 +502,10 @@ export function SettingsView(): React.ReactElement {
               ))}
             </div>
           </section>
+
+          {deletingProfile && (
+            <DeleteProfileDialog profile={deletingProfile} onClose={() => setDeletingProfile(null)} />
+          )}
 
           {/* Profile edit/create modal */}
           <Dialog
@@ -719,11 +664,11 @@ export function SettingsView(): React.ReactElement {
               ) : (
                 <div className="rounded-lg border border-border p-3 space-y-2">
                   <p className="text-xs text-muted-foreground">
-                    Pair this device by signing in with the owner credentials. The
-                    owner password is never stored — only a long-lived device token.
+                    Sign in with your account to sync this profile. Your password is
+                    not stored, only a token for this device.
                   </p>
-                  <Button size="sm" onClick={startPairing} disabled={!syncUrl || !activeProfileId}>
-                    Pair this device
+                  <Button size="sm" onClick={() => useConnectDialog.setState({ open: true })} disabled={!activeProfileId}>
+                    Connect this device…
                   </Button>
                 </div>
               )}
@@ -754,72 +699,12 @@ export function SettingsView(): React.ReactElement {
             {/* Phase I: live sync status + manual trigger */}
             <SyncStatusPanel />
 
-            {/* Phase J: at-rest encryption (spec only — engine no-op for now) */}
-            <div className="flex items-center justify-between rounded-lg border border-border p-3">
-              <div>
-                <p className="text-sm font-medium text-foreground">Encrypt sync payloads at rest</p>
-                <p className="text-xs text-muted-foreground">
-                  Reserved. When enabled, future sync rounds will AES-GCM-encrypt
-                  payload bodies with a passphrase-derived key before upload.
-                  No-op until the encryption pipeline ships.
-                </p>
-              </div>
-              <Switch
-                checked={encryptAtRest}
-                onCheckedChange={setEncryptAtRest}
-              />
-            </div>
+            <ConnectedDevices />
 
-            {/* Pairing dialog */}
-            <Dialog open={isPairing} onOpenChange={(v) => { if (!v) setIsPairing(false); }}>
-              <DialogContent className="max-w-sm">
-                <DialogHeader>
-                  <DialogTitle>Pair this device</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-3 mt-2">
-                  <div className="space-y-1.5">
-                    <label className="text-sm font-medium text-foreground">Owner email</label>
-                    <Input
-                      type="email"
-                      autoComplete="email"
-                      value={pairEmail}
-                      onChange={(e) => setPairEmail(e.target.value)}
-                      autoFocus
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-sm font-medium text-foreground">Owner password</label>
-                    <Input
-                      type="password"
-                      autoComplete="current-password"
-                      value={pairPassword}
-                      onChange={(e) => setPairPassword(e.target.value)}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Used once to mint a device token. Not stored.
-                    </p>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-sm font-medium text-foreground">Device name</label>
-                    <Input
-                      value={pairDeviceName}
-                      onChange={(e) => setPairDeviceName(e.target.value)}
-                      placeholder="My Laptop"
-                    />
-                  </div>
-                  {pairStatus === 'error' && (
-                    <p className="text-sm font-medium text-red-500">{pairError}</p>
-                  )}
-                  <Button
-                    onClick={() => void submitPairing()}
-                    disabled={pairStatus === 'working'}
-                    className="w-full"
-                  >
-                    {pairStatus === 'working' ? 'Pairing…' : 'Pair'}
-                  </Button>
-                </div>
-              </DialogContent>
-            </Dialog>
+            <p className="text-xs text-muted-foreground">
+              Data on this device is not encrypted by SyncroLWS. To protect it if the device is
+              lost, turn on disk encryption in your operating system (LUKS, FileVault, BitLocker).
+            </p>
           </section>
           </TabsContent>
 
@@ -875,6 +760,9 @@ function SyncStatusPanel(): React.ReactElement | null {
   const pendingChanges = useSyncStore((s) => s.pendingChanges);
   const lastError = useSyncStore((s) => s.lastError);
   const online = useSyncStore((s) => s.online);
+  const downloaded = useSyncStore((s) => s.downloaded);
+  const refused = useSyncStore((s) => s.refused);
+  const userToken = useSyncStore((s) => s.userToken);
   const [, force] = useState(0);
 
   // Refresh "Xs ago" labels each second.
@@ -888,7 +776,15 @@ function SyncStatusPanel(): React.ReactElement | null {
     void syncEngine.refreshPending();
   }, []);
 
-  if (!deviceToken) return null;
+  if (!deviceToken && !userToken) return null;
+
+  const uploadEverything = (): void => {
+    const question =
+      'Upload every entry of this workspace to the server again? ' +
+      'Use this on the device with the most complete data if the server has lost entries.';
+    if (!window.confirm(question)) return;
+    void syncEngine.uploadEverythingAgain();
+  };
 
   return (
     <div className="rounded-lg border border-border p-3 space-y-2">
@@ -928,27 +824,61 @@ function SyncStatusPanel(): React.ReactElement | null {
         <dt>Pending changes</dt>
         <dd className="font-mono text-foreground">{pendingChanges}</dd>
       </dl>
+      {downloaded !== null && (
+        <p className="text-xs text-muted-foreground">Downloading… {downloaded} rows so far</p>
+      )}
+      {refused.length > 0 && (
+        <details className="text-xs text-amber-600">
+          <summary className="cursor-pointer font-medium">
+            {refused.length === 1 ? '1 entry' : `${refused.length} entries`} couldn’t be synced
+          </summary>
+          <ul className="mt-1 max-h-40 space-y-0.5 overflow-auto">
+            {refused.map((r, i) => (
+              <li key={i} className="break-words">
+                <span className="text-foreground">{r.title}</span>: {r.reason}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-muted-foreground">They are sent again after the next edit.</p>
+        </details>
+      )}
       {lastError && (
         <p className="text-xs font-medium text-red-500 break-all">
           Error: {lastError}
         </p>
       )}
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={uploadEverything}
+        disabled={!isSyncActive || inFlight || !online}
+      >
+        Upload everything again
+      </Button>
     </div>
   );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 // ── BackupSettingsPanel ───────────────────────────────────────────────────────
 
 function BackupSettingsPanel(): React.ReactElement {
   const [config, setConfig] = useState<BackupConfig>(DEFAULT_BACKUP_CONFIG);
-  const [snapshots, setSnapshots] = useState<string[]>([]);
+  const [list, setList] = useState<BackupList>({ folder: '', total_size: 0, backups: [] });
+  const [status, setStatus] = useState<BackupStatus>({ lastSuccessAt: null, lastError: null });
+  const restoreBlocked = restoreBlockedReason();
   const [busy, setBusy] = useState(false);
   const [importPolicy, setImportPolicy] = useState<ImportPolicy>('skip');
 
   const refresh = useCallback(async (): Promise<void> => {
-    const [c, snaps] = await Promise.all([getBackupConfig(), listAvailableBackups()]);
+    const [c, s] = await Promise.all([getBackupConfig(), getBackupStatus()]);
     setConfig(c);
-    setSnapshots(snaps);
+    setStatus(s);
+    setList(await listAvailableBackups());
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -976,11 +906,14 @@ function BackupSettingsPanel(): React.ReactElement {
     }
   };
 
-  const onRestore = async (timestamp: string): Promise<void> => {
-    if (!window.confirm(`Restore from snapshot ${timestamp}? This overwrites the current databases.`)) return;
+  const onRestore = async (name: string): Promise<void> => {
+    const question =
+      `Restore the backup ${name}? The app restarts and replaces your data with the backup. ` +
+      'The current state is kept as a "before-restore" backup.';
+    if (!window.confirm(question)) return;
     setBusy(true);
     try {
-      await restoreFromBackup(timestamp);
+      await restoreFromBackup(name);
     } finally {
       setBusy(false);
     }
@@ -1026,7 +959,7 @@ function BackupSettingsPanel(): React.ReactElement {
         <div>
           <h2 className="text-lg font-semibold text-foreground">Backup schedule</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Snapshots copy your profile + active workspace SQLite files into <code className="rounded bg-muted px-1 text-xs">$APPDATA/backups</code>.
+            A backup holds your profile, all its workspaces and their files.
           </p>
         </div>
 
@@ -1112,24 +1045,43 @@ function BackupSettingsPanel(): React.ReactElement {
           </Button>
         </div>
 
+        {status.lastError && (
+          <p role="alert" className="rounded-lg border border-destructive p-3 text-xs text-destructive">
+            The last backup failed: {status.lastError}
+          </p>
+        )}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+          <dt className="text-muted-foreground">Last successful backup</dt>
+          <dd>{status.lastSuccessAt ? new Date(status.lastSuccessAt).toLocaleString() : 'Never'}</dd>
+          <dt className="text-muted-foreground">Folder</dt>
+          <dd className="break-all font-mono">{list.folder}</dd>
+          <dt className="text-muted-foreground">Size of all backups</dt>
+          <dd>{formatBytes(list.total_size)}</dd>
+        </dl>
+        <p className="text-xs text-muted-foreground">
+          This folder is on the same disk as your data. Copy it elsewhere to survive a disk failure.
+        </p>
+        {restoreBlocked && <p className="text-xs text-amber-600">{restoreBlocked}</p>}
+
         <div className="rounded-lg border border-border">
           <div className="border-b border-border bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
-            Snapshots ({snapshots.length})
+            Backups ({list.backups.length})
           </div>
-          {snapshots.length === 0 ? (
-            <p className="px-3 py-3 text-xs text-muted-foreground">No snapshots yet.</p>
+          {list.backups.length === 0 ? (
+            <p className="px-3 py-3 text-xs text-muted-foreground">No backups yet.</p>
           ) : (
             <ul className="max-h-64 divide-y divide-border overflow-y-auto">
-              {snapshots.map((ts) => (
-                <li key={ts} className="flex items-center justify-between px-3 py-2 text-xs">
-                  <span className="font-mono">{ts}</span>
+              {list.backups.map((b) => (
+                <li key={b.name} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                  <span className="font-mono">{b.name}</span>
+                  <span className="ml-auto text-muted-foreground">{formatBytes(b.size)}</span>
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busy}
-                    onClick={() => void onRestore(ts)}
+                    disabled={busy || restoreBlocked !== null}
+                    onClick={() => void onRestore(b.name)}
                   >
-                    Restore
+                    Restore…
                   </Button>
                 </li>
               ))}
@@ -1278,7 +1230,7 @@ function ShareLinksPanel(): React.ReactElement {
   };
 
   const portalUrl = (token: string): string =>
-    `${syncUrl.replace(/\/$/, '')}/portal/?token=${encodeURIComponent(token)}`;
+    `${syncUrl.replace(/\/$/, '')}/portal/#token=${encodeURIComponent(token)}`;
 
   if (!authToken) {
     return (
@@ -1558,7 +1510,7 @@ function AccountPanel(): React.ReactElement {
       'Switch this profile back to Personal mode?\n\nThis signs you out of the server. ' +
       'Local data is kept; sync via device pairing remains available.',
     )) return;
-    clearUserSession();
+    clearUserSession(profile.id);
     updateProfile(profile.id, { mode: 'personal' });
   };
 

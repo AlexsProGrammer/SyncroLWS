@@ -1,93 +1,45 @@
 import { TRPCError } from '@trpc/server';
-import { eq, and, gt, sql } from 'drizzle-orm';
+import { eq, and, gt, inArray, or, sql, getTableColumns, type SQL } from 'drizzle-orm';
 import { db } from '../db/client';
 import {
   baseEntities,
   entityAspects,
   entityRelations,
   tombstones,
-  workspaceMembers,
+  profileWorkspaces,
+  profiles,
+  workspaceTools,
 } from '../db/schema';
 import {
+  PushAspectInputSchema,
+  PushCoreInputSchema,
+  PushDeleteInputSchema,
+  PushRelationInputSchema,
+  PushToolInputSchema,
+  WorkspaceListInputSchema,
+  SYNC_PROTOCOL,
   SyncPullInputSchema,
-  SyncPushInputSchema,
+  SyncPushEnvelopeSchema,
 } from '@syncrohws/shared-types';
+import type { z } from 'zod';
+import { lockWorkspace, notifyWorkspace } from '../sync-notify';
 import { t, protectedProcedure } from '../trpc';
 import { record } from '../audit';
+import {
+  assertWorkspaceAccess,
+  inScope,
+  requireSyncScope,
+  scopeFilter,
+  type SyncScope,
+} from '../access';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 const NEXT_REV = sql<number>`nextval('sync_revision')`;
 
 /**
- * Phase Q — Resolve the per-request sync scope.
- *
- * Two auth kinds reach sync.*:
- *  - `device` tokens (Phase H legacy / personal mode) carry a `profileId`
- *    that scopes ALL reads & writes. The workspace_id filter is unchanged
- *    from before — there's no server-side `workspaces` mirror in personal
- *    mode, just the per-profile bucket.
- *  - `user` tokens (Phase P enterprise mode) authenticate the human; the
- *    workspace ACL is checked against `workspace_members`. `profile_id`
- *    is unused on the server in enterprise mode; we synthesize the literal
- *    `'enterprise'` so the column has a stable value.
- */
-type SyncScope =
-  | { mode: 'device'; profileId: string; deviceId: string }
-  | { mode: 'user'; userId: string; deviceId: null };
-
-function requireSyncAuth(ctx: { auth: { kind: string } } & Record<string, unknown>): SyncScope {
-  const auth = ctx.auth as {
-    kind: string;
-    profileId?: string;
-    deviceId?: string;
-    userId?: string;
-    scope?: string;
-  };
-  if (auth.kind === 'device') {
-    return { mode: 'device', profileId: auth.profileId!, deviceId: auth.deviceId! };
-  }
-  if (auth.kind === 'user' && auth.scope === 'full') {
-    return { mode: 'user', userId: auth.userId!, deviceId: null };
-  }
-  throw new TRPCError({
-    code: 'FORBIDDEN',
-    message: 'sync.* requires a device token or full-scope user token',
-  });
-}
-
-/** Returns the user's role in the workspace, or null if not a member. */
-async function userWorkspaceRole(
-  workspaceId: string,
-  userId: string,
-): Promise<'owner' | 'editor' | 'viewer' | null> {
-  const rows = await db
-    .select({ role: workspaceMembers.role })
-    .from(workspaceMembers)
-    .where(
-      and(
-        eq(workspaceMembers.workspace_id, workspaceId),
-        eq(workspaceMembers.user_id, userId),
-      ),
-    )
-    .limit(1);
-  const r = rows[0]?.role;
-  if (r === 'owner' || r === 'editor' || r === 'viewer') return r;
-  return null;
-}
-
-/**
- * For enterprise sync: workspace_id in `base_entities` is whatever the writer
- * inserted. Personal-mode rows had a per-profile bucket; enterprise-mode rows
- * use the workspace id stored on the desktop (matches `workspaces.id`).
- *
- * Server-side, the only workspace_id-scoped predicate we add is what the
- * client passed in `input.workspace_id`. The membership check above is what
- * actually authorizes the read.
- *
- * `profile_id` predicate:
- *  - device mode → exact match on the device's profile.
- *  - user mode  → no profile filter (workspace membership is the gate).
+ * `profile_id` of rows written with a user token. In team mode the workspace
+ * membership is the gate, so the column only needs a stable value.
  */
 const ENTERPRISE_PROFILE_TAG = 'enterprise';
 
@@ -96,99 +48,90 @@ const ENTERPRISE_PROFILE_TAG = 'enterprise';
 const pullProcedure = protectedProcedure
   .input(SyncPullInputSchema)
   .query(async ({ input, ctx }) => {
-    const scope = requireSyncAuth(ctx);
+    const scope = requireSyncScope(ctx.auth);
     const since = input.since_revision;
     const limit = input.limit;
 
-    // For enterprise (user-token) callers, gate by workspace membership.
-    // Org admins bypass the membership check — they have implicit access to
-    // all workspaces (needed on first login before any workspace_members rows
-    // have been created for the admin).
-    if (scope.mode === 'user') {
-      const auth = ctx.auth as { kind: 'user'; orgRole: string };
-      const isOrgAdmin = auth.orgRole === 'admin';
-      if (!isOrgAdmin) {
-        const role = await userWorkspaceRole(input.workspace_id, scope.userId);
-        if (!role) {
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'Not a member of this workspace.',
-          });
-        }
-      }
-    }
+    await assertWorkspaceAccess(ctx.auth, scope, input.workspace_id, 'read');
 
-    // Profile filter: device-mode keeps the legacy per-profile bucket;
-    // user-mode reads any row in the (membership-checked) workspace.
-    const corePf = scope.mode === 'device' ? eq(baseEntities.profile_id, scope.profileId) : sql`TRUE`;
-    const aspPf = scope.mode === 'device' ? eq(entityAspects.profile_id, scope.profileId) : sql`TRUE`;
-    const relPf = scope.mode === 'device' ? eq(entityRelations.profile_id, scope.profileId) : sql`TRUE`;
-    const tombPf = scope.mode === 'device' ? eq(tombstones.profile_id, scope.profileId) : sql`TRUE`;
+    // One snapshot for all four tables, or a push that commits in between
+    // could show its later rows while its earlier ones are missing.
+    const { cores, aspects, relations, tools, tombs } = await db.transaction(
+      async (tx) => {
+        const cores = await tx
+          .select()
+          .from(baseEntities)
+          .where(
+            and(
+              scopeFilter(scope, baseEntities, input.workspace_id),
+              gt(baseEntities.revision, since),
+            ),
+          )
+          .orderBy(baseEntities.revision)
+          .limit(limit);
 
-    const cores = await db
-      .select()
-      .from(baseEntities)
-      .where(
-        and(
-          corePf,
-          eq(baseEntities.workspace_id, input.workspace_id),
-          gt(baseEntities.revision, since),
-        ),
-      )
-      .orderBy(baseEntities.revision)
-      .limit(limit);
+        const aspects = await tx
+          .select()
+          .from(entityAspects)
+          .where(
+            and(
+              scopeFilter(scope, entityAspects, input.workspace_id),
+              gt(entityAspects.revision, since),
+            ),
+          )
+          .orderBy(entityAspects.revision)
+          .limit(limit);
 
-    const aspects = await db
-      .select()
-      .from(entityAspects)
-      .where(
-        and(
-          aspPf,
-          eq(entityAspects.workspace_id, input.workspace_id),
-          gt(entityAspects.revision, since),
-        ),
-      )
-      .orderBy(entityAspects.revision)
-      .limit(limit);
+        const relations = await tx
+          .select()
+          .from(entityRelations)
+          .where(
+            and(
+              scopeFilter(scope, entityRelations, input.workspace_id),
+              gt(entityRelations.revision, since),
+            ),
+          )
+          .orderBy(entityRelations.revision)
+          .limit(limit);
 
-    const relations = await db
-      .select()
-      .from(entityRelations)
-      .where(
-        and(
-          relPf,
-          eq(entityRelations.workspace_id, input.workspace_id),
-          gt(entityRelations.revision, since),
-        ),
-      )
-      .orderBy(entityRelations.revision)
-      .limit(limit);
+        const tools = await tx
+          .select()
+          .from(workspaceTools)
+          .where(
+            and(
+              scopeFilter(scope, workspaceTools, input.workspace_id),
+              gt(workspaceTools.revision, since),
+            ),
+          )
+          .orderBy(workspaceTools.revision)
+          .limit(limit);
 
-    const tombs = await db
-      .select()
-      .from(tombstones)
-      .where(
-        and(
-          tombPf,
-          eq(tombstones.workspace_id, input.workspace_id),
-          gt(tombstones.revision, since),
-        ),
-      )
-      .orderBy(tombstones.revision)
-      .limit(limit);
+        const tombs = await tx
+          .select()
+          .from(tombstones)
+          .where(
+            and(
+              scopeFilter(scope, tombstones, input.workspace_id),
+              gt(tombstones.revision, since),
+            ),
+          )
+          .orderBy(tombstones.revision)
+          .limit(limit);
 
-    const allRevs = [
-      ...cores.map((r) => r.revision),
-      ...aspects.map((r) => r.revision),
-      ...relations.map((r) => r.revision),
-      ...tombs.map((r) => r.revision),
-    ];
-    const latest = allRevs.length === 0 ? since : Math.max(...allRevs);
-    const has_more =
-      cores.length === limit ||
-      aspects.length === limit ||
-      relations.length === limit ||
-      tombs.length === limit;
+        return { cores, aspects, relations, tools, tombs };
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+
+    // A table that returned `limit` rows may hold more, so the next pull must
+    // not start above its last row. Rows of the other tables are sent twice.
+    const tables = [cores, aspects, relations, tools, tombs];
+    const lastRevision = (rows: { revision: number }[]) => rows[rows.length - 1]!.revision;
+    const cutOff = tables.filter((rows) => rows.length === limit);
+    const has_more = cutOff.length > 0;
+    const latest = has_more
+      ? Math.min(...cutOff.map(lastRevision))
+      : Math.max(since, ...tables.filter((rows) => rows.length > 0).map(lastRevision));
 
     return {
       cores: cores.map((r) => ({
@@ -226,6 +169,18 @@ const pullProcedure = protectedProcedure
         created_at: r.created_at.toISOString(),
         revision: r.revision,
       })),
+      tools: tools.map((r) => ({
+        id: r.id,
+        tool_id: r.tool_id,
+        name: r.name,
+        description: r.description,
+        config: (r.config as Record<string, unknown>) ?? {},
+        sort_order: r.sort_order,
+        created_at: r.created_at.toISOString(),
+        updated_at: r.updated_at.toISOString(),
+        deleted_at: r.deleted_at ? r.deleted_at.toISOString() : null,
+        revision: r.revision,
+      })),
       tombstones: tombs.map((r) => ({
         kind: r.kind as 'core' | 'aspect' | 'relation',
         id: r.id,
@@ -233,86 +188,369 @@ const pullProcedure = protectedProcedure
       })),
       latest_revision: latest,
       has_more,
+      protocol: SYNC_PROTOCOL,
     };
   });
 
 // ── sync.push ─────────────────────────────────────────────────────────────────
 
-const pushProcedure = protectedProcedure
-  .input(SyncPushInputSchema)
-  .mutation(async ({ input, ctx }) => {
-    const scope = requireSyncAuth(ctx);
+type RowKind = 'core' | 'aspect' | 'relation' | 'tool';
+/** Tool instances are only soft-deleted, so they have no tombstones. */
+type DeletableKind = Exclude<RowKind, 'tool'>;
+type AckKind = RowKind | 'delete';
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-    // Enterprise: must be owner/editor in the target workspace.
-    // Org admins bypass the membership check — implicit write access to all workspaces.
-    if (scope.mode === 'user') {
-      const auth = ctx.auth as { kind: 'user'; orgRole: string };
-      const isOrgAdmin = auth.orgRole === 'admin';
-      if (!isOrgAdmin) {
-        const role = await userWorkspaceRole(input.workspace_id, scope.userId);
-        if (!role) {
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'Not a member of this workspace.',
-          });
-        }
-        if (role === 'viewer') {
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'Viewer role cannot push changes.',
-          });
+const TABLES = {
+  core: baseEntities,
+  aspect: entityAspects,
+  relation: entityRelations,
+  tool: workspaceTools,
+} as const;
+
+type CoreInput = z.infer<typeof PushCoreInputSchema>;
+type AspectInput = z.infer<typeof PushAspectInputSchema>;
+type RelationInput = z.infer<typeof PushRelationInputSchema>;
+type ToolInput = z.infer<typeof PushToolInputSchema>;
+type DeleteInput = z.infer<typeof PushDeleteInputSchema>;
+
+export interface Ack {
+  kind: AckKind;
+  id: string;
+  revision: number;
+}
+export interface Conflict {
+  kind: AckKind;
+  id: string;
+  server_revision: number;
+  deleted?: boolean;
+}
+export interface Rejection {
+  kind: AckKind;
+  id: string;
+  reason: string;
+}
+
+/** Deliberately vague: it must not reveal whether an id exists. */
+const NOT_ALLOWED = 'Not allowed for this account or workspace.';
+const INVALID = 'The server could not store this entry.';
+
+/** Rows per statement, well below the parameter limit of Postgres. */
+const CHUNK = 500;
+
+function chunks<T>(rows: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += CHUNK) out.push(rows.slice(i, i + CHUNK));
+  return out;
+}
+
+interface Batch {
+  cores: CoreInput[];
+  aspects: AspectInput[];
+  relations: RelationInput[];
+  tools: ToolInput[];
+  deletes: DeleteInput[];
+}
+
+/** Check every row on its own, so that one bad row does not block the others. */
+function parseBatch(
+  input: z.infer<typeof SyncPushEnvelopeSchema>,
+  rejected: Rejection[],
+): Batch {
+  function parse<S extends z.ZodTypeAny>(kind: AckKind, schema: S, rows: unknown[]): z.infer<S>[] {
+    // Last one wins: one statement cannot write the same row twice.
+    const byId = new Map<string, z.infer<S>>();
+    for (const raw of rows) {
+      const result = schema.safeParse(raw);
+      if (result.success) {
+        byId.set((result.data as { id: string }).id, result.data);
+        continue;
+      }
+      const id = (raw as { id?: unknown } | null)?.id;
+      const issue = result.error.issues[0];
+      rejected.push({
+        kind,
+        id: typeof id === 'string' ? id : '',
+        reason: `Invalid ${issue?.path.join('.') || 'entry'}: ${issue?.message ?? 'not accepted'}`,
+      });
+    }
+    return [...byId.values()];
+  }
+  return {
+    cores: parse('core', PushCoreInputSchema, input.cores),
+    aspects: parse('aspect', PushAspectInputSchema, input.aspects),
+    relations: parse('relation', PushRelationInputSchema, input.relations),
+    tools: parse('tool', PushToolInputSchema, input.tools),
+    deletes: parse('delete', PushDeleteInputSchema, input.deletes),
+  };
+}
+
+interface Existing {
+  workspace_id: string;
+  profile_id: string;
+  revision: number;
+}
+
+interface State {
+  rows: Record<RowKind, Map<string, Existing>>;
+  /** Keyed by `kind:id`. */
+  tombs: Map<string, Existing>;
+}
+
+/** Everything the batch touches, looked up without any scope filter. */
+async function loadState(tx: Tx, batch: Batch): Promise<State> {
+  const ids: Record<RowKind, Set<string>> = {
+    // Also the entries that aspects and relations point to.
+    core: new Set([
+      ...batch.cores.map((r) => r.id),
+      ...batch.aspects.map((r) => r.entity_id),
+      ...batch.relations.flatMap((r) => [r.from_entity_id, r.to_entity_id]),
+    ]),
+    aspect: new Set(batch.aspects.map((r) => r.id)),
+    relation: new Set(batch.relations.map((r) => r.id)),
+    tool: new Set(batch.tools.map((r) => r.id)),
+  };
+  for (const row of batch.deletes) ids[row.kind].add(row.id);
+
+  const state: State = {
+    rows: { core: new Map(), aspect: new Map(), relation: new Map(), tool: new Map() },
+    tombs: new Map(),
+  };
+  for (const kind of ['core', 'aspect', 'relation', 'tool'] as const) {
+    const table = TABLES[kind];
+    for (const part of chunks([...ids[kind]])) {
+      const found = await tx
+        .select({
+          id: table.id,
+          workspace_id: table.workspace_id,
+          profile_id: table.profile_id,
+          revision: table.revision,
+        })
+        .from(table)
+        .where(inArray(table.id, part));
+      for (const row of found) state.rows[kind].set(row.id, row);
+    }
+  }
+  const allIds = [...new Set([...ids.core, ...ids.aspect, ...ids.relation])];
+  for (const part of chunks(allIds)) {
+    const found = await tx.select().from(tombstones).where(inArray(tombstones.id, part));
+    for (const row of found) state.tombs.set(`${row.kind}:${row.id}`, row);
+  }
+  return state;
+}
+
+/** Errors about the values of a row: SQLSTATE classes 22 (data) and 23 (constraint). */
+function isRowError(err: unknown): boolean {
+  for (let e = err as { code?: unknown; cause?: unknown } | undefined; e; e = e.cause as typeof e) {
+    if (typeof e.code === 'string') return /^2[23]/.test(e.code);
+  }
+  return false;
+}
+
+/**
+ * Write rows in one statement. If the database refuses one of them, write them
+ * one by one in savepoints, so that only the bad ones are left out.
+ */
+async function writeRows<T>(
+  tx: Tx,
+  kind: AckKind,
+  rows: T[],
+  id: (row: T) => string,
+  write: (tx: Tx, rows: T[]) => Promise<{ id: string; revision: number }[]>,
+  accepted: Ack[],
+  rejected: Rejection[],
+): Promise<void> {
+  for (const part of chunks(rows)) {
+    let written: { id: string; revision: number }[] = [];
+    const refused = new Set<string>();
+    try {
+      written = await tx.transaction((sp) => write(sp, part));
+    } catch (err) {
+      if (!isRowError(err)) throw err;
+      for (const row of part) {
+        try {
+          written.push(...(await tx.transaction((sp) => write(sp, [row]))));
+        } catch (rowErr) {
+          if (!isRowError(rowErr)) throw rowErr;
+          refused.add(id(row));
+          rejected.push({ kind, id: id(row), reason: INVALID });
         }
       }
     }
+    const done = new Map(written.map((w) => [w.id, w.revision]));
+    for (const row of part) {
+      const revision = done.get(id(row));
+      if (revision !== undefined) accepted.push({ kind, id: id(row), revision });
+      // The scope filter of the statement left it out.
+      else if (!refused.has(id(row))) rejected.push({ kind, id: id(row), reason: NOT_ALLOWED });
+    }
+  }
+}
 
-    const profileId = scope.mode === 'device' ? scope.profileId : ENTERPRISE_PROFILE_TAG;
-    const deviceId = scope.deviceId;
+/** `SET column = excluded.column` for an upsert of several rows. */
+function fromExcluded(
+  table: (typeof TABLES)[RowKind],
+  columns: string[],
+): Record<string, SQL> {
+  const all = getTableColumns(table) as Record<string, { name: string }>;
+  return Object.fromEntries(
+    [...columns, 'revision'].map((c) => [c, sql.raw(`excluded."${all[c]!.name}"`)]),
+  );
+}
 
-    // ── Step 1.1 / 1.2 / 1.3 — Atomic push transaction ───────────────────────
-    // All writes are bound to a single Drizzle/Postgres transaction so that a
-    // partial push is impossible. Every query inside uses the `tx` handle.
-    // Step 1.3: any unhandled error re-throws as INTERNAL_SERVER_ERROR which
-    // causes Drizzle to issue ROLLBACK before the exception propagates.
-    const { accepted, conflicts } = await db
-      .transaction(async (tx) => {
-        const accepted: { kind: 'core' | 'aspect' | 'relation' | 'delete'; id: string; revision: number }[] = [];
-        const conflicts: { kind: 'core' | 'aspect' | 'relation' | 'delete'; id: string; server_revision: number }[] = [];
+interface Writer {
+  scope: SyncScope;
+  workspaceId: string;
+  profileId: string;
+  deviceId: string | null;
+}
 
-        // Cores
-        for (const row of input.cores) {
-          const existing = await tx
-            .select({ revision: baseEntities.revision })
-            .from(baseEntities)
-            .where(eq(baseEntities.id, row.id))
-            .limit(1);
+/** Remove rows and leave tombstones, so that other devices forget them too. */
+async function deleteRows(
+  tx: Tx,
+  writer: Writer,
+  kind: DeletableKind,
+  ids: string[],
+): Promise<{ id: string; revision: number }[]> {
+  if (ids.length === 0) return [];
+  const table = TABLES[kind];
+  await tx
+    .delete(table)
+    .where(and(inArray(table.id, ids), scopeFilter(writer.scope, table, writer.workspaceId)));
+  return tx
+    .insert(tombstones)
+    .values(
+      ids.map((id) => ({
+        kind,
+        id,
+        profile_id: writer.profileId,
+        workspace_id: writer.workspaceId,
+        revision: NEXT_REV,
+        deleted_at: new Date(),
+        last_modified_by_device: writer.deviceId,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [tombstones.kind, tombstones.id],
+      set: {
+        revision: sql`excluded.revision`,
+        deleted_at: sql`excluded.deleted_at`,
+        last_modified_by_device: sql`excluded.last_modified_by_device`,
+      },
+      setWhere: scopeFilter(writer.scope, tombstones, writer.workspaceId),
+    })
+    .returning({ id: tombstones.id, revision: tombstones.revision });
+}
 
-          if (existing[0] && existing[0].revision > row.base_revision) {
-            conflicts.push({ kind: 'core', id: row.id, server_revision: existing[0].revision });
-            continue;
-          }
+/** Aspects and relations of deleted entries must not stay behind. */
+async function deleteDependents(tx: Tx, writer: Writer, coreIds: string[]): Promise<void> {
+  if (coreIds.length === 0) return;
+  const aspects = await tx
+    .select({ id: entityAspects.id })
+    .from(entityAspects)
+    .where(
+      and(
+        inArray(entityAspects.entity_id, coreIds),
+        scopeFilter(writer.scope, entityAspects, writer.workspaceId),
+      ),
+    );
+  const relations = await tx
+    .select({ id: entityRelations.id })
+    .from(entityRelations)
+    .where(
+      and(
+        or(
+          inArray(entityRelations.from_entity_id, coreIds),
+          inArray(entityRelations.to_entity_id, coreIds),
+        ),
+        scopeFilter(writer.scope, entityRelations, writer.workspaceId),
+      ),
+    );
+  await deleteRows(tx, writer, 'aspect', aspects.map((r) => r.id));
+  await deleteRows(tx, writer, 'relation', relations.map((r) => r.id));
+}
 
-          const [out] = await tx
+const pushProcedure = protectedProcedure
+  .input(SyncPushEnvelopeSchema)
+  .mutation(async ({ input, ctx }) => {
+    const scope = requireSyncScope(ctx.auth);
+    await assertWorkspaceAccess(ctx.auth, scope, input.workspace_id, 'write');
+
+    const workspaceId = input.workspace_id;
+    const writer: Writer = {
+      scope,
+      workspaceId,
+      profileId: scope.mode === 'device' ? scope.profileId : ENTERPRISE_PROFILE_TAG,
+      deviceId: scope.deviceId,
+    };
+    const { profileId, deviceId } = writer;
+
+    // All writes run in one transaction, so a partial push is impossible.
+    const { accepted, conflicts, rejected } = await db.transaction(async (tx) => {
+      await lockWorkspace(tx, workspaceId);
+
+      const accepted: Ack[] = [];
+      const conflicts: Conflict[] = [];
+      const rejected: Rejection[] = [];
+      const batch = parseBatch(input, rejected);
+      const state = await loadState(tx, batch);
+      /** Deleted rows that this push brings back. */
+      const revived: { kind: DeletableKind; id: string }[] = [];
+      const revivedCores = new Set<string>();
+
+      const foreign = (row: Existing | undefined) =>
+        row !== undefined && !inScope(scope, row, workspaceId);
+      const foreignEntity = (id: string) => foreign(state.rows.core.get(id));
+
+      /** Permission and version checks. True if the row may be written. */
+      function admit(
+        kind: RowKind,
+        row: { id: string; base_revision: number },
+        references: string[],
+      ): boolean {
+        const existing = state.rows[kind].get(row.id);
+        const tomb = state.tombs.get(`${kind}:${row.id}`);
+        if (foreign(existing) || foreign(tomb) || references.some(foreignEntity)) {
+          rejected.push({ kind, id: row.id, reason: NOT_ALLOWED });
+          return false;
+        }
+        if (existing) {
+          if (existing.revision <= row.base_revision) return true;
+          conflicts.push({ kind, id: row.id, server_revision: existing.revision });
+          return false;
+        }
+        // Unknown row: was it, or the entry it belongs to, deleted here?
+        const deleted = [
+          tomb,
+          ...references
+            .filter((id) => !state.rows.core.has(id) && !revivedCores.has(id))
+            .map((id) => state.tombs.get(`core:${id}`)),
+        ].find((t) => t !== undefined);
+        // `base_revision` at or above the tombstone: the client has seen the
+        // deletion and keeps its version on purpose.
+        if (deleted && !input.restore && row.base_revision < deleted.revision) {
+          conflicts.push({ kind, id: row.id, server_revision: deleted.revision, deleted: true });
+          return false;
+        }
+        if (tomb && kind !== 'tool') revived.push({ kind, id: row.id });
+        return true;
+      }
+
+      // Cores
+      const cores = batch.cores.filter((row) => admit('core', row, []));
+      for (const row of cores) revivedCores.add(row.id);
+      await writeRows(
+        tx,
+        'core',
+        cores,
+        (row) => row.id,
+        (sp, rows) =>
+          sp
             .insert(baseEntities)
-            .values({
-              id: row.id,
-              profile_id: profileId,
-              workspace_id: input.workspace_id,
-              title: row.title,
-              description: row.description,
-              description_json: row.description_json ?? null,
-              color: row.color,
-              icon: row.icon,
-              tags: row.tags,
-              parent_id: row.parent_id,
-              created_at: new Date(row.created_at),
-              updated_at: new Date(row.updated_at),
-              deleted_at: row.deleted_at ? new Date(row.deleted_at) : null,
-              revision: NEXT_REV,
-              last_modified_by_device: deviceId,
-            })
-            .onConflictDoUpdate({
-              target: baseEntities.id,
-              set: {
+            .values(
+              rows.map((row) => ({
+                id: row.id,
+                profile_id: profileId,
+                workspace_id: workspaceId,
                 title: row.title,
                 description: row.description,
                 description_json: row.description_json ?? null,
@@ -320,155 +558,207 @@ const pushProcedure = protectedProcedure
                 icon: row.icon,
                 tags: row.tags,
                 parent_id: row.parent_id,
+                created_at: new Date(row.created_at),
                 updated_at: new Date(row.updated_at),
                 deleted_at: row.deleted_at ? new Date(row.deleted_at) : null,
                 revision: NEXT_REV,
                 last_modified_by_device: deviceId,
-              },
-            })
-            .returning({ revision: baseEntities.revision });
-          accepted.push({ kind: 'core', id: row.id, revision: out!.revision });
-        }
-
-        // Aspects
-        for (const row of input.aspects) {
-          const existing = await tx
-            .select({ revision: entityAspects.revision })
-            .from(entityAspects)
-            .where(eq(entityAspects.id, row.id))
-            .limit(1);
-          if (existing[0] && existing[0].revision > row.base_revision) {
-            conflicts.push({ kind: 'aspect', id: row.id, server_revision: existing[0].revision });
-            continue;
-          }
-          const [out] = await tx
-            .insert(entityAspects)
-            .values({
-              id: row.id,
-              entity_id: row.entity_id,
-              profile_id: profileId,
-              workspace_id: input.workspace_id,
-              aspect_type: row.aspect_type,
-              data: row.data,
-              tool_instance_id: row.tool_instance_id,
-              sort_order: row.sort_order,
-              created_at: new Date(row.created_at),
-              updated_at: new Date(row.updated_at),
-              deleted_at: row.deleted_at ? new Date(row.deleted_at) : null,
-              revision: NEXT_REV,
-              last_modified_by_device: deviceId,
-            })
+              })),
+            )
             .onConflictDoUpdate({
-              target: entityAspects.id,
-              set: {
+              target: baseEntities.id,
+              set: fromExcluded(baseEntities, [
+                'title',
+                'description',
+                'description_json',
+                'color',
+                'icon',
+                'tags',
+                'parent_id',
+                'updated_at',
+                'deleted_at',
+                'last_modified_by_device',
+              ]),
+              setWhere: scopeFilter(scope, baseEntities, workspaceId),
+            })
+            .returning({ id: baseEntities.id, revision: baseEntities.revision }),
+        accepted,
+        rejected,
+      );
+
+      // Aspects
+      await writeRows(
+        tx,
+        'aspect',
+        batch.aspects.filter((row) => admit('aspect', row, [row.entity_id])),
+        (row) => row.id,
+        (sp, rows) =>
+          sp
+            .insert(entityAspects)
+            .values(
+              rows.map((row) => ({
+                id: row.id,
+                entity_id: row.entity_id,
+                profile_id: profileId,
+                workspace_id: workspaceId,
+                aspect_type: row.aspect_type,
                 data: row.data,
                 tool_instance_id: row.tool_instance_id,
                 sort_order: row.sort_order,
+                created_at: new Date(row.created_at),
                 updated_at: new Date(row.updated_at),
                 deleted_at: row.deleted_at ? new Date(row.deleted_at) : null,
                 revision: NEXT_REV,
                 last_modified_by_device: deviceId,
-              },
+              })),
+            )
+            .onConflictDoUpdate({
+              target: entityAspects.id,
+              set: fromExcluded(entityAspects, [
+                'data',
+                'tool_instance_id',
+                'sort_order',
+                'updated_at',
+                'deleted_at',
+                'last_modified_by_device',
+              ]),
+              setWhere: scopeFilter(scope, entityAspects, workspaceId),
             })
-            .returning({ revision: entityAspects.revision });
-          accepted.push({ kind: 'aspect', id: row.id, revision: out!.revision });
-        }
+            .returning({ id: entityAspects.id, revision: entityAspects.revision }),
+        accepted,
+        rejected,
+      );
 
-        // Relations
-        for (const row of input.relations) {
-          const existing = await tx
-            .select({ revision: entityRelations.revision })
-            .from(entityRelations)
-            .where(eq(entityRelations.id, row.id))
-            .limit(1);
-          if (existing[0] && existing[0].revision > row.base_revision) {
-            conflicts.push({ kind: 'relation', id: row.id, server_revision: existing[0].revision });
-            continue;
-          }
-          const [out] = await tx
+      // Relations
+      await writeRows(
+        tx,
+        'relation',
+        batch.relations.filter((row) =>
+          admit('relation', row, [row.from_entity_id, row.to_entity_id]),
+        ),
+        (row) => row.id,
+        (sp, rows) =>
+          sp
             .insert(entityRelations)
-            .values({
-              id: row.id,
-              profile_id: profileId,
-              workspace_id: input.workspace_id,
-              from_entity_id: row.from_entity_id,
-              to_entity_id: row.to_entity_id,
-              kind: row.kind,
-              metadata: row.metadata,
-              created_at: new Date(row.created_at),
-              revision: NEXT_REV,
-              last_modified_by_device: deviceId,
-            })
+            .values(
+              rows.map((row) => ({
+                id: row.id,
+                profile_id: profileId,
+                workspace_id: workspaceId,
+                from_entity_id: row.from_entity_id,
+                to_entity_id: row.to_entity_id,
+                kind: row.kind,
+                metadata: row.metadata,
+                created_at: new Date(row.created_at),
+                revision: NEXT_REV,
+                last_modified_by_device: deviceId,
+              })),
+            )
             .onConflictDoUpdate({
               target: entityRelations.id,
-              set: {
-                metadata: row.metadata,
+              set: fromExcluded(entityRelations, ['metadata', 'last_modified_by_device']),
+              setWhere: scopeFilter(scope, entityRelations, workspaceId),
+            })
+            .returning({ id: entityRelations.id, revision: entityRelations.revision }),
+        accepted,
+        rejected,
+      );
+
+      // Tool instances
+      await writeRows(
+        tx,
+        'tool',
+        batch.tools.filter((row) => admit('tool', row, [])),
+        (row) => row.id,
+        (sp, rows) =>
+          sp
+            .insert(workspaceTools)
+            .values(
+              rows.map((row) => ({
+                id: row.id,
+                profile_id: profileId,
+                workspace_id: workspaceId,
+                tool_id: row.tool_id,
+                name: row.name,
+                description: row.description,
+                config: row.config,
+                sort_order: row.sort_order,
+                created_at: new Date(row.created_at),
+                updated_at: new Date(row.updated_at),
+                deleted_at: row.deleted_at ? new Date(row.deleted_at) : null,
                 revision: NEXT_REV,
                 last_modified_by_device: deviceId,
-              },
-            })
-            .returning({ revision: entityRelations.revision });
-          accepted.push({ kind: 'relation', id: row.id, revision: out!.revision });
-        }
-
-        // Hard deletes → tombstone + remove the original row
-        for (const row of input.deletes) {
-          const tableMap = {
-            core: baseEntities,
-            aspect: entityAspects,
-            relation: entityRelations,
-          } as const;
-          const tbl = tableMap[row.kind];
-          const existing = await tx
-            .select({ revision: tbl.revision })
-            .from(tbl)
-            .where(eq(tbl.id, row.id))
-            .limit(1);
-          if (existing[0] && existing[0].revision > row.base_revision) {
-            conflicts.push({ kind: 'delete', id: row.id, server_revision: existing[0].revision });
-            continue;
-          }
-          await tx.delete(tbl).where(eq(tbl.id, row.id));
-          const [tomb] = await tx
-            .insert(tombstones)
-            .values({
-              kind: row.kind,
-              id: row.id,
-              profile_id: profileId,
-              workspace_id: input.workspace_id,
-              revision: NEXT_REV,
-              deleted_at: new Date(),
-              last_modified_by_device: deviceId,
-            })
+              })),
+            )
             .onConflictDoUpdate({
-              target: [tombstones.kind, tombstones.id],
-              set: {
-                revision: NEXT_REV,
-                deleted_at: new Date(),
-                last_modified_by_device: deviceId,
-              },
+              target: workspaceTools.id,
+              set: fromExcluded(workspaceTools, [
+                'name',
+                'description',
+                'config',
+                'sort_order',
+                'updated_at',
+                'deleted_at',
+                'last_modified_by_device',
+              ]),
+              setWhere: scopeFilter(scope, workspaceTools, workspaceId),
             })
-            .returning({ revision: tombstones.revision });
-          accepted.push({ kind: 'delete', id: row.id, revision: tomb!.revision });
+            .returning({ id: workspaceTools.id, revision: workspaceTools.revision }),
+        accepted,
+        rejected,
+      );
+
+      // A tombstone of a row that exists again would delete it on other devices.
+      const stored = new Set(accepted.map((a) => `${a.kind}:${a.id}`));
+      for (const kind of ['core', 'aspect', 'relation'] as const) {
+        const ids = revived
+          .filter((r) => r.kind === kind && stored.has(`${kind}:${r.id}`))
+          .map((r) => r.id);
+        if (ids.length === 0) continue;
+        await tx
+          .delete(tombstones)
+          .where(and(eq(tombstones.kind, kind), inArray(tombstones.id, ids)));
+      }
+
+      // Hard deletes: remove the original row and leave a tombstone.
+      for (const kind of ['core', 'aspect', 'relation'] as const) {
+        const ids: string[] = [];
+        for (const row of batch.deletes.filter((d) => d.kind === kind)) {
+          const existing = state.rows[kind].get(row.id);
+          if (foreign(existing) || foreign(state.tombs.get(`${kind}:${row.id}`))) {
+            rejected.push({ kind: 'delete', id: row.id, reason: NOT_ALLOWED });
+          } else if (existing && existing.revision > row.base_revision) {
+            conflicts.push({ kind: 'delete', id: row.id, server_revision: existing.revision });
+          } else {
+            ids.push(row.id);
+          }
         }
+        for (const part of chunks(ids)) {
+          const tombs = await deleteRows(tx, writer, kind, part);
+          accepted.push(...tombs.map((t) => ({ kind: 'delete' as const, ...t })));
+          if (kind === 'core') await deleteDependents(tx, writer, tombs.map((t) => t.id));
+        }
+      }
 
-        return { accepted, conflicts };
-      })
-      .catch((err: unknown) => {
-        // Step 1.3: surface constraint/runtime failures as a typed tRPC error
-        // so the Postgres engine rolls back the transaction before the error
-        // reaches the client.
-        if (err instanceof TRPCError) throw err;
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Sync push transaction failed and was rolled back.',
-          cause: err,
+      if (accepted.length > 0) {
+        await notifyWorkspace(tx, {
+          workspace_id: workspaceId,
+          profile_id: profileId,
+          revision: Math.max(...accepted.map((a) => a.revision)),
         });
-      });
+      }
+      return { accepted, conflicts, rejected };
+    });
 
-    // Phase R — record one aggregate audit row per enterprise push so the
-    // log doesn't get flooded with per-row entries. Personal-mode (device
-    // token) pushes are not audited (single user, on-device only).
+    if (rejected.length > 0) {
+      console.warn(`[sync] refused ${rejected.length} row(s)`, {
+        workspace_id: workspaceId,
+        device_id: deviceId,
+        rows: rejected.slice(0, 20),
+      });
+    }
+
+    // One aggregate audit row per team push; personal pushes are not audited.
     if (scope.mode === 'user' && accepted.length > 0) {
       const counts = accepted.reduce<Record<string, number>>((acc, a) => {
         acc[a.kind] = (acc[a.kind] ?? 0) + 1;
@@ -477,17 +767,84 @@ const pushProcedure = protectedProcedure
       void record(ctx, {
         action: 'entity.update',
         target_kind: 'workspace',
-        target_id: input.workspace_id,
-        workspace_id: input.workspace_id,
-        payload: {
-          counts,
-          accepted: accepted.length,
-          conflicts: conflicts.length,
-        },
+        target_id: workspaceId,
+        workspace_id: workspaceId,
+        payload: { counts, accepted: accepted.length, conflicts: conflicts.length },
       });
     }
 
-    return { accepted, conflicts };
+    return { accepted, conflicts, rejected };
+  });
+
+// ── sync.workspaceList ───────────────────────────────────────────────────────
+
+/**
+ * The workspace list of a personal profile. It is small, so it is exchanged as
+ * a whole: the device sends its changes and gets every row back. A change based
+ * on an old version is not written; the device merges and sends it again.
+ */
+const workspaceListProcedure = protectedProcedure
+  .input(WorkspaceListInputSchema)
+  .mutation(async ({ input, ctx }) => {
+    const scope = requireSyncScope(ctx.auth);
+    if (scope.mode !== 'device') {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'A paired device is required.' });
+    }
+    const { profileId, userId, deviceId } = scope;
+
+    return db.transaction(async (tx) => {
+      await lockWorkspace(tx, `profile:${profileId}`);
+      // Devices paired by an older server version have no profile row yet.
+      await tx
+        .insert(profiles)
+        .values({ id: profileId, user_id: userId, name: `Profile ${profileId.slice(0, 8)}` })
+        .onConflictDoNothing();
+
+      const known = new Map(
+        (
+          await tx
+            .select({ id: profileWorkspaces.id, revision: profileWorkspaces.revision })
+            .from(profileWorkspaces)
+            .where(eq(profileWorkspaces.profile_id, profileId))
+        ).map((r) => [r.id, r.revision]),
+      );
+      for (const { base_revision, ...row } of input.workspaces) {
+        const revision = known.get(row.id);
+        if (revision !== undefined && revision > base_revision) continue;
+        const values = {
+          ...row,
+          profile_id: profileId,
+          created_at: new Date(row.created_at),
+          updated_at: new Date(row.updated_at),
+          deleted_at: row.deleted_at ? new Date(row.deleted_at) : null,
+          revision: NEXT_REV,
+          last_modified_by_device: deviceId,
+        };
+        await tx
+          .insert(profileWorkspaces)
+          .values(values)
+          .onConflictDoUpdate({
+            target: [profileWorkspaces.profile_id, profileWorkspaces.id],
+            set: values,
+          });
+      }
+
+      const rows = await tx
+        .select()
+        .from(profileWorkspaces)
+        .where(eq(profileWorkspaces.profile_id, profileId))
+        .orderBy(profileWorkspaces.sort_order);
+      return {
+        workspaces: rows.map(
+          ({ profile_id: _p, last_modified_by_device: _d, ...r }) => ({
+            ...r,
+            created_at: r.created_at.toISOString(),
+            updated_at: r.updated_at.toISOString(),
+            deleted_at: r.deleted_at ? r.deleted_at.toISOString() : null,
+          }),
+        ),
+      };
+    });
   });
 
 // ── router ───────────────────────────────────────────────────────────────────
@@ -495,4 +852,5 @@ const pushProcedure = protectedProcedure
 export const syncRouter = t.router({
   pull: pullProcedure,
   push: pushProcedure,
+  workspaceList: workspaceListProcedure,
 });

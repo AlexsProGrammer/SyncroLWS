@@ -20,22 +20,26 @@
  *   auth.users.resetPassword   — admin-only; set new default pw,
  *                                must_change_password=true.
  *
- *   auth.devices.{pair,list,rename,revoke} — admin-only.
- *   auth.shareLinks.{create,list,revoke}   — admin-only.
+ *   auth.profiles.{list,create}            — the caller's own profiles.
+ *   auth.devices.pair                      — users, for their own profiles.
+ *   auth.devices.{list,revoke}             — own devices.
+ *   auth.devices.rename                    — admin-only.
+ *   auth.shareLinks.{create,list,revoke}   — own profile / owned workspaces.
  */
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { randomUUID } from 'crypto';
+import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../db/client';
-import { devices, users, shareLinks } from '../db/schema';
+import { devices, profiles, users } from '../db/schema';
 import {
   hashPassword,
   hashToken,
   signDeviceToken,
   signPasswordChangeToken,
-  signShareToken,
   signUserToken,
   verifyPassword,
+  MIN_PASSWORD_LENGTH,
   type OrgRole,
 } from '../auth';
 import {
@@ -48,6 +52,8 @@ import {
 import { workspacesRouter } from './workspaces';
 import { auditRouter } from './audit';
 import { record, recordAnonymous } from '../audit';
+import { createShare, createShareSchema, listShares, revokeShare } from '../shares';
+import { clearLoginAttempts, countLoginAttempt } from '../rate-limit';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -64,101 +70,68 @@ async function loadUser(userId: string) {
 
 // ── login ────────────────────────────────────────────────────────────────────
 
-const login = publicProcedure
-  .input(z.object({ email: z.string().email(), password: z.string().min(1) }))
-  .mutation(async ({ ctx, input }) => {
-    const rows = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, input.email))
-      .limit(1);
-    const row = rows[0];
-    if (!row || row.disabled_at) {
-      void recordAnonymous(ctx.ipAddr, {
-        action: 'auth.login',
-        target_kind: 'user',
-        payload: { email: input.email, ok: false, reason: !row ? 'unknown' : 'disabled' },
-      });
-      throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Invalid credentials.' });
-    }
-    const ok = await verifyPassword(input.password, row.password_hash);
-    if (!ok) {
-      void recordAnonymous(ctx.ipAddr, {
-        action: 'auth.login',
-        target_kind: 'user',
-        target_id: row.id,
-        payload: { email: input.email, ok: false, reason: 'bad_password' },
-      });
-      throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Invalid credentials.' });
-    }
-    const orgRole = asOrgRole(row.org_role);
-    void recordAnonymous(ctx.ipAddr, {
-      action: 'auth.login',
-      target_kind: 'user',
-      target_id: row.id,
-      payload: {
-        email: row.email,
-        ok: true,
-        must_change_password: !!row.must_change_password,
-      },
-    });
-    if (row.must_change_password) {
-      const token = signPasswordChangeToken(row.id, orgRole);
-      return {
-        token,
-        must_change_password: true as const,
-        user: {
-          id: row.id,
-          email: row.email,
-          display_name: row.display_name,
-          org_role: orgRole,
-        },
-      };
-    }
-    const token = signUserToken(row.id, orgRole, 'full');
-    return {
-      token,
-      must_change_password: false as const,
-      user: {
-        id: row.id,
-        email: row.email,
-        display_name: row.display_name,
-        org_role: orgRole,
-      },
-    };
-  });
+const credentials = z.object({ email: z.string().email(), password: z.string().min(1) });
 
-/** @deprecated Phase P — alias of `login` that rejects non-admins so legacy
- *  desktop pair flow (which expects the returned token to be admin-capable)
- *  keeps working. New clients should use `login`. */
-const ownerLogin = publicProcedure
-  .input(z.object({ email: z.string().email(), password: z.string().min(1) }))
-  .mutation(async ({ input }) => {
-    const rows = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, input.email))
-      .limit(1);
-    const row = rows[0];
-    if (!row || row.disabled_at) {
-      throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Invalid credentials.' });
-    }
-    const ok = await verifyPassword(input.password, row.password_hash);
-    if (!ok) {
-      throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Invalid credentials.' });
-    }
-    if (row.org_role !== 'admin') {
-      throw new TRPCError({ code: 'FORBIDDEN', message: 'Admin account required.' });
-    }
-    if (row.must_change_password) {
-      throw new TRPCError({
-        code: 'FORBIDDEN',
-        message: 'Password change required. Use auth.login then auth.changePassword.',
-      });
-    }
-    const token = signUserToken(row.id, 'admin', 'full');
-    return { token, owner: { id: row.id, email: row.email } };
+/** Compared against for unknown accounts, so that they take as long as known ones. */
+const DUMMY_HASH = hashPassword(randomUUID());
+
+/** Rate limit, password check and audit entry, shared by both login routes. */
+async function checkLogin(ipAddr: string | undefined, input: z.infer<typeof credentials>) {
+  countLoginAttempt(ipAddr, input.email);
+  const [row] = await db.select().from(users).where(eq(users.email, input.email)).limit(1);
+  const usable = row && !row.disabled_at;
+  const ok = await verifyPassword(input.password, usable ? row.password_hash : await DUMMY_HASH);
+  const reason = !row ? 'unknown' : row.disabled_at ? 'disabled' : !ok ? 'bad_password' : null;
+  void recordAnonymous(ipAddr, {
+    action: 'auth.login',
+    target_kind: 'user',
+    target_id: row?.id,
+    payload: {
+      email: input.email,
+      ok: reason === null,
+      ...(reason ? { reason } : { must_change_password: !!row!.must_change_password }),
+    },
   });
+  if (!row || reason) {
+    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Invalid credentials.' });
+  }
+  clearLoginAttempts(input.email);
+  return row;
+}
+
+const login = publicProcedure.input(credentials).mutation(async ({ ctx, input }) => {
+  const row = await checkLogin(ctx.ipAddr, input);
+  const orgRole = asOrgRole(row.org_role);
+  const user = {
+    id: row.id,
+    email: row.email,
+    display_name: row.display_name,
+    org_role: orgRole,
+  };
+  if (row.must_change_password) {
+    const token = signPasswordChangeToken(row.id, orgRole, row.token_version);
+    return { token, must_change_password: true as const, user };
+  }
+  const token = signUserToken(row.id, orgRole, 'full', row.token_version);
+  return { token, must_change_password: false as const, user };
+});
+
+/** @deprecated alias of `login` that rejects non-admins so the desktop pair
+ *  flow (which expects an admin-capable token) keeps working. */
+const ownerLogin = publicProcedure.input(credentials).mutation(async ({ ctx, input }) => {
+  const row = await checkLogin(ctx.ipAddr, input);
+  if (row.org_role !== 'admin') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Admin account required.' });
+  }
+  if (row.must_change_password) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'Password change required. Use auth.login then auth.changePassword.',
+    });
+  }
+  const token = signUserToken(row.id, 'admin', 'full', row.token_version);
+  return { token, owner: { id: row.id, email: row.email } };
+});
 
 // ── changePassword (works with full OR pw_change_only scope) ─────────────────
 
@@ -166,7 +139,11 @@ const changePassword = pwChangeProcedure
   .input(
     z.object({
       currentPassword: z.string().min(1),
-      newPassword: z.string().min(8),
+      newPassword: z.string().min(MIN_PASSWORD_LENGTH),
+      /** Revoke the paired devices too. User sessions always end. */
+      signOutOtherDevices: z.boolean().default(true),
+      /** The device the request comes from, if it is paired. */
+      keepDeviceId: z.string().uuid().optional(),
     }),
   )
   .mutation(async ({ ctx, input }) => {
@@ -177,17 +154,34 @@ const changePassword = pwChangeProcedure
     const ok = await verifyPassword(input.currentPassword, row.password_hash);
     if (!ok) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Current password incorrect.' });
     const hash = await hashPassword(input.newPassword);
-    await db
+    const [updated] = await db
       .update(users)
-      .set({ password_hash: hash, must_change_password: false })
-      .where(eq(users.id, userId));
+      .set({
+        password_hash: hash,
+        must_change_password: false,
+        token_version: sql`${users.token_version} + 1`,
+      })
+      .where(eq(users.id, userId))
+      .returning({ token_version: users.token_version });
+    if (input.signOutOtherDevices) {
+      await db
+        .update(devices)
+        .set({ revoked_at: new Date() })
+        .where(
+          and(
+            eq(devices.user_id, userId),
+            isNull(devices.revoked_at),
+            input.keepDeviceId ? ne(devices.id, input.keepDeviceId) : undefined,
+          ),
+        );
+    }
     void record(ctx, {
       action: 'auth.password_change',
       target_kind: 'user',
       target_id: userId,
     });
     const orgRole = asOrgRole(row.org_role);
-    const token = signUserToken(userId, orgRole, 'full');
+    const token = signUserToken(userId, orgRole, 'full', updated!.token_version);
     return {
       token,
       user: {
@@ -229,7 +223,7 @@ const usersRouter = t.router({
         email: z.string().email(),
         display_name: z.string().min(1).max(120),
         org_role: ORG_ROLE.default('member'),
-        default_password: z.string().min(8),
+        default_password: z.string().min(MIN_PASSWORD_LENGTH),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -334,7 +328,10 @@ const usersRouter = t.router({
       }
       await db
         .update(users)
-        .set({ disabled_at: input.disabled ? new Date() : null })
+        .set({
+          disabled_at: input.disabled ? new Date() : null,
+          ...(input.disabled ? { token_version: sql`${users.token_version} + 1` } : {}),
+        })
         .where(eq(users.id, input.id));
       void record(ctx, {
         action: 'user.disable',
@@ -349,14 +346,18 @@ const usersRouter = t.router({
     .input(
       z.object({
         id: z.string().uuid(),
-        new_default_password: z.string().min(8),
+        new_default_password: z.string().min(MIN_PASSWORD_LENGTH),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const hash = await hashPassword(input.new_default_password);
       await db
         .update(users)
-        .set({ password_hash: hash, must_change_password: true })
+        .set({
+          password_hash: hash,
+          must_change_password: true,
+          token_version: sql`${users.token_version} + 1`,
+        })
         .where(eq(users.id, input.id));
       void record(ctx, {
         action: 'user.password_reset',
@@ -367,19 +368,84 @@ const usersRouter = t.router({
     }),
 });
 
+// ── profiles ─────────────────────────────────────────────────────────────────
+
+function requireUserId(auth: { kind: string; userId?: string }): string {
+  if (auth.kind !== 'user') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Sign in with your account first.' });
+  }
+  return auth.userId!;
+}
+
+const profileInput = z.object({
+  id: z.string().min(1).max(120),
+  name: z.string().min(1).max(120),
+  color: z.string().max(32).optional(),
+});
+
+/** Create the profile, or make sure it is already the caller's. */
+async function claimProfile(userId: string, id: string, name?: string, color?: string) {
+  await db
+    .insert(profiles)
+    .values({ id, user_id: userId, name: name ?? `Profile ${id.slice(0, 8)}`, color })
+    .onConflictDoNothing();
+  const [row] = await db.select().from(profiles).where(eq(profiles.id, id)).limit(1);
+  if (!row || row.user_id !== userId) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'This profile belongs to another account.' });
+  }
+  if (name || color || row.deleted_at) {
+    await db
+      .update(profiles)
+      .set({ name: name ?? row.name, color: color ?? row.color, deleted_at: null })
+      .where(eq(profiles.id, id));
+  }
+}
+
+const profilesRouter = t.router({
+  list: protectedProcedure.query(async ({ ctx }) => {
+    const userId = requireUserId(ctx.auth);
+    const rows = await db
+      .select({
+        id: profiles.id,
+        name: profiles.name,
+        color: profiles.color,
+        created_at: profiles.created_at,
+        last_used_at: sql<string | null>`(
+          SELECT max(d.last_seen_at) FROM devices d
+           WHERE d.profile_id = profiles.id AND d.user_id = profiles.user_id)`,
+      })
+      .from(profiles)
+      .where(and(eq(profiles.user_id, userId), isNull(profiles.deleted_at)))
+      .orderBy(desc(profiles.created_at));
+    return rows.map((r) => ({
+      ...r,
+      created_at: r.created_at.toISOString(),
+      last_used_at: r.last_used_at ? new Date(r.last_used_at).toISOString() : null,
+    }));
+  }),
+
+  create: protectedProcedure.input(profileInput).mutation(async ({ ctx, input }) => {
+    await claimProfile(requireUserId(ctx.auth), input.id, input.name, input.color);
+    return { id: input.id };
+  }),
+});
+
 // ── devices ──────────────────────────────────────────────────────────────────
 
 const devicesRouter = t.router({
-  pair: adminProcedure
+  pair: protectedProcedure
     .input(
       z.object({
         deviceName: z.string().min(1).max(120),
         profileId: z.string().min(1).max(120),
+        /** Not sent by apps before 0.8.0. */
+        profileName: z.string().min(1).max(120).optional(),
+        profileColor: z.string().max(32).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      if (ctx.auth.kind !== 'user') throw new TRPCError({ code: 'FORBIDDEN' });
-      const userId = ctx.auth.userId;
+      const userId = requireUserId(ctx.auth);
+      await claimProfile(userId, input.profileId, input.profileName, input.profileColor);
       const inserted = await db
         .insert(devices)
         .values({
@@ -403,10 +469,13 @@ const devicesRouter = t.router({
       return { token, device: { id: row.id, name: row.name, profile_id: row.profile_id } };
     }),
 
-  list: adminProcedure.query(async ({ ctx }) => {
-    if (ctx.auth.kind !== 'user') throw new TRPCError({ code: 'FORBIDDEN' });
-    const userId = ctx.auth.userId;
-    const rows = await db
+  /** A user sees all their devices; a device sees those of its profile. */
+  list: protectedProcedure.query(async ({ ctx }) => {
+    const auth = ctx.auth;
+    if (auth.kind !== 'user' && auth.kind !== 'device') {
+      throw new TRPCError({ code: 'FORBIDDEN' });
+    }
+    return db
       .select({
         id: devices.id,
         name: devices.name,
@@ -416,9 +485,28 @@ const devicesRouter = t.router({
         revoked_at: devices.revoked_at,
       })
       .from(devices)
-      .where(eq(devices.user_id, userId))
+      .where(
+        and(
+          eq(devices.user_id, auth.userId),
+          auth.kind === 'device' ? eq(devices.profile_id, auth.profileId) : undefined,
+        ),
+      )
       .orderBy(desc(devices.created_at));
-    return rows;
+  }),
+
+  /**
+   * Replace the calling device's token. The old one stays valid until the new
+   * one is used, so a lost response does not lock the device out.
+   */
+  renew: protectedProcedure.mutation(async ({ ctx }) => {
+    if (ctx.auth.kind !== 'device') throw new TRPCError({ code: 'FORBIDDEN' });
+    const { deviceId, userId, profileId } = ctx.auth;
+    const token = signDeviceToken(deviceId, userId, profileId);
+    await db
+      .update(devices)
+      .set({ token_hash: hashToken(token), previous_token_hash: ctx.tokenHash ?? null })
+      .where(eq(devices.id, deviceId));
+    return { token };
   }),
 
   rename: adminProcedure
@@ -433,15 +521,24 @@ const devicesRouter = t.router({
       return { success: true };
     }),
 
-  revoke: adminProcedure
+  /** A device may only disconnect devices of its own profile. */
+  revoke: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      if (ctx.auth.kind !== 'user') throw new TRPCError({ code: 'FORBIDDEN' });
-      const userId = ctx.auth.userId;
+      const auth = ctx.auth;
+      if (auth.kind !== 'user' && auth.kind !== 'device') {
+        throw new TRPCError({ code: 'FORBIDDEN' });
+      }
       await db
         .update(devices)
         .set({ revoked_at: new Date() })
-        .where(and(eq(devices.id, input.id), eq(devices.user_id, userId)));
+        .where(
+          and(
+            eq(devices.id, input.id),
+            eq(devices.user_id, auth.userId),
+            auth.kind === 'device' ? eq(devices.profile_id, auth.profileId) : undefined,
+          ),
+        );
       void record(ctx, {
         action: 'device.revoke',
         target_kind: 'device',
@@ -451,96 +548,22 @@ const devicesRouter = t.router({
     }),
 });
 
-// ── share links (Phase M scaffold) ───────────────────────────────────────────
+// ── share links ──────────────────────────────────────────────────────────────
+// Same rules as the REST routes: devices for their own profile, users for
+// workspaces they own. See `shares.ts`.
 
 const shareLinksRouter = t.router({
-  create: adminProcedure
-    .input(
-      z.object({
-        parent_entity_id: z.string().uuid().nullable().optional(),
-        profile_id: z.string().min(1),
-        workspace_id: z.string().min(1),
-        label: z.string().max(120).optional(),
-        scope: z.record(z.unknown()).default({}),
-        can_upload: z.boolean().default(false),
-        can_submit: z.boolean().default(false),
-        expires_in_seconds: z.number().int().positive().optional(),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const inserted = await db
-        .insert(shareLinks)
-        .values({
-          parent_entity_id: input.parent_entity_id ?? null,
-          profile_id: input.profile_id,
-          workspace_id: input.workspace_id,
-          label: input.label ?? '',
-          token_hash: 'pending',
-          scope: input.scope,
-          can_upload: input.can_upload ? 1 : 0,
-          can_submit: input.can_submit ? 1 : 0,
-          expires_at: input.expires_in_seconds
-            ? new Date(Date.now() + input.expires_in_seconds * 1000)
-            : null,
-        })
-        .returning();
-      const row = inserted[0];
-      if (!row) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-      const token = signShareToken(row.id, input.expires_in_seconds);
-      const tokenHash = hashToken(token);
-      await db
-        .update(shareLinks)
-        .set({ token_hash: tokenHash })
-        .where(eq(shareLinks.id, row.id));
-      void record(ctx, {
-        action: 'share_link.create',
-        target_kind: 'share_link',
-        target_id: row.id,
-        workspace_id: input.workspace_id,
-        payload: {
-          parent_entity_id: input.parent_entity_id ?? null,
-          label: input.label ?? '',
-          can_upload: input.can_upload,
-          can_submit: input.can_submit,
-          expires_in_seconds: input.expires_in_seconds ?? null,
-        },
-      });
-      return { token, share: { id: row.id, expires_at: row.expires_at } };
-    }),
-
-  list: adminProcedure.query(async () => {
-    const rows = await db
-      .select({
-        id: shareLinks.id,
-        parent_entity_id: shareLinks.parent_entity_id,
-        profile_id: shareLinks.profile_id,
-        workspace_id: shareLinks.workspace_id,
-        label: shareLinks.label,
-        scope: shareLinks.scope,
-        can_upload: shareLinks.can_upload,
-        can_submit: shareLinks.can_submit,
-        expires_at: shareLinks.expires_at,
-        revoked_at: shareLinks.revoked_at,
-        created_at: shareLinks.created_at,
-      })
-      .from(shareLinks)
-      .where(isNull(shareLinks.revoked_at))
-      .orderBy(desc(shareLinks.created_at));
-    return rows;
+  create: protectedProcedure.input(createShareSchema).mutation(async ({ ctx, input }) => {
+    const { token, row } = await createShare(ctx, input);
+    return { token, share: { id: row.id, expires_at: row.expires_at } };
   }),
 
-  revoke: adminProcedure
+  list: protectedProcedure.query(({ ctx }) => listShares(ctx)),
+
+  revoke: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      await db
-        .update(shareLinks)
-        .set({ revoked_at: new Date() })
-        .where(eq(shareLinks.id, input.id));
-      void record(ctx, {
-        action: 'share_link.revoke',
-        target_kind: 'share_link',
-        target_id: input.id,
-      });
+      await revokeShare(ctx, input.id);
       return { success: true };
     }),
 });
@@ -551,6 +574,7 @@ export const authRouter = t.router({
   changePassword,
   me,
   users: usersRouter,
+  profiles: profilesRouter,
   devices: devicesRouter,
   shareLinks: shareLinksRouter,
   workspaces: workspacesRouter,

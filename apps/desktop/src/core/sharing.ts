@@ -10,13 +10,15 @@
  *
  * Personal-mode profiles never invoke this module.
  */
-import { getDB } from '@/core/db';
+import { getDB, getProfileSetting, setProfileSetting } from '@/core/db';
+import { syncEngine } from '@/core/sync';
 import { useSyncStore } from '@/store/syncStore';
 import { eventBus } from '@/core/events';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-export type WorkspaceRole = 'owner' | 'editor' | 'viewer';
+/** `removed`: not on the server any more, or access was taken away. Local only. */
+export type WorkspaceRole = 'owner' | 'editor' | 'viewer' | 'removed';
 
 export interface RemoteWorkspace {
   id: string;
@@ -133,6 +135,53 @@ export async function createRemoteWorkspace(input: {
   await call('auth.workspaces.create', input, 'mutation');
 }
 
+export async function deleteRemoteWorkspace(id: string): Promise<void> {
+  await call('auth.workspaces.softDelete', { id }, 'mutation');
+}
+
+export async function transferOwnership(workspace_id: string, user_id: string): Promise<void> {
+  await call('auth.workspaces.transferOwnership', { workspace_id, user_id }, 'mutation');
+}
+
+// ── Sharing a local workspace ────────────────────────────────────────────────
+
+/** Set while the first upload has not succeeded: no invitations yet. */
+const pendingKey = (id: string): string => `share_pending:${id}`;
+
+export async function isSharePending(workspaceId: string): Promise<boolean> {
+  return (await getProfileSetting(pendingKey(workspaceId))) === '1';
+}
+
+/**
+ * Create the workspace on the server and upload its content. If the upload
+ * fails it stays local, and calling this again retries.
+ */
+export async function shareWorkspace(workspace: {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+}): Promise<void> {
+  await setProfileSetting(pendingKey(workspace.id), '1');
+  await createRemoteWorkspace({
+    id: workspace.id,
+    name: workspace.name,
+    icon: workspace.icon,
+    color: workspace.color,
+  });
+  // The sync engine only uploads what is known to be shared.
+  await reconcileRemoteWorkspaces();
+  await syncEngine.syncWorkspaceNow(workspace.id);
+  await setProfileSetting(pendingKey(workspace.id), '');
+}
+
+/** Forget that a workspace was shared, for one that now only exists here. */
+export async function forgetMembership(workspaceId: string): Promise<void> {
+  await getDB().execute(`DELETE FROM workspace_membership_cache WHERE workspace_id = ?`, [
+    workspaceId,
+  ]);
+}
+
 // ── Reconcile ────────────────────────────────────────────────────────────────
 
 /**
@@ -150,6 +199,8 @@ export async function reconcileRemoteWorkspaces(): Promise<RemoteWorkspace[]> {
   const remote = await listRemoteWorkspaces();
   const db = getDB();
   const now = new Date().toISOString();
+
+  const known = new Set((await loadMembershipCache()).map((m) => m.workspace_id));
 
   // 1. Upsert workspaces row for each remote one we don't already have.
   //    For shared (non-owner) workspaces we set parent_id = NULL so the
@@ -170,20 +221,24 @@ export async function reconcileRemoteWorkspaces(): Promise<RemoteWorkspace[]> {
     } else {
       // Refresh name/icon/color but DON'T touch parent_id — that's user-controlled.
       await db.execute(
-        `UPDATE workspaces SET name = ?, icon = ?, color = ?, updated_at = ?, deleted_at = NULL
+        `UPDATE workspaces SET name = ?, icon = ?, color = ?, updated_at = ?
          WHERE id = ?`,
         [w.name, w.icon || 'folder', w.color || '#6366f1', now, w.id],
       );
+      // A new invitation, not one the user has removed from this device since.
+      if (!known.has(w.id)) {
+        await db.execute(`UPDATE workspaces SET deleted_at = NULL WHERE id = ?`, [w.id]);
+      }
     }
   }
 
-  // 2. Refresh membership cache. We don't have member_user_ids in the list
-  //    response (it's per-workspace); store [owner_id] as a placeholder and
-  //    let ManageMembersDialog fetch the full list lazily.
-  await db.execute(`DELETE FROM workspace_membership_cache`);
+  // 2. Refresh the membership cache. What was shared and is not listed any more
+  //    stays, marked as `removed`: the local copy becomes read-only. We don't
+  //    have member_user_ids in the list response; store [owner_id].
+  await db.execute(`UPDATE workspace_membership_cache SET role = 'removed'`);
   for (const w of remote) {
     await db.execute(
-      `INSERT INTO workspace_membership_cache
+      `INSERT OR REPLACE INTO workspace_membership_cache
          (workspace_id, owner_user_id, owner_display_name, role, member_user_ids, last_synced_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
       [
@@ -196,18 +251,8 @@ export async function reconcileRemoteWorkspaces(): Promise<RemoteWorkspace[]> {
       ],
     );
   }
-
-  // 3. Mark workspaces no longer in the remote list as hidden in local view
-  //    (don't delete — user may still be browsing cached data).
-  if (remote.length > 0) {
-    const remoteIds = remote.map((w) => w.id);
-    const placeholders = remoteIds.map(() => '?').join(',');
-    await db.execute(
-      `UPDATE workspace_view SET hidden = 1
-       WHERE workspace_id NOT IN (${placeholders})`,
-      remoteIds,
-    );
-  }
+  // Older versions hid such workspaces.
+  await db.execute(`UPDATE workspace_view SET hidden = 0`);
 
   eventBus.emit('sharing:reconciled', { count: remote.length });
   return remote;

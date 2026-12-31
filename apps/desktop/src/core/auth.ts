@@ -11,6 +11,11 @@
 import { useSyncStore } from '@/store/syncStore';
 import { useProfileStore } from '@/store/profileStore';
 import { eventBus } from '@/core/events';
+import { getServerUrlError } from '@/core/serverUrl';
+import { tokenExpiry } from '@/core/token';
+
+/** Must match the server's minimum for new passwords. */
+export const MIN_PASSWORD_LENGTH = 10;
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -100,6 +105,8 @@ export async function login(
 ): Promise<LoginResult> {
   if (!serverUrl) throw new Error('Server URL is required.');
   if (!email || !password) throw new Error('Email and password are required.');
+  const urlError = getServerUrlError(serverUrl);
+  if (urlError) throw new Error(urlError);
 
   const data = await postUnauthenticated<{
     token: string;
@@ -118,7 +125,7 @@ export async function login(
 
   const result: LoginResult = {
     token: data.token,
-    expiresAt: null,
+    expiresAt: tokenExpiry(data.token),
     mustChangePassword: !!data.must_change_password,
     user: data.user,
   };
@@ -155,12 +162,13 @@ export async function login(
 export async function changePassword(
   currentPassword: string,
   newPassword: string,
+  signOutOtherDevices = true,
 ): Promise<void> {
   const { syncUrl, userToken } = useSyncStore.getState();
   if (!syncUrl) throw new Error('Server URL not configured.');
   if (!userToken) throw new Error('Not signed in.');
-  if (newPassword.length < 8) {
-    throw new Error('New password must be at least 8 characters.');
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`New password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
 
   const data = await postAuthed<{
@@ -168,6 +176,8 @@ export async function changePassword(
   }>(syncUrl, 'auth.changePassword', userToken, {
     currentPassword,
     newPassword,
+    signOutOtherDevices,
+    keepDeviceId: useSyncStore.getState().deviceId || undefined,
   });
 
   if (!data?.token) throw new Error('Malformed change-password response.');
@@ -177,7 +187,7 @@ export async function changePassword(
   useSyncStore.getState().setUserSession({
     serverUrl: s.syncUrl,
     token: data.token,
-    expiresAt: null,
+    expiresAt: tokenExpiry(data.token),
     userId: s.userId,
     email: s.userEmail,
     displayName: s.userDisplayName,

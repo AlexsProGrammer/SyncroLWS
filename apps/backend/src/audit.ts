@@ -38,7 +38,9 @@ export type AuditAction =
   | 'share_link.create'
   | 'share_link.revoke'
   | 'device.pair'
-  | 'device.revoke';
+  | 'device.revoke'
+  | 'user.export'
+  | 'user.delete';
 
 export interface AuditInput {
   action: AuditAction;

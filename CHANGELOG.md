@@ -1,5 +1,281 @@
 # Changelog
 
+## [0.9.0] — 2026-12-31
+
+Files, canvas and portal (plan 06): files and drawings exist on every device, and clients can
+use the portal.
+
+> **Upgrade the server first** (back up, then `docker compose up -d --build`), then **all your
+> desktop apps**. See [docs/server.md](docs/server.md).
+
+> **The canvas is a different one.** tldraw was replaced by Excalidraw for licence reasons
+> ([docs/licences.md](docs/licences.md)). A drawing is converted when you open its canvas.
+> **Open your canvases first on the device where you drew them**: only there is the complete
+> drawing. Elsewhere it is rebuilt from single shapes, and arrows and images may be missing.
+> The old data on the device is not deleted in this release. Fonts, line styles and some
+> positions can look different after the conversion.
+
+### Added
+
+- Drawings are synced. If two devices drew on the same canvas, you choose; “Keep both” creates
+  a second canvas.
+- Files are downloaded on other devices: automatically up to a size you choose, otherwise on
+  click. Each file shows where it is: on this device, only on the server, waiting, failed.
+- Uploads and downloads continue after an interruption and a restart.
+- `GET /files/:hash` with partial downloads; limits per file and per workspace.
+- Files that clients upload through the portal appear in the shared project, and you are
+  notified about them and about submitted notes.
+- The portal shows formatted notes.
+- A list of third-party licences in the build, and a CI check for external addresses.
+
+### Changed
+
+- **Portal links** have the token after `#`, so it no longer appears in server logs. Old links
+  still open the portal.
+- SyncroLWS is licensed under GPL-3.0-only everywhere (`Cargo.toml` said MIT).
+- “Canvas shape” entries are replaced by one entry per canvas.
+
+### Fixed
+
+- Pieces of a large upload that arrived twice or out of order gave a broken file.
+- Files added on another device did not show up in the file manager.
+- Large files are no longer read into memory as a whole, neither by the app nor by the server.
+
+### Known limitations
+
+- The portal downloads a file completely into the browser before saving it.
+- Files are transferred for the workspace that is open.
+- Drawings are sent as a whole on each change. Very large ones (about 5 MB and more) are slow
+  to sync.
+- Images in notes are not transferred and not shown in the portal.
+
+## [0.8.0] — 2026-12-31
+
+Devices, accounts and teams (plan 05): a second device shows the same workspaces and boards,
+team sharing works, and accounts are better protected.
+
+> **Upgrade the server first** (back up, then `docker compose up -d --build`), then **all your
+> desktop apps**. The migration stops with a message if one profile was paired by two different
+> users; see [docs/server.md](docs/server.md).
+
+> **The first sync after the update downloads each workspace once more**, to fetch boards of
+> other devices. Unsent changes are kept.
+
+> **Two devices that were paired before still have two separate profiles.** They are not merged.
+> Copy workspaces across with “Copy to profile”.
+
+### Added
+
+- A wizard to connect a device: server, sign-in, pick an existing profile or upload this one,
+  first download. Also on the start screen: “I already use SyncroLWS on another device”.
+- Every user can pair devices for their own profiles, not only admins.
+- The workspace list of a personal profile and the boards, calendars and other tools of every
+  workspace are synced. Changes to different settings of one tool are combined.
+- Connected devices are listed under **Settings → Sync** and can be disconnected.
+- Team workspaces: **Share workspace** uploads the content before anyone can be invited.
+  Ownership can be transferred. A deleted or withdrawn workspace stays readable, and can be
+  kept as a local copy or removed.
+- Deleting a profile asks for its name, offers a backup and removes its files.
+
+### Changed
+
+- Tokens are kept in the keychain of the operating system. Without one, the app asks whether to
+  use a file or to sign in at each start.
+- An expired session only asks for the password.
+- Switching to a password-protected or team profile always asks for the password.
+- A copied or moved workspace gets new ids, so that it can be synced by the other profile.
+  Shared workspaces can be copied, not moved.
+
+### Removed
+
+- The “encrypt at rest” switch, which did nothing. Local data is not encrypted; use disk
+  encryption.
+
+### Fixed
+
+- The lock screen accepts input again after the waiting time.
+- Team sessions now have an expiry, so “Continue as …” is offered while they are valid.
+- Saving a keyboard shortcut no longer replaces the other settings of a tool.
+- Imported workspaces are uploaded.
+
+### Known limitations
+
+- Viewers cannot save anything, but some views still show their edit buttons.
+- Attachments of a workspace do not reach other devices yet (plan 06).
+- If two devices rename the same workspace at once, the one that syncs last wins.
+
+## [0.7.0] — 2026-12-31
+
+Sync engine (plan 04): every row reaches every device, edits are no longer lost, and changes
+appear within seconds.
+
+> **Upgrade the server first** (`docker compose up -d --build`), then **all your desktop apps**.
+> Older apps keep working with the new server, but still overwrite offline edits and ignore
+> entries the server refuses.
+
+> **The first sync after the update downloads each workspace once more**, to fetch rows that
+> were skipped in the past. Unsent changes are kept.
+
+### Fixed
+
+- Large workspaces are downloaded completely. Before, rows could be skipped for good.
+- A change on one device no longer replaces an unsent change on another.
+- Text typed while an upload is running is no longer marked as saved and then lost.
+- Switching workspace during a sync no longer writes rows of one workspace into the other.
+- Two uploads at the same time can no longer make another device miss a row.
+- An old upload no longer brings a deleted entry back, and deleting an entry on the server
+  also removes its aspects and links.
+- One invalid entry no longer blocks all other uploads.
+- Deleted canvas shapes no longer stay stuck as unsent changes.
+- Lists refresh when data arrives from another device.
+
+### Added
+
+- Conflicts: a button appears when an entry was changed in two places. Compare both versions
+  and keep yours, take theirs, or keep both.
+- Live updates through `GET /events`. Polling stays as a fallback.
+- All workspaces of a profile are synced, not only the open one.
+- **Settings → Sync** shows download progress and lists entries the server refused, with the
+  reason.
+
+### Changed
+
+- Large uploads need far fewer database queries.
+
+### Known limitations
+
+- A change that arrives in the moment between typing into a description and its automatic
+  save is overwritten without a conflict.
+- The canvas does not show shapes from other devices yet (plan 06).
+
+## [0.6.0] — 2026-12-31
+
+Server security (plan 03): users can only reach their own data, and the server can be run on the internet.
+
+> **Before upgrading the server** (details in [docs/server.md](docs/server.md)):
+> - Back up the database.
+> - Rebuild the image (`docker compose up -d --build`). Pulling the code alone is not enough:
+>   the development setup reloads mounted sources, which now need a new package and migration.
+> - **Every user is signed out once.**
+> - Check your existing share links once and revoke the ones you do not know.
+
+> **Desktop apps:** update them. Older versions keep syncing, but cannot renew their device
+> token and need to be paired again after 90 days. A `DEVICE_TOKEN_TTL_SECONDS` in your `.env`
+> still overrides the new default.
+
+### Security
+
+- Sync can no longer change, delete or restore rows of another user, device or workspace, or link to their entries. Refused rows are reported without a reason and logged.
+- Devices can only write into a team workspace if their user may edit it. Creating a workspace cannot take over the ID of a personal one.
+- Share links can only be created, listed and revoked for your own profile (devices) or workspaces you own (users).
+- Logins are limited to 10 attempts per 15 minutes per IP address and per email. Unknown accounts take as long as known ones.
+- Changing or resetting a password and disabling a user end their sessions. Devices of disabled users are refused. Device tokens last 90 days and are renewed while in use.
+- New passwords need at least 10 characters; existing ones keep working.
+- Files belong to whoever uploaded them: others cannot remove them, learn that they exist, or publish them through a share link. Chunked uploads of different callers are kept apart.
+- The client portal sends only listed fields. By default it shows no time entries, habits, bookmarks, comments, assignees, rates or window titles. Uploads and submissions are limited per link.
+- Security headers, CORS limited to the desktop app (plus `CORS_ORIGINS`), and no internal details in error messages.
+
+### Added
+
+- Production setup: `docker-compose.prod.yml`, a multi-stage image running built code as a normal user, and a refusal to start with example secrets.
+- `/ready`, clean shutdown, and 503 answers instead of a crash while the database is down.
+- Audit log: cleanup after `AUDIT_RETENTION_DAYS` (180), IP addresses shortened after 7 days, “Load more”, and entries for share links.
+- Export and deletion of a user's data (`user-data` command), and [docs/privacy.md](docs/privacy.md).
+- “Sign out all other devices” when changing the password.
+
+### Fixed
+
+- The portal is part of the server image, and its calendar shows event times.
+- Downloads in the portal go through the server, so MinIO needs no public port.
+
+### Known limitations
+
+- Org admins still have access to all workspaces for sync (needed for their first login), but not for share links.
+- The desktop app does not yet register team workspaces on the server, so team users cannot create share links from it unless the workspace exists there.
+- Login limits are kept in memory and reset when the server restarts.
+
+## [0.5.0] — 2026-12-31
+
+Data protection (plan 02): no restart, click or crash should destroy data.
+
+> **Upgrading the server:** back up the database first, then rebuild the backend image. The new
+> migration runner recognises an existing database and does not run old scripts on it again.
+> If you disabled `run-migrations.sh` by hand, nothing needs to be undone; the script is gone.
+
+> **If your server lost entries** (check with the query below; anything above 0 means yes), update
+> the desktop app and use **Settings → Sync → Upload everything again** on the device with the most
+> complete data, **before** other devices do a full download.
+>
+> ```sql
+> SELECT count(*) FROM entity_aspects a
+> LEFT JOIN base_entities b ON b.id = a.entity_id WHERE b.id IS NULL;
+> ```
+
+### Fixed
+
+- Restarting the server no longer empties `base_entities`. Each SQL file now runs once, in its own transaction, recorded in `schema_migrations`; the server does not start if one fails or an applied file was changed.
+- Opening an entry no longer erases or rewrites its description. The editor saves only after a change, saves to the entry it was typed into, and shows changes that arrive from elsewhere.
+- The AI summary of a note now appears in the note.
+- A rejected input no longer leaves a half-created entry: entries and deletions are written in one transaction.
+- A removed aspect can be added again.
+- **Reset Data** deletes only the entries of that board or calendar. Entries also used elsewhere stay there, and the deletions sync.
+- **Remove Tool** no longer hides entries: it says how many there are and moves them to another board or deletes them.
+- An error after startup shows a notice instead of replacing the whole app. A crashing tool can be retried.
+
+### Changed
+
+- Backups hold the profile, all workspaces and all files, taken consistently while the app runs. Identical files are stored once. A restore is checked first, carried out while the app restarts, and keeps the previous state as `before-restore-…`.
+
+### Added
+
+- **Upload everything again** in Settings → Sync.
+- A one-time offer to delete the empty “New event” entries an earlier error left behind.
+- Last successful backup, folder and size in Settings → Backup, and a warning after a failed backup.
+- Rust tests for transactions, backup and restore; CI runs them.
+
+### Known limitations
+
+- Restoring is not offered for a profile connected to a server, until the sync engine can merge an older state safely.
+- Backups are stored on the same disk as the data.
+
+## [0.4.0] — 2026-12-31
+
+> **Before you rebuild the backend image:** back up the database. Every container start runs
+> `run-migrations.sh`, which currently empties `base_entities` (audit finding C1, fixed in a later
+> release). This release makes the image buildable again, so a rebuild now reaches that script.
+
+> **Server addresses:** the desktop app now accepts plain `http://` only for `localhost` and
+> `127.0.0.1`. Servers on another machine, including in a home network, need HTTPS.
+
+### Fixed
+
+- Production builds work again: added the missing `analytics_config` data schema and corrected chart tooltip and analytics types.
+- The built desktop app can reach the server: the Content Security Policy now has `connect-src`, and also covers images, media, workers and fonts.
+- A clear message appears when a server address needs HTTPS.
+- The committed `tsconfig.tsbuildinfo` is removed, and a `.dockerignore` keeps local build output and `.env` files out of the image.
+
+### Security
+
+- Release builds no longer include devtools; `withGlobalTauri` is off.
+- The analytics import builds the database path in Rust from validated IDs. The unused `stream_csv_to_sqlite` command is removed.
+- Updated vulnerable packages (`express`, `multer`, TipTap and others); all TipTap packages of one major version now match.
+- `rusqlite` is pinned to 0.32.
+
+### Added
+
+- Tests for desktop (Vitest, in-memory SQLite) and backend (temporary Postgres database), including a sync test with two devices. Run with `npm test`; needs `TEST_DATABASE_URL`, and the two-device test is skipped without it.
+- CI on every push: lint, tests, desktop build, Docker build, `cargo check` and an audit for critical production vulnerabilities. Dependabot update pull requests.
+
+### Changed
+
+- The Express app moved to `apps/backend/src/app.ts`; `index.ts` only starts it.
+- All packages are now version 0.4.0.
+
+### Known issues
+
+- `npm audit` still reports `zod` (the fix is the zod 4 major upgrade), and `minio` through `decode-uri-component` and `stream-json`. The affected functions are not used by this code.
+- The development-only `vite` 5 has a critical advisory; the fix is a major upgrade.
+
 ## [0.3.0] — 2026-05-29
 
 ### Added — Categorical Encoder & String Enum Mapping Engine

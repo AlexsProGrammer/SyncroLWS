@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { tokensStoredElsewhere, withoutTokens } from '@/core/secretMode';
 
 /**
  * Per-profile sync configuration snapshot.
@@ -13,7 +14,6 @@ export interface PerProfileSyncConfig {
   deviceName: string;
   profileId: string;
   isSyncActive: boolean;
-  encryptAtRest: boolean;
   userToken: string;
   tokenExpiresAt: string | null;
   userId: string;
@@ -30,7 +30,6 @@ const PER_PROFILE_DEFAULTS: PerProfileSyncConfig = {
   deviceName: '',
   profileId: '',
   isSyncActive: false,
-  encryptAtRest: false,
   userToken: '',
   tokenExpiresAt: null,
   userId: '',
@@ -48,7 +47,6 @@ function extractConfig(state: SyncState): PerProfileSyncConfig {
     deviceName: state.deviceName,
     profileId: state.profileId,
     isSyncActive: state.isSyncActive,
-    encryptAtRest: state.encryptAtRest,
     userToken: state.userToken,
     tokenExpiresAt: state.tokenExpiresAt,
     userId: state.userId,
@@ -67,19 +65,13 @@ function extractConfig(state: SyncState): PerProfileSyncConfig {
  *   - deviceId / deviceName: returned at pair time, shown in Settings.
  *   - profileId: the profile bound to this device row on the server.
  */
-interface SyncState {
+export interface SyncState {
   syncUrl: string;
   deviceToken: string;
   deviceId: string;
   deviceName: string;
   profileId: string;
   isSyncActive: boolean;
-  /**
-   * Phase J: opt-in toggle for at-rest encryption of sync payloads.
-   * Persisted, but the actual encryption pipeline is a future Phase
-   * J/N follow-up — for now this is purely a UI flag (no-op in engine).
-   */
-  encryptAtRest: boolean;
 
   // ── Phase S: enterprise user session (persisted) ─────────────────────────
   /** Long-lived (full-scope) user JWT minted by /auth.login. Empty when
@@ -107,6 +99,14 @@ interface SyncState {
   pendingChanges: number;
   /** Last sync error message, cleared on next successful round-trip. */
   lastError: string | null;
+  /** Rows received by the running download, or null if none is running. */
+  downloaded: number | null;
+  /** Open conflicts in the open workspace. */
+  conflictCount: number;
+  /** Entries of the open workspace that the server refused. */
+  refused: { title: string; reason: string }[];
+  /** True while the server pushes change notices to this app. */
+  live: boolean;
   /** True when the OS / browser reports network connectivity. */
   online: boolean;
   /** True when the app window is visible (document.visibilityState === 'visible'). */
@@ -124,10 +124,9 @@ interface SyncState {
   profileConfigs: Record<string, PerProfileSyncConfig>;
 }
 
-interface SyncActions {
+export interface SyncActions {
   setSyncUrl: (url: string) => void;
   setIsSyncActive: (active: boolean) => void;
-  setEncryptAtRest: (enabled: boolean) => void;
   setPairing: (p: { token: string; deviceId: string; deviceName: string; profileId: string }) => void;
   /** Drop the device JWT (e.g. revoked by owner). Keeps URL. */
   clearPairing: () => void;
@@ -150,6 +149,11 @@ interface SyncActions {
   /** Phase S — clear the enterprise user session (sign out / token expired).
    *  Pass `profileStoreId` so the entry in profileConfigs is cleared too. */
   clearUserSession: (profileStoreId?: string) => void;
+  /** The token ran out: forget only it, so that signing in again needs just
+   *  the password. Unsent changes stay. */
+  expireUserSession: (profileStoreId?: string) => void;
+  /** Forget everything stored about a deleted profile. */
+  forgetProfileConfig: (profileId: string) => void;
   /** Phase S — mark mustChangePassword (cleared after successful change). */
   setMustChangePassword: (v: boolean) => void;
   /** Phase S — toggle read-only mode. */
@@ -157,7 +161,7 @@ interface SyncActions {
   /** Reset all sync configuration to defaults. */
   resetSync: () => void;
   /** Update transient sync status fields (called by the sync engine). */
-  setStatus: (patch: Partial<Pick<SyncState, 'inFlight' | 'lastPulledAt' | 'lastPushedAt' | 'pendingChanges' | 'lastError' | 'online' | 'windowVisible'>>) => void;
+  setStatus: (patch: Partial<Pick<SyncState, 'inFlight' | 'lastPulledAt' | 'lastPushedAt' | 'pendingChanges' | 'lastError' | 'online' | 'windowVisible' | 'downloaded' | 'conflictCount' | 'refused' | 'live'>>) => void;
   /**
    * Load the stored config for the given profile into the flat state fields.
    * Call this whenever the active profile changes (profile switch, boot, create).
@@ -177,7 +181,6 @@ const INITIAL_STATE: SyncState = {
   deviceName: '',
   profileId: '',
   isSyncActive: false,
-  encryptAtRest: false,
   userToken: '',
   tokenExpiresAt: null,
   userId: '',
@@ -190,6 +193,10 @@ const INITIAL_STATE: SyncState = {
   lastPushedAt: null,
   pendingChanges: 0,
   lastError: null,
+  downloaded: null,
+  conflictCount: 0,
+  refused: [],
+  live: false,
   // Defaulted optimistically; the engine refreshes both at boot.
   online: typeof navigator !== 'undefined' ? navigator.onLine : true,
   windowVisible: typeof document !== 'undefined' ? document.visibilityState !== 'hidden' : true,
@@ -224,18 +231,6 @@ export const useSyncStore = create<SyncState & SyncActions>()(
           const updated = { ...extractConfig(s), isSyncActive: active };
           return {
             isSyncActive: active,
-            profileConfigs: profileKey
-              ? { ...s.profileConfigs, [profileKey]: updated }
-              : s.profileConfigs,
-          };
-        }),
-
-      setEncryptAtRest: (enabled) =>
-        set((s) => {
-          const profileKey = s.profileId || '';
-          const updated = { ...extractConfig(s), encryptAtRest: enabled };
-          return {
-            encryptAtRest: enabled,
             profileConfigs: profileKey
               ? { ...s.profileConfigs, [profileKey]: updated }
               : s.profileConfigs,
@@ -353,6 +348,25 @@ export const useSyncStore = create<SyncState & SyncActions>()(
           };
         }),
 
+      expireUserSession: (profileStoreId?: string) =>
+        set((s) => {
+          const key = profileStoreId || s.profileId || '';
+          const patch = { userToken: '', tokenExpiresAt: null };
+          return {
+            ...patch,
+            readonly: false,
+            profileConfigs: key
+              ? { ...s.profileConfigs, [key]: { ...extractConfig(s), ...patch } }
+              : s.profileConfigs,
+          };
+        }),
+
+      forgetProfileConfig: (profileId) =>
+        set((s) => {
+          const { [profileId]: _gone, ...profileConfigs } = s.profileConfigs;
+          return { profileConfigs };
+        }),
+
       setMustChangePassword: (v) =>
         set((s) => {
           const profileKey = s.profileId || '';
@@ -407,23 +421,26 @@ export const useSyncStore = create<SyncState & SyncActions>()(
       name: 'syncrolws-sync',
       storage: createJSONStorage(() => localStorage),
       // Transient status fields are recomputed at boot — don't persist them.
-      partialize: (state) => ({
-        syncUrl: state.syncUrl,
-        deviceToken: state.deviceToken,
-        deviceId: state.deviceId,
-        deviceName: state.deviceName,
-        profileId: state.profileId,
-        isSyncActive: state.isSyncActive,
-        encryptAtRest: state.encryptAtRest,
-        userToken: state.userToken,
-        tokenExpiresAt: state.tokenExpiresAt,
-        userId: state.userId,
-        userEmail: state.userEmail,
-        userDisplayName: state.userDisplayName,
-        orgRole: state.orgRole,
-        mustChangePassword: state.mustChangePassword,
-        profileConfigs: state.profileConfigs,
-      }),
+      partialize: (state) => {
+        const saved = {
+          syncUrl: state.syncUrl,
+          deviceToken: state.deviceToken,
+          deviceId: state.deviceId,
+          deviceName: state.deviceName,
+          profileId: state.profileId,
+          isSyncActive: state.isSyncActive,
+          userToken: state.userToken,
+          tokenExpiresAt: state.tokenExpiresAt,
+          userId: state.userId,
+          userEmail: state.userEmail,
+          userDisplayName: state.userDisplayName,
+          orgRole: state.orgRole,
+          mustChangePassword: state.mustChangePassword,
+          profileConfigs: state.profileConfigs,
+        };
+        // Once the tokens are in the keychain, they stay out of localStorage.
+        return tokensStoredElsewhere() ? withoutTokens(saved) : saved;
+      },
     },
   ),
 );

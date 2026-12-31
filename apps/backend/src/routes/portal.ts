@@ -6,43 +6,42 @@
  *   GET  /data          — return all entities (cores + aspects + relations) under
  *                         the share's workspace, optionally filtered to a parent
  *                         project subtree if `share_links.parent_entity_id` is set.
- *   GET  /file/:hash    — proxy a content-addressed file from MinIO (presigned).
+ *   GET  /file/:hash    — stream a content-addressed file from MinIO.
  *   POST /upload        — multipart/form-data file upload (requires `can_upload`).
  *   POST /submit        — create a `note` entity scoped under the share's
  *                         project (requires `can_submit`).
  *
- * Auth: share JWT provided as `Authorization: Bearer <token>` OR `?token=<t>`
- * query param (so the SPA can build href-able URLs to e.g. file downloads).
+ * Auth: share JWT in `Authorization: Bearer <token>`.
  */
-import type { Request, Response, NextFunction } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
+import { lockWorkspace, notifyWorkspace } from '../sync-notify';
 import { Router } from 'express';
-import multer from 'multer';
-import { createHash, randomUUID } from 'crypto';
-import { Client as MinioClient } from 'minio';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { randomUUID } from 'crypto';
+import fse from 'fs-extra';
+import { and, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client';
 import {
   baseEntities,
   entityAspects,
   entityRelations,
-  files,
+  fileRefs,
   shareLinks,
+  workspaceMembers,
   type ShareLinkRow,
 } from '../db/schema';
-import { env } from '../config/env';
 import { hashToken, parseBearer, verifyToken } from '../auth';
+import { hashOfFile, sendFile, storeFile } from '../files';
+import { diskUpload } from '../uploads';
+import { filterPortalData } from '../portal-filter';
+import { asyncHandler } from '../http';
 
-// ── MinIO ────────────────────────────────────────────────────────────────────
-const minioUrl = new URL(env.MINIO_URL);
-const minio = new MinioClient({
-  endPoint: minioUrl.hostname,
-  port: parseInt(minioUrl.port) || (minioUrl.protocol === 'https:' ? 443 : 9000),
-  useSSL: minioUrl.protocol === 'https:',
-  accessKey: env.MINIO_ACCESS_KEY,
-  secretKey: env.MINIO_SECRET_KEY,
-});
-const BUCKET = env.MINIO_BUCKET;
+/** Limits per share link, so that a public link cannot fill the server. */
+export const PORTAL_LIMITS = {
+  submissions: 100,
+  uploads: 100,
+  uploadBytes: 500 * 1024 * 1024,
+};
 
 // ── Token resolution ─────────────────────────────────────────────────────────
 
@@ -51,9 +50,8 @@ interface PortalAuth {
 }
 
 async function resolveShareToken(req: Request): Promise<PortalAuth | null> {
-  const token =
-    parseBearer(req.header('authorization')) ??
-    (typeof req.query.token === 'string' ? req.query.token : null);
+  // Only the header: addresses end up in logs and browser histories.
+  const token = parseBearer(req.header('authorization'));
   if (!token) return null;
   const decoded = verifyToken(token);
   if (!decoded || decoded.kind !== 'share') return null;
@@ -79,7 +77,7 @@ declare global {
   }
 }
 
-async function requireShare(req: Request, res: Response, next: NextFunction): Promise<void> {
+const requireShare = asyncHandler(async (req, res, next) => {
   const auth = await resolveShareToken(req);
   if (!auth) {
     res.status(401).json({ error: 'Invalid or expired share link.' });
@@ -87,6 +85,24 @@ async function requireShare(req: Request, res: Response, next: NextFunction): Pr
   }
   req.portal = auth;
   next();
+});
+
+/**
+ * A link created by a team user covers the whole workspace. A link created by a
+ * device, or before 0.6.0, covers only its profile.
+ */
+function isTeamShare(share: ShareLinkRow): boolean {
+  return share.created_by_user_id !== null && share.created_by_device_id === null;
+}
+
+function shareFilter(
+  share: ShareLinkRow,
+  table: typeof baseEntities | typeof entityAspects | typeof entityRelations,
+) {
+  return and(
+    eq(table.workspace_id, share.workspace_id),
+    isTeamShare(share) ? undefined : eq(table.profile_id, share.profile_id),
+  );
 }
 
 // ── Subtree resolution helpers ───────────────────────────────────────────────
@@ -106,8 +122,7 @@ async function resolveVisibleEntityIds(share: ShareLinkRow): Promise<Set<string>
       .from(baseEntities)
       .where(
         and(
-          eq(baseEntities.profile_id, share.profile_id),
-          eq(baseEntities.workspace_id, share.workspace_id),
+          shareFilter(share, baseEntities),
           isNull(baseEntities.deleted_at),
           // Drizzle inArray over `parent_id` (uuid) — we use raw SQL to keep
           // this type-clean across versions.
@@ -132,165 +147,210 @@ export const portalRouter = Router();
 
 portalRouter.use(requireShare);
 
-// GET /portal-api/me
+// GET /portal-api/me — no internal ids.
 portalRouter.get('/me', (req: Request, res: Response): void => {
   const s = req.portal!.share;
   res.json({
     id: s.id,
     label: s.label,
-    profile_id: s.profile_id,
-    workspace_id: s.workspace_id,
-    parent_entity_id: s.parent_entity_id,
     can_upload: !!s.can_upload,
     can_submit: !!s.can_submit,
     expires_at: s.expires_at,
   });
 });
 
+/** The rows inside a share's scope, filtered down to what it may show. */
+async function shareData(share: ShareLinkRow) {
+  const visibleIds = await resolveVisibleEntityIds(share);
+  const cores = await db
+    .select()
+    .from(baseEntities)
+    .where(and(shareFilter(share, baseEntities), isNull(baseEntities.deleted_at)));
+  const aspects = await db
+    .select()
+    .from(entityAspects)
+    .where(and(shareFilter(share, entityAspects), isNull(entityAspects.deleted_at)));
+  const relations = await db
+    .select()
+    .from(entityRelations)
+    .where(shareFilter(share, entityRelations));
+  return filterPortalData(
+    share,
+    visibleIds ? cores.filter((c) => visibleIds.has(c.id)) : cores,
+    aspects,
+    relations,
+  );
+}
+
 // GET /portal-api/data
-portalRouter.get('/data', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const share = req.portal!.share;
-    const visibleIds = await resolveVisibleEntityIds(share);
+portalRouter.get(
+  '/data',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(await shareData(req.portal!.share));
+  }),
+);
 
-    const cores = await db
-      .select()
-      .from(baseEntities)
-      .where(
-        and(
-          eq(baseEntities.profile_id, share.profile_id),
-          eq(baseEntities.workspace_id, share.workspace_id),
-          isNull(baseEntities.deleted_at),
-        ),
-      );
-    const filteredCores = visibleIds ? cores.filter((c) => visibleIds.has(c.id)) : cores;
-    const visibleSet = new Set(filteredCores.map((c) => c.id));
-
-    const aspectsAll = await db
-      .select()
-      .from(entityAspects)
-      .where(
-        and(
-          eq(entityAspects.profile_id, share.profile_id),
-          eq(entityAspects.workspace_id, share.workspace_id),
-          isNull(entityAspects.deleted_at),
-        ),
-      );
-    const aspects = aspectsAll.filter((a) => visibleSet.has(a.entity_id));
-
-    const relationsAll = await db
-      .select()
-      .from(entityRelations)
-      .where(
-        and(
-          eq(entityRelations.profile_id, share.profile_id),
-          eq(entityRelations.workspace_id, share.workspace_id),
-        ),
-      );
-    const relations = relationsAll.filter(
-      (r) => visibleSet.has(r.from_entity_id) && visibleSet.has(r.to_entity_id),
-    );
-
-    res.json({ cores: filteredCores, aspects, relations });
-  } catch (err) {
-    next(err);
+/**
+ * Does the share's owner hold this file? An entry naming a hash is not enough:
+ * anyone could write such an entry about someone else's file.
+ */
+async function shareHoldsFile(share: ShareLinkRow, hash: string): Promise<boolean> {
+  let holders = eq(fileRefs.profile_id, share.profile_id);
+  if (isTeamShare(share)) {
+    const members = await db
+      .select({ id: workspaceMembers.user_id })
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.workspace_id, share.workspace_id));
+    holders = or(
+      eq(fileRefs.workspace_id, share.workspace_id),
+      inArray(fileRefs.profile_id, members.map((m) => `user:${m.id}`)),
+    )!;
   }
-});
+  const rows = await db
+    .select({ hash: fileRefs.hash })
+    .from(fileRefs)
+    .where(and(eq(fileRefs.hash, hash), holders))
+    .limit(1);
+  return rows.length > 0;
+}
 
-// GET /portal-api/file/:hash → presigned MinIO URL redirect.
+// GET /portal-api/file/:hash — streamed through the backend, so that the file
+// storage needs no public port.
 portalRouter.get(
   '/file/:hash',
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { hash } = req.params as { hash: string };
-      // Confirm the file is referenced by an aspect inside this share's scope.
-      const share = req.portal!.share;
-      const visibleIds = await resolveVisibleEntityIds(share);
-      const refRows = await db
-        .select({ entity_id: entityAspects.entity_id })
-        .from(entityAspects)
-        .where(
-          and(
-            eq(entityAspects.profile_id, share.profile_id),
-            eq(entityAspects.workspace_id, share.workspace_id),
-            sql`${entityAspects.data}->>'hash' = ${hash}`,
-          ),
-        );
-      const allowed = refRows.some((r) => !visibleIds || visibleIds.has(r.entity_id));
-      if (!allowed) {
-        res.status(404).json({ error: 'File not in scope.' });
-        return;
-      }
-      const fileRows = await db.select().from(files).where(eq(files.hash, hash)).limit(1);
-      const file = fileRows[0];
-      if (!file) {
-        res.status(404).json({ error: 'File not found.' });
-        return;
-      }
-      const objectKey = `files/${hash}`;
-      const url = await minio.presignedGetObject(BUCKET, objectKey, 60 * 5);
-      res.redirect(url);
-    } catch (err) {
-      next(err);
+  asyncHandler(async (req: Request, res: Response) => {
+    const share = req.portal!.share;
+    const hash = String(req.params['hash']);
+    const { aspects } = await shareData(share);
+    const attachment = aspects.find(
+      (a) => a.aspect_type === 'file_attachment' && a.data['hash'] === hash,
+    );
+    if (!attachment || !(await shareHoldsFile(share, hash))) {
+      res.status(404).json({ error: 'File not in scope.' });
+      return;
     }
-  },
+    const name = typeof attachment.data['name'] === 'string' ? attachment.data['name'] : hash;
+    await sendFile(req, res, hash, name);
+  }),
 );
 
 // POST /portal-api/upload  (requires can_upload)
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
+const requireUpload: RequestHandler = (req, res, next) => {
+  if (req.portal!.share.can_upload) return next();
+  res.status(403).json({ error: 'Upload not permitted by share link.' });
+};
+
 portalRouter.post(
   '/upload',
-  upload.single('file'),
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const share = req.portal!.share;
-      if (!share.can_upload) {
-        res.status(403).json({ error: 'Upload not permitted by share link.' });
-        return;
-      }
-      if (!req.file) {
-        res.status(400).json({ error: 'No file provided.' });
-        return;
-      }
-      const hash = createHash('sha256').update(req.file.buffer).digest('hex');
-      const objectKey = `files/${hash}`;
-
-      const existing = await db.select().from(files).where(eq(files.hash, hash)).limit(1);
-      if (existing[0]) {
-        await db
-          .update(files)
-          .set({ reference_count: existing[0].reference_count + 1 })
-          .where(eq(files.hash, hash));
-        res.json({ hash, deduplicated: true });
-        return;
-      }
-      await minio.putObject(
-        BUCKET,
-        objectKey,
-        req.file.buffer,
-        req.file.size,
-        { 'Content-Type': req.file.mimetype },
-      );
-      const minioPath = `${BUCKET}/${objectKey}`;
-      await db.insert(files).values({
-        hash,
-        minio_path: minioPath,
-        mime_type: req.file.mimetype,
-        size_bytes: req.file.size,
-        reference_count: 1,
-      });
-      res.status(201).json({
-        hash,
-        deduplicated: false,
-        size_bytes: req.file.size,
-        mime_type: req.file.mimetype,
-        original_name: req.file.originalname,
-      });
-    } catch (err) {
-      next(err);
+  requireUpload,
+  diskUpload.single('file'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const share = req.portal!.share;
+    if (!req.file) {
+      res.status(400).json({ error: 'No file provided.' });
+      return;
     }
-  },
+    const { path, size, mimetype, originalname } = req.file;
+    try {
+      // Counted in one statement, so parallel requests cannot pass the limit.
+      const [counted] = await db
+        .update(shareLinks)
+        .set({
+          upload_count: sql`${shareLinks.upload_count} + 1`,
+          upload_bytes: sql`${shareLinks.upload_bytes} + ${size}`,
+        })
+        .where(
+          and(
+            eq(shareLinks.id, share.id),
+            lt(shareLinks.upload_count, PORTAL_LIMITS.uploads),
+            lte(shareLinks.upload_bytes, PORTAL_LIMITS.uploadBytes - size),
+          ),
+        )
+        .returning({ id: shareLinks.id });
+      if (!counted) {
+        res.status(429).json({ error: 'The upload limit of this link is reached.' });
+        return;
+      }
+      const hash = await hashOfFile(path);
+      const holder = { workspace_id: share.workspace_id, profile_id: share.profile_id };
+      const { deduplicated } = await storeFile(holder, hash, { path, size }, mimetype);
+      // multer reads the name as Latin-1; browsers send UTF-8.
+      const name = Buffer.from(originalname, 'latin1').toString('utf8').slice(0, 200);
+      const data = {
+        hash,
+        name,
+        mime_type: mimetype,
+        size_bytes: size,
+        source: 'portal-upload',
+      };
+      const id = await addPortalEntry(share, name, 'files', 'file_attachment', data);
+      res.status(deduplicated ? 200 : 201).json({
+        id,
+        hash,
+        deduplicated,
+        size_bytes: size,
+        mime_type: mimetype,
+        original_name: name,
+      });
+    } finally {
+      await fse.remove(path);
+    }
+  }),
 );
+
+/** A new entry in the shared project, delivered to the owner by sync. */
+async function addPortalEntry(
+  share: ShareLinkRow,
+  title: string,
+  icon: string,
+  aspect_type: 'note' | 'file_attachment',
+  data: Record<string, unknown>,
+  /** Runs first; false cancels. */
+  allowed: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<boolean> =
+    async () => true,
+): Promise<string | null> {
+  const now = new Date();
+  const coreId = randomUUID();
+  const revision = sql<number>`nextval('sync_revision')`;
+  // Team rows use the tag that sync uses for them.
+  const profile_id = isTeamShare(share) ? 'enterprise' : share.profile_id;
+
+  return db.transaction(async (tx) => {
+    if (!(await allowed(tx))) return null;
+    await lockWorkspace(tx, share.workspace_id);
+    await tx.insert(baseEntities).values({
+      id: coreId,
+      profile_id,
+      workspace_id: share.workspace_id,
+      title,
+      icon,
+      parent_id: share.parent_entity_id ?? null,
+      created_at: now,
+      updated_at: now,
+      revision,
+    });
+    const [aspect] = await tx
+      .insert(entityAspects)
+      .values({
+        id: randomUUID(),
+        entity_id: coreId,
+        profile_id,
+        workspace_id: share.workspace_id,
+        aspect_type,
+        data,
+        created_at: now,
+        updated_at: now,
+        revision,
+      })
+      .returning({ revision: entityAspects.revision });
+    await notifyWorkspace(tx, {
+      workspace_id: share.workspace_id,
+      profile_id,
+      revision: aspect!.revision,
+    });
+    return coreId;
+  });
+}
 
 // POST /portal-api/submit  (requires can_submit). Creates a note scoped to
 // the share's project (parent_entity_id).
@@ -301,58 +361,43 @@ const submitSchema = z.object({
 
 portalRouter.post(
   '/submit',
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const share = req.portal!.share;
-      if (!share.can_submit) {
-        res.status(403).json({ error: 'Submit not permitted by share link.' });
-        return;
-      }
-      const parsed = submitSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({ error: 'Invalid payload.', details: parsed.error.format() });
-        return;
-      }
-
-      const now = new Date();
-      const coreId = randomUUID();
-      const aspectId = randomUUID();
-      const revQ = sql<bigint>`nextval('sync_revision')`;
-
-      await db.insert(baseEntities).values({
-        id: coreId,
-        profile_id: share.profile_id,
-        workspace_id: share.workspace_id,
-        title: parsed.data.title,
-        description: '',
-        color: '#6366f1',
-        icon: 'note',
-        tags: [],
-        parent_id: share.parent_entity_id ?? null,
-        created_at: now,
-        updated_at: now,
-        deleted_at: null,
-        revision: revQ as unknown as number,
-        last_modified_by_device: null,
-      });
-      await db.insert(entityAspects).values({
-        id: aspectId,
-        entity_id: coreId,
-        profile_id: share.profile_id,
-        workspace_id: share.workspace_id,
-        aspect_type: 'note',
-        data: { content_md: parsed.data.body, source: 'portal-submit' },
-        sort_order: 0,
-        created_at: now,
-        updated_at: now,
-        deleted_at: null,
-        revision: revQ as unknown as number,
-        last_modified_by_device: null,
-      });
-
-      res.status(201).json({ id: coreId });
-    } catch (err) {
-      next(err);
+  asyncHandler(async (req: Request, res: Response) => {
+    const share = req.portal!.share;
+    if (!share.can_submit) {
+      res.status(403).json({ error: 'Submit not permitted by share link.' });
+      return;
     }
-  },
+    const parsed = submitSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid payload.', details: parsed.error.format() });
+      return;
+    }
+
+    const id = await addPortalEntry(
+      share,
+      parsed.data.title,
+      'note',
+      'note',
+      { content_md: parsed.data.body, source: 'portal-submit' },
+      async (tx) => {
+        const [counted] = await tx
+          .update(shareLinks)
+          .set({ submission_count: sql`${shareLinks.submission_count} + 1` })
+          .where(
+            and(
+              eq(shareLinks.id, share.id),
+              lt(shareLinks.submission_count, PORTAL_LIMITS.submissions),
+            ),
+          )
+          .returning({ id: shareLinks.id });
+        return !!counted;
+      },
+    );
+
+    if (!id) {
+      res.status(429).json({ error: 'The submission limit of this link is reached.' });
+      return;
+    }
+    res.status(201).json({ id });
+  }),
 );

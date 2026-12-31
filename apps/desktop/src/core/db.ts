@@ -41,6 +41,83 @@ export async function executeWriteAtomic(callback: () => Promise<void>): Promise
   await writeMutex.runExclusive(callback);
 }
 
+// ── Transactions ──────────────────────────────────────────────────────────────
+
+export interface Statement {
+  sql: string;
+  params?: unknown[];
+}
+
+/**
+ * Run statements on the active workspace DB in one transaction. The SQL plugin
+ * uses a connection pool, so `BEGIN` / `COMMIT` sent through `execute` could
+ * reach different connections; the Rust command holds a single one.
+ */
+export async function executeBatch(statements: Statement[]): Promise<void> {
+  if (!_currentProfileId || !_currentWorkspaceId) {
+    throw new Error('[db] No workspace database loaded.');
+  }
+  await runBatchOn(_currentProfileId, _currentWorkspaceId, statements);
+}
+
+async function runBatchOn(
+  profileId: string,
+  workspaceId: string,
+  statements: Statement[],
+): Promise<void> {
+  if (statements.length === 0) return;
+  await invoke('execute_batch', {
+    profileId,
+    workspaceId,
+    statements: statements.map((s) => ({ sql: s.sql, params: s.params ?? [] })),
+  });
+}
+
+/** A connection that stays on its workspace, whichever one is open in the UI. */
+export interface WorkspaceHandle {
+  workspaceId: string;
+  db: Database;
+  /** All statements or none. */
+  batch: (statements: Statement[]) => Promise<void>;
+}
+
+/** Open a workspace database without switching to it. */
+export async function openWorkspaceDB(workspaceId: string): Promise<WorkspaceHandle> {
+  const profileId = _currentProfileId;
+  if (!profileId) {
+    throw new Error('[db] Cannot open a workspace DB — no profile loaded.');
+  }
+  const db =
+    _workspaceDb && _currentWorkspaceId === workspaceId
+      ? _workspaceDb
+      : await loadAndMigrate(profileId, workspaceId);
+  return {
+    workspaceId,
+    db,
+    batch: (statements) => runBatchOn(profileId, workspaceId, statements),
+  };
+}
+
+/** Running loads by path, so that two callers never migrate one file at once. */
+const loading = new Map<string, Promise<Database>>();
+
+async function loadAndMigrate(profileId: string, workspaceId: string): Promise<Database> {
+  const workspacePath = await invoke<string>('create_workspace_folder', {
+    profileUuid: profileId,
+    workspaceUuid: workspaceId,
+  });
+  let load = loading.get(workspacePath);
+  if (!load) {
+    load = (async () => {
+      const db = await Database.load(`sqlite:${workspacePath}/data.sqlite`);
+      await runWorkspaceMigrations(db);
+      return db;
+    })().finally(() => loading.delete(workspacePath));
+    loading.set(workspacePath, load);
+  }
+  return load;
+}
+
 // ── Profile DB ────────────────────────────────────────────────────────────────
 
 /**
@@ -160,15 +237,8 @@ export async function loadWorkspaceDB(workspaceId: string): Promise<Database> {
   // Drop the previous workspace DB reference (no .close() — see loadProfileDB comment)
   await closeWorkspaceDB();
 
-  const workspacePath = await invoke<string>('create_workspace_folder', {
-    profileUuid: _currentProfileId,
-    workspaceUuid: workspaceId,
-  });
-
-  _workspaceDb = await Database.load(`sqlite:${workspacePath}/data.sqlite`);
+  _workspaceDb = await loadAndMigrate(_currentProfileId, workspaceId);
   _currentWorkspaceId = workspaceId;
-
-  await runWorkspaceMigrations(_workspaceDb);
 
   console.log(`[db] Workspace DB loaded: ${workspaceId}`);
   return _workspaceDb;
@@ -242,6 +312,11 @@ async function runProfileMigrations(db: Database): Promise<void> {
 
   await db.execute(`CREATE INDEX IF NOT EXISTS idx_workspaces_parent ON workspaces(parent_id);`);
   await db.execute(`CREATE INDEX IF NOT EXISTS idx_workspaces_deleted ON workspaces(deleted_at);`);
+
+  // Plan 05: sync of the workspace list. A row is unsent when its content differs
+  // from `base_json`, the version last seen on the server.
+  await ensureColumn(db, 'workspaces', 'revision', `\`revision\` integer NOT NULL DEFAULT 0`);
+  await ensureColumn(db, 'workspaces', 'base_json', `\`base_json\` text`);
 
   console.log('[db] Profile migrations complete');
 }
@@ -494,6 +569,68 @@ async function runWorkspaceMigrations(db: Database): Promise<void> {
       base_revision        INTEGER NOT NULL DEFAULT 0,
       deleted_at           TEXT NOT NULL,
       PRIMARY KEY (kind, id)
+    );
+  `);
+
+  // ── Plan 04: conflicts, refused rows and local edit counter ───────────────
+  // `edit_seq` goes up with every local change. A push only clears `dirty` if
+  // the row still has the number that was sent.
+  for (const table of ['base_entities', 'entity_aspects', 'entity_relations']) {
+    await ensureColumn(db, table, 'edit_seq', `\`edit_seq\` integer NOT NULL DEFAULT 0`);
+  }
+  // ── Plan 05: tool instances are synced ────────────────────────────────────
+  // `base_json` is the server's version, for merging field by field.
+  for (const [column, ddl] of [
+    ['updated_at', `\`updated_at\` text`],
+    ['deleted_at', `\`deleted_at\` text`],
+    ['revision', `\`revision\` integer NOT NULL DEFAULT 0`],
+    ['dirty', `\`dirty\` integer NOT NULL DEFAULT 1`],
+    ['edit_seq', `\`edit_seq\` integer NOT NULL DEFAULT 0`],
+    ['base_json', `\`base_json\` text`],
+  ] as const) {
+    await ensureColumn(db, 'workspace_tools', column, ddl);
+  }
+
+  // ── Plan 06: uploads and downloads that are due ───────────────────────────
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS file_transfers (
+      hash            TEXT NOT NULL,
+      direction       TEXT NOT NULL,
+      state           TEXT NOT NULL,
+      server_url      TEXT NOT NULL DEFAULT '',
+      attempts        INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at TEXT,
+      last_error      TEXT,
+      updated_at      TEXT NOT NULL,
+      PRIMARY KEY (hash, direction)
+    );
+  `);
+
+  // `remote_json` is NULL when the server deleted the row.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS sync_conflicts (
+      kind            TEXT NOT NULL,
+      id              TEXT NOT NULL,
+      remote_json     TEXT,
+      remote_revision INTEGER NOT NULL,
+      detected_at     TEXT NOT NULL,
+      PRIMARY KEY (kind, id)
+    );
+  `);
+  // Rows the server refused. Not sent again until `edit_seq` changes.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS sync_rejected (
+      kind     TEXT NOT NULL,
+      id       TEXT NOT NULL,
+      reason   TEXT NOT NULL,
+      edit_seq INTEGER NOT NULL,
+      PRIMARY KEY (kind, id)
+    );
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS sync_meta (
+      key   TEXT PRIMARY KEY NOT NULL,
+      value TEXT NOT NULL
     );
   `);
 

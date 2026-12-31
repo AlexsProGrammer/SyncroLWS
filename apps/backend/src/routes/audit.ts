@@ -32,6 +32,8 @@ const list = protectedProcedure
         since: z.string().datetime().optional(),
         until: z.string().datetime().optional(),
         limit: z.number().int().min(1).max(500).default(100),
+        /** Next page: the id of the last row already received. */
+        before_id: z.string().uuid().optional(),
       })
       .default({ limit: 100 }),
   )
@@ -68,11 +70,17 @@ const list = protectedProcedure
       }
     }
 
+    if (input.before_id) {
+      conds.push(
+        sql`(${auditLog.ts}, ${auditLog.id}) < (SELECT ts, id FROM audit_log WHERE id = ${input.before_id})`,
+      );
+    }
+
     const rows = await db
       .select()
       .from(auditLog)
       .where(conds.length === 0 ? sql`TRUE` : and(...conds))
-      .orderBy(desc(auditLog.ts))
+      .orderBy(desc(auditLog.ts), desc(auditLog.id))
       .limit(input.limit);
 
     return rows.map((r) => ({

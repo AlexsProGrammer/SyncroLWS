@@ -148,6 +148,10 @@ export function RichTextEditor({
   };
 
   const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** True from a user change until it has been handed to `onChange`. Nothing
+   *  is emitted otherwise, so only reading a text never rewrites it. */
+  const dirtyRef = React.useRef(false);
+  const seenContent = React.useRef({ json: contentJson, md: contentMd });
   const onChangeRef = React.useRef(onChange);
   React.useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
 
@@ -201,6 +205,7 @@ export function RichTextEditor({
   }, []);
 
   const emit = React.useCallback((ed: Editor) => {
+    dirtyRef.current = false;
     onChangeRef.current({
       content_md: ed.getText({ blockSeparator: '\n\n' }),
       content_json: JSON.stringify(ed.getJSON()),
@@ -211,14 +216,16 @@ export function RichTextEditor({
     extensions,
     content: initialContent,
     editable: !readOnly,
+    // Not called for `setContent(…, false)`, so loading is never a change.
     onUpdate({ editor: ed }) {
+      dirtyRef.current = true;
       if (autosaveMs <= 0) return;
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => emit(ed), autosaveMs);
     },
     onBlur({ editor: ed }) {
       if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
-      emit(ed);
+      if (dirtyRef.current) emit(ed);
     },
   });
 
@@ -235,7 +242,7 @@ export function RichTextEditor({
   React.useEffect(() => {
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
-      if (editor && !editor.isDestroyed) emit(editor);
+      if (dirtyRef.current && editor && !editor.isDestroyed) emit(editor);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
@@ -243,6 +250,26 @@ export function RichTextEditor({
   // ── Raw HTML mode ────────────────────────────────────────────────────────
   const [rawMode, setRawMode] = React.useState(false);
   const [rawHtml, setRawHtml] = React.useState('');
+
+  // Take over changes made elsewhere (sync, another view), unless the user has
+  // an unsaved edit here.
+  React.useEffect(() => {
+    if (!editor || editor.isDestroyed || rawMode || dirtyRef.current) return;
+    const seen = seenContent.current;
+    if (seen.json === contentJson && seen.md === contentMd) return;
+    seenContent.current = { json: contentJson, md: contentMd };
+
+    if (contentJson && contentJson !== seen.json) {
+      if (contentJson === JSON.stringify(editor.getJSON())) return;
+      try {
+        editor.commands.setContent(JSON.parse(contentJson) as object, false);
+        return;
+      } catch { /* invalid JSON: fall back to the plain text */ }
+    }
+    if ((contentMd ?? '') !== editor.getText({ blockSeparator: '\n\n' })) {
+      editor.commands.setContent(contentMd ?? '', false);
+    }
+  }, [editor, contentJson, contentMd, rawMode]);
 
   const enterRawMode = (): void => {
     if (!editor) return;

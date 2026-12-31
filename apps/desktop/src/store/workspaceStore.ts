@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { getDB, loadWorkspaceDB, closeWorkspaceDB, getWorkspaceDB, setProfileSetting, getProfileSetting, executeWriteAtomic } from '@/core/db';
+import { getDB, loadWorkspaceDB, closeWorkspaceDB, setProfileSetting, getProfileSetting, executeWriteAtomic } from '@/core/db';
 import { eventBus } from '@/core/events';
 import { getAllTools } from '@/registry/ToolRegistry';
 import {
@@ -7,11 +7,14 @@ import {
   loadWorkspaceViews,
   setWorkspaceViewParent,
   reconcileRemoteWorkspaces,
+  deleteRemoteWorkspace,
+  forgetMembership,
   SHARED_VIRTUAL_PARENT_ID,
   type MembershipCacheRow,
   type WorkspaceRole,
   type WorkspaceViewRow,
 } from '@/core/sharing';
+import { createToolInstance, listToolRows } from '@/core/toolInstances';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -146,21 +149,18 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
 
         // Auto-seed default tools into the new workspace
         try {
-          const wsDb = getWorkspaceDB();
           const tools = getAllTools();
           let firstInstanceId = '';
-          await executeWriteAtomic(async () => {
-            for (let i = 0; i < tools.length; i++) {
-              const tool = tools[i]!;
-              const toolInstanceId = crypto.randomUUID();
-              if (i === 0) firstInstanceId = toolInstanceId;
-              await wsDb.execute(
-                `INSERT INTO workspace_tools (id, tool_id, name, description, config, sort_order, created_at)
-                 VALUES (?, ?, ?, ?, '{}', ?, ?)`,
-                [toolInstanceId, tool.id, tool.name, tool.manifest?.description ?? '', i, now],
-              );
-            }
-          });
+          for (let i = 0; i < tools.length; i++) {
+            const tool = tools[i]!;
+            const instanceId = await createToolInstance({
+              toolId: tool.id,
+              name: tool.name,
+              description: tool.manifest?.description,
+              sortOrder: i,
+            });
+            if (i === 0) firstInstanceId = instanceId;
+          }
           // Reload into store so App.tsx's instance map is fresh
           await get().loadWorkspaceTools();
           eventBus.emit('workspace:tool-added', { workspaceId: id, toolInstanceId: '', toolId: '' });
@@ -234,6 +234,12 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
     },
 
     deleteWorkspace: async (id: string) => {
+      // The owner deletes a shared workspace for everyone: the server first, so
+      // that a failure leaves everything as it was.
+      const role = get().membership.find((m) => m.workspace_id === id)?.role;
+      if (role === 'owner') await deleteRemoteWorkspace(id);
+      // So that a new invitation brings the workspace back.
+      if (role === 'removed') await forgetMembership(id);
       const db = getDB();
       const now = new Date().toISOString();
 
@@ -293,10 +299,7 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
 
     loadWorkspaceTools: async () => {
       try {
-        const db = getWorkspaceDB();
-        const rows = await db.select<WorkspaceTool[]>(
-          `SELECT id, tool_id, name, config, sort_order FROM workspace_tools ORDER BY sort_order ASC`,
-        );
+        const rows = await listToolRows();
         set({ workspaceTools: rows });
       } catch {
         set({ workspaceTools: [] });
@@ -335,6 +338,32 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
     },
   }),
 );
+
+// ── Sync ─────────────────────────────────────────────────────────────────────
+
+/** The workspace list changed on another device: reload and, if needed, move. */
+eventBus.on('workspaces:synced', () => {
+  void (async () => {
+    const store = useWorkspaceStore.getState();
+    await store.loadWorkspaces();
+    const { workspaces, activeWorkspaceId } = useWorkspaceStore.getState();
+    if (workspaces.some((w) => w.id === activeWorkspaceId)) return;
+    const next = workspaces.find((w) => w.icon !== 'folder-group');
+    if (next) await store.switchWorkspace(next.id);
+    else {
+      await closeWorkspaceDB();
+      useWorkspaceStore.setState({ activeWorkspaceId: null, workspaceTools: [] });
+    }
+  })().catch((err) => console.warn('[workspace] reload after sync:', err));
+});
+
+eventBus.on('sync:applied', ({ toolIds }) => {
+  if (toolIds?.length) void useWorkspaceStore.getState().loadWorkspaceTools();
+});
+
+eventBus.on('sharing:access-lost', () => {
+  void useWorkspaceStore.getState().reconcileShares();
+});
 
 // ── Selectors ─────────────────────────────────────────────────────────────────
 
@@ -402,7 +431,7 @@ export function buildSidebarTree(
 
   for (const w of workspaces) {
     const role = roleByWs.get(w.id);
-    const isShared = role === 'editor' || role === 'viewer';
+    const isShared = role === 'editor' || role === 'viewer' || role === 'removed';
     if (!isShared) {
       remapped.push(w);
       continue;

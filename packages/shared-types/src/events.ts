@@ -9,12 +9,22 @@ export type AppEvents = {
   // ── Sync ──────────────────────────────────────────────────────────────────
   'sync:start': void;
   'sync:complete': { synced_at: string };
+  /** A file upload or download changed its state. */
+  'files:changed': undefined;
   'sync:error': { message: string };
   /**
    * Emitted by the entityStore on every local mutation that needs to be
    * pushed. The sync engine listens for this to wake up and schedule a push.
    */
   'sync:dirty': void;
+  /** Rows from the server were written to the open workspace. */
+  'sync:applied': {
+    coreIds: string[];
+    aspectTypes: AspectType[];
+    relationIds: string[];
+    /** Tool instances that changed. */
+    toolIds?: string[];
+  };
   /** Sync engine status update (last pull/push, pending count, error). */
   'sync:status': {
     connected: boolean;
@@ -25,7 +35,7 @@ export type AppEvents = {
   };
   /** Fired when the same entity was modified offline AND on the server */
   'sync:conflict': {
-    kind: 'core' | 'aspect' | 'relation' | 'delete';
+    kind: 'core' | 'aspect' | 'relation' | 'tool' | 'delete';
     id: string;
     server_revision: number;
   };
@@ -106,4 +116,10 @@ export type AppEvents = {
   // ── Sharing (Phase U) ─────────────────────────────────────────────────────
   /** Remote workspace list reconciled into local mirrors. */
   'sharing:reconciled': { count: number };
+  /** The server refused a shared workspace: access or role may have changed. */
+  'sharing:access-lost': { workspaceId: string };
+  /** The profile's workspace list changed through sync. */
+  'workspaces:synced': void;
+  /** The profile was closed; a password is needed before the next one opens. */
+  'profile:locked': void;
 };

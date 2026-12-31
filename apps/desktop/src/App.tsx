@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { CommandPalette } from './ui/CommandPalette';
 import { Sidebar, useEnabledTools, type ActiveView } from './ui/Sidebar';
 import { SettingsView } from './ui/SettingsView';
+import { ConflictsView } from './ui/ConflictsView';
 import { SearchView } from './ui/SearchView';
 import { Toaster } from './ui/Toaster';
 import { Separator } from './ui/components/separator';
@@ -9,11 +10,15 @@ import { EntityDetailSheetHost } from './ui/components/EntityDetailSheetHost';
 import { AddAspectDialogHost } from './ui/components/AddAspectDialogHost';
 import { getTool, getToolByEntityType } from './registry/ToolRegistry';
 import { eventBus } from './core/events';
-import { startBackupScheduler } from './core/backup';
+import { announceRestoreResult, startBackupScheduler } from './core/backup';
+import { ErrorBoundary } from './ui/components/ErrorBoundary';
+import { EmptyEventsCleanup } from './ui/components/EmptyEventsCleanup';
 import { useWorkspaceStore, type WorkspaceTool } from './store/workspaceStore';
 import { useProfileStore } from './store/profileStore';
 import { useSyncStore } from './store/syncStore';
 import { useAppLockStore } from './core/lock';
+import { ConnectDialog } from './ui/ConnectWizard';
+import { AccessBanner } from './ui/AccessBanner';
 import { LockScreen } from './ui/LockScreen';
 import { ProfileGate } from './ui/ProfileGate';
 import {
@@ -172,14 +177,6 @@ export default function App(): React.ReactElement {
     };
     eventBus.on('profile:switched', onProfileSwitched);
 
-    // Phase I: sync conflict — handler will be wired to the DiffEditor in
-    // Phase N once the conflict UI is rebuilt around the hybrid model. For
-    // now we just log so engine output is visible during testing.
-    const onConflict = (event: { kind: string; id: string; server_revision: number }): void => {
-      console.warn('[sync] conflict (deferred to Phase N):', event);
-    };
-    eventBus.on('sync:conflict', onConflict);
-
     // New workspace with seeded tools → auto-navigate to first instance UUID
     const onToolsSeeded = ({ firstInstanceId }: { firstInstanceId: string }): void => {
       setActiveView(firstInstanceId);
@@ -190,7 +187,6 @@ export default function App(): React.ReactElement {
       window.removeEventListener('keydown', onKey);
       eventBus.off('nav:open-entity', onOpenEntity);
       eventBus.off('deeplink:received', onDeepLink);
-      eventBus.off('sync:conflict', onConflict);
       eventBus.off('profile:switched', onProfileSwitched);
       eventBus.off('workspace:tools-seeded', onToolsSeeded);
       stopBackup();
@@ -239,6 +235,7 @@ export default function App(): React.ReactElement {
       toast({ title, description: body, variant });
     };
     eventBus.on('notification:show', onNotification);
+    void announceRestoreResult().catch((err) => console.error('[backup]', err));
     return () => { eventBus.off('notification:show', onNotification); };
   }, []);
 
@@ -256,18 +253,32 @@ export default function App(): React.ReactElement {
   const showForcedChange = !!userToken && mustChangePassword;
   const [showVoluntaryChange, setShowVoluntaryChange] = useState(false);
 
-  // Listen for auth:expired events → clear token so ProfileGate reappears.
+  // A rejected or expired session. Unsent changes stay where they are.
   useEffect(() => {
     const onExpired = (): void => {
       // Don't clear during pw change — user is mid-flow.
       if (useSyncStore.getState().mustChangePassword) return;
-      const profileStoreId = useProfileStore.getState().activeProfileId ?? undefined;
-      useSyncStore.getState().clearUserSession(profileStoreId);
-      // Drop the gate so the user has to re-authenticate.
-      useProfileStore.getState().setGatePassed(false);
+      const profiles = useProfileStore.getState();
+      // The gate asks for what it needs itself.
+      if (!profiles.gatePassed) return;
+      const id = profiles.activeProfileId;
+      const profile = profiles.profiles.find((p) => p.id === id);
+      if (profile?.mode !== 'enterprise') {
+        // The device was disconnected: keep working locally.
+        useSyncStore.getState().clearPairing();
+        useSyncStore.getState().setReadonly(false);
+        toast({
+          title: 'This device was disconnected',
+          description: 'Your data stays here. Connect again under Settings → Sync.',
+          variant: 'warning',
+        });
+        return;
+      }
+      useSyncStore.getState().expireUserSession(id ?? undefined);
+      if (id) void profiles.lockToProfile(id);
       toast({
-        title: 'Signed out',
-        description: 'Your session expired. Please sign in again.',
+        title: 'Session expired',
+        description: 'Enter your password to continue.',
         variant: 'warning',
       });
     };
@@ -354,6 +365,8 @@ export default function App(): React.ReactElement {
           )}
         </header>
 
+        <AccessBanner />
+
         {/* Active view */}
         <div className="flex flex-1 overflow-auto">
           {profileSwitching ? (
@@ -366,15 +379,22 @@ export default function App(): React.ReactElement {
               </div>
             </div>
           ) : (
-            renderedView
+            <ErrorBoundary key={activeView} name={headerTitle}>
+              {renderedView}
+            </ErrorBoundary>
           )}
         </div>
       </main>
 
       {/* ── Global overlays ─────────────────────────────────────────────── */}
       <CommandPalette />
+      <ConflictsView />
+      <ConnectDialog />
       <Toaster />
-      <EntityDetailSheetHost />
+      <ErrorBoundary name="The detail view">
+        <EntityDetailSheetHost />
+      </ErrorBoundary>
+      <EmptyEventsCleanup />
       <AddAspectDialogHost />
       <ChangePasswordDialog
         open={showForcedChange || showVoluntaryChange}

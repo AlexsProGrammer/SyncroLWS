@@ -1,317 +1,231 @@
-import type { Request, Response, NextFunction } from 'express';
+import type { Request, Response } from 'express';
 import { Router } from 'express';
-import multer from 'multer';
-import { createHash } from 'crypto';
-import path from 'path';
+import { randomUUID } from 'crypto';
 import fse from 'fs-extra';
 import { z } from 'zod';
-import { Client as MinioClient } from 'minio';
-import { eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
-import { db } from '../db/client';
-import { files } from '../db/schema';
-import { env } from '../config/env';
+import { and, count, desc, eq, sql } from 'drizzle-orm';
+import type { AuthContext } from '@syncrohws/shared-types';
 import { t, protectedProcedure } from '../trpc';
-
-// ── MinIO client ──────────────────────────────────────────────────────────────
-const minioUrl = new URL(env.MINIO_URL);
-const minio = new MinioClient({
-  endPoint: minioUrl.hostname,
-  port: parseInt(minioUrl.port) || (minioUrl.protocol === 'https:' ? 443 : 9000),
-  useSSL: minioUrl.protocol === 'https:',
-  accessKey: env.MINIO_ACCESS_KEY,
-  secretKey: env.MINIO_SECRET_KEY,
-});
-
-const BUCKET = env.MINIO_BUCKET;
-
-async function ensureBucket(): Promise<void> {
-  const exists = await minio.bucketExists(BUCKET);
-  if (!exists) await minio.makeBucket(BUCKET);
-}
-
-ensureBucket().catch(console.error);
-
-// ── multer v2 (memory storage so we can hash before writing) ──────────────────
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 100 * 1024 * 1024 }, // 100 MB
-});
+import { db } from '../db/client';
+import { uploadSessions } from '../db/schema';
+import { assertQuota, fileHolder, hashOfFile, holds, releaseFile, storeFile } from '../files';
+import { diskUpload, stagingPath } from '../uploads';
+import { asyncHandler } from '../http';
 
 // ── Router ────────────────────────────────────────────────────────────────────
 export const uploadRouter = Router();
 
+/** Optional `workspace_id`: a multipart field on upload, a query parameter on delete. */
+const workspaceSchema = z.string().min(1).max(120).optional();
+
 uploadRouter.post(
   '/',
-  upload.single('file'),
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      if (!req.file) {
-        res.status(400).json({ error: 'No file provided.' });
-        return;
-      }
-
-      // 1. Compute SHA-256 hash of raw bytes
-      const hash = createHash('sha256').update(req.file.buffer).digest('hex');
-      const objectKey = `files/${hash}`;
-
-      // 2. Check DB for existing reference
-      const existing = await db
-        .select()
-        .from(files)
-        .where(eq(files.hash, hash))
-        .limit(1);
-
-      if (existing[0]) {
-        // Deduplication hit — increment reference count only
-        await db
-          .update(files)
-          .set({ reference_count: existing[0].reference_count + 1 })
-          .where(eq(files.hash, hash));
-
-        res.json({
-          hash,
-          minio_path: existing[0].minio_path,
-          deduplicated: true,
-          reference_count: existing[0].reference_count + 1,
-        });
-        return;
-      }
-
-      // 3. New file — upload to MinIO
-      await minio.putObject(
-        BUCKET,
-        objectKey,
-        req.file.buffer,
-        req.file.size,
-        { 'Content-Type': req.file.mimetype },
-      );
-
-      // 4. Insert into DB with reference_count = 1
-      const minioPath = `${BUCKET}/${objectKey}`;
-      await db.insert(files).values({
-        hash,
-        minio_path: minioPath,
-        mime_type: req.file.mimetype,
-        size_bytes: req.file.size,
-        reference_count: 1,
-      });
-
-      res.status(201).json({ hash, minio_path: minioPath, deduplicated: false, reference_count: 1 });
-    } catch (err) {
-      next(err);
+  diskUpload.single('file'),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) {
+      res.status(400).json({ error: 'No file provided.' });
+      return;
     }
-  },
+    const { path, size, mimetype } = req.file;
+    try {
+      const workspaceId = workspaceSchema.parse(req.body?.workspace_id);
+      const holder = await fileHolder(req.auth!, workspaceId);
+      const result = await storeFile(holder, await hashOfFile(path), { path, size }, mimetype);
+      res.status(result.deduplicated ? 200 : 201).json(result);
+    } finally {
+      await fse.remove(path);
+    }
+  }),
 );
 
-/** Decrement reference count. Physically deletes when count reaches 0. */
+/** Removes the caller's reference; the content is deleted later if unused. */
 uploadRouter.delete(
   '/:hash',
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { hash } = req.params as { hash: string };
-      const rows = await db.select().from(files).where(eq(files.hash, hash)).limit(1);
-
-      if (!rows[0]) {
-        res.status(404).json({ error: 'File not found.' });
-        return;
-      }
-
-      const newCount = rows[0].reference_count - 1;
-
-      if (newCount <= 0) {
-        // Physically remove from MinIO and DB
-        const objectKey = `files/${hash}`;
-        await minio.removeObject(BUCKET, objectKey);
-        await db.delete(files).where(eq(files.hash, hash));
-        res.json({ hash, deleted: true, reference_count: 0 });
-      } else {
-        await db
-          .update(files)
-          .set({ reference_count: newCount })
-          .where(eq(files.hash, hash));
-        res.json({ hash, deleted: false, reference_count: newCount });
-      }
-    } catch (err) {
-      next(err);
+  asyncHandler(async (req: Request, res: Response) => {
+    const hash = String(req.params['hash']);
+    const workspaceId = workspaceSchema.parse(req.query['workspace_id']);
+    if (!(await releaseFile(req.auth!, workspaceId, hash))) {
+      res.status(404).json({ error: 'File not found.' });
+      return;
     }
-  },
+    res.json({ hash, deleted: true, reference_count: 0 });
+  }),
 );
 
-// ── Chunked upload tRPC procedures (Phase 4) ──────────────────────────────────
+// ── Chunked upload ────────────────────────────────────────────────────────────
 //
-// Three-step protocol:
-//   1. upload.initChunked  — declare the file (hash + size + chunk count).
-//   2. upload.pushChunk    — stream each base64-encoded slice (0-indexed).
-//   3. upload.finalizeChunked — verify SHA-256, push to MinIO, update DB.
+//   1. upload.initChunked     declare the file; returns a session and the
+//                             pieces the server already has.
+//   2. upload.pushChunk       one base64 piece, written at its position, so
+//                             order and repeats do not matter.
+//   3. upload.finalizeChunked check the SHA-256 and store the file.
 //
-// DSGVO: staging files under /tmp/syncro_staging/ are deleted immediately
-// after finalization (or on hash mismatch) — no residual data left on disk.
+// Clients before 0.9.0 send no `session_id` and no `chunk_size`; their session
+// is found by the hash.
 
-const STAGING_DIR = path.join('/tmp', 'syncro_staging');
+/** The piece size of all clients. Base64 of it must fit the request limit. */
+export const DEFAULT_CHUNK_SIZE = 2 * 1024 * 1024;
+const MAX_CHUNK_SIZE = 4 * 1024 * 1024;
+const MAX_SESSIONS_PER_CALLER = 20;
 
-/** SHA-256 hex guard — also prevents path traversal via the hash parameter. */
-const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+const hashSchema = z.string().regex(/^[a-f0-9]{64}$/, 'hash must be a valid SHA-256 hex string');
+const sessionSchema = z.string().uuid().optional();
+const badRequest = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message });
 
-interface ChunkMeta {
-  total_size: number;
-  mime_type: string;
-  chunk_count: number;
-  received_indices: Set<number>;
+function callerOf(auth: AuthContext): string {
+  return auth.kind === 'device' ? auth.deviceId : auth.kind === 'user' ? auth.userId : '';
 }
 
-/** In-process registry of in-flight chunked uploads keyed by content hash. */
-const chunkStore = new Map<string, ChunkMeta>();
-
-function stagingFilePath(hash: string): string {
-  return path.join(STAGING_DIR, hash);
+/** The caller's own session, by id or (older clients) by content. */
+async function session(auth: AuthContext, hash: string, sessionId: string | undefined) {
+  const [row] = await db
+    .select()
+    .from(uploadSessions)
+    .where(
+      and(
+        eq(uploadSessions.caller, callerOf(auth)),
+        eq(uploadSessions.hash, hash),
+        sessionId ? eq(uploadSessions.id, sessionId) : undefined,
+      ),
+    )
+    .orderBy(desc(uploadSessions.created_at))
+    .limit(1);
+  if (!row) throw badRequest('Upload session not found. Call upload.initChunked first.');
+  return row;
 }
 
-// ── Step 4.1 / 4.2 — upload.initChunked ──────────────────────────────────────
+async function discard(id: string): Promise<void> {
+  await db.delete(uploadSessions).where(eq(uploadSessions.id, id));
+  await fse.remove(stagingPath(id));
+}
+
 const initChunkedProcedure = protectedProcedure
   .input(
     z.object({
-      hash: z.string().regex(SHA256_HEX_RE, 'hash must be a valid SHA-256 hex string'),
-      total_size: z.number().int().positive(),
-      mime_type: z.string().min(1),
+      hash: hashSchema,
+      total_size: z.number().int().nonnegative(),
+      mime_type: z.string().min(1).max(200),
       chunk_count: z.number().int().positive(),
+      chunk_size: z.number().int().positive().max(MAX_CHUNK_SIZE).default(DEFAULT_CHUNK_SIZE),
+      workspace_id: workspaceSchema,
     }),
   )
-  .mutation(async ({ input }) => {
-    await fse.ensureDir(STAGING_DIR);
-    // Remove any stale staging file from a previous failed attempt (DSGVO sweep).
-    await fse.remove(stagingFilePath(input.hash));
-    chunkStore.set(input.hash, {
-      total_size: input.total_size,
-      mime_type: input.mime_type,
+  .mutation(async ({ ctx, input }) => {
+    const { hash, total_size, chunk_size } = input;
+    if (input.chunk_count !== Math.max(1, Math.ceil(total_size / chunk_size))) {
+      throw badRequest('chunk_count does not match total_size and chunk_size.');
+    }
+    const holder = await fileHolder(ctx.auth, input.workspace_id);
+    // Nothing to send if this holder has the file already.
+    if (await holds(holder, hash)) {
+      return { staging_id: hash, exists: true, session_id: null, received: [] as number[], ready: true };
+    }
+    await assertQuota(holder, total_size);
+
+    const caller = callerOf(ctx.auth);
+    const workspace_id = input.workspace_id ?? '';
+    const [open] = await db
+      .select()
+      .from(uploadSessions)
+      .where(
+        and(
+          eq(uploadSessions.caller, caller),
+          eq(uploadSessions.hash, hash),
+          eq(uploadSessions.workspace_id, workspace_id),
+          eq(uploadSessions.total_size, total_size),
+          eq(uploadSessions.chunk_size, chunk_size),
+        ),
+      )
+      .limit(1);
+    // Continue where the last attempt stopped.
+    if (open && (await fse.pathExists(stagingPath(open.id)))) {
+      return { staging_id: hash, session_id: open.id, received: open.received, ready: true };
+    }
+    if (open) await discard(open.id);
+
+    const [sessions] = await db
+      .select({ n: count() })
+      .from(uploadSessions)
+      .where(eq(uploadSessions.caller, caller));
+    if ((sessions?.n ?? 0) >= MAX_SESSIONS_PER_CALLER) {
+      throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'Too many unfinished uploads.' });
+    }
+
+    const id = randomUUID();
+    await fse.ensureFile(stagingPath(id));
+    await db.insert(uploadSessions).values({
+      id,
+      caller,
+      workspace_id,
+      hash,
+      total_size,
+      chunk_size,
       chunk_count: input.chunk_count,
-      received_indices: new Set(),
+      mime_type: input.mime_type,
     });
-    return { staging_id: input.hash, ready: true };
+    return { staging_id: hash, session_id: id, received: [] as number[], ready: true };
   });
 
-// ── Step 4.1 / 4.3 — upload.pushChunk ────────────────────────────────────────
 const pushChunkProcedure = protectedProcedure
   .input(
     z.object({
-      hash: z.string().regex(SHA256_HEX_RE, 'hash must be a valid SHA-256 hex string'),
+      hash: hashSchema,
+      session_id: sessionSchema,
       chunk_index: z.number().int().min(0),
       /** Base64-encoded binary payload for this chunk. */
-      data: z.string().min(1),
+      data: z.string().max(Math.ceil(MAX_CHUNK_SIZE / 3) * 4),
     }),
   )
-  .mutation(async ({ input }) => {
-    const meta = chunkStore.get(input.hash);
-    if (!meta) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Upload session not found. Call upload.initChunked first.',
-      });
-    }
-    if (input.chunk_index >= meta.chunk_count) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: `chunk_index ${input.chunk_index} exceeds declared chunk_count ${meta.chunk_count}.`,
-      });
-    }
+  .mutation(async ({ ctx, input }) => {
+    const row = await session(ctx.auth, input.hash, input.session_id);
+    const index = input.chunk_index;
+    if (index >= row.chunk_count) throw badRequest('chunk_index is out of range.');
     const bytes = Buffer.from(input.data, 'base64');
-    // Append binary block onto the staging file for this upload.
-    await fse.appendFile(stagingFilePath(input.hash), bytes);
-    meta.received_indices.add(input.chunk_index);
-    return { chunk_index: input.chunk_index, received: true };
-  });
-
-// ── Step 4.1 / 4.4 — upload.finalizeChunked ──────────────────────────────────
-const finalizeChunkedProcedure = protectedProcedure
-  .input(
-    z.object({
-      hash: z.string().regex(SHA256_HEX_RE, 'hash must be a valid SHA-256 hex string'),
-    }),
-  )
-  .mutation(async ({ input }) => {
-    const meta = chunkStore.get(input.hash);
-    if (!meta) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Upload session not found.',
-      });
+    const position = index * row.chunk_size;
+    if (bytes.length !== Math.min(row.chunk_size, row.total_size - position)) {
+      throw badRequest('The piece does not have the declared size.');
     }
-
-    const filePath = stagingFilePath(input.hash);
-
-    // Read the assembled staging file.
-    let fileBuffer: Buffer;
+    const file = await fse.open(stagingPath(row.id), 'r+');
     try {
-      fileBuffer = await fse.readFile(filePath);
-    } catch {
-      chunkStore.delete(input.hash);
-      throw new TRPCError({
-        code: 'INTERNAL_SERVER_ERROR',
-        message: 'Staging file missing — upload may be incomplete.',
-      });
+      await fse.write(file, bytes, 0, bytes.length, position);
+    } finally {
+      await fse.close(file);
     }
-
-    // Step 4.4 — Verify SHA-256 signature using Node's native crypto module.
-    const computedHash = createHash('sha256').update(fileBuffer).digest('hex');
-    if (computedHash !== input.hash) {
-      // DSGVO: discard corrupted data immediately on mismatch.
-      await fse.remove(filePath);
-      chunkStore.delete(input.hash);
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'SHA-256 signature mismatch — assembled file is corrupt.',
-      });
-    }
-
-    const objectKey = `files/${input.hash}`;
-    const minioPath = `${BUCKET}/${objectKey}`;
-
-    // Check deduplication — avoid re-uploading an already-stored artifact.
-    const existing = await db
-      .select()
-      .from(files)
-      .where(eq(files.hash, input.hash))
-      .limit(1);
-
-    let deduplicated: boolean;
-    let reference_count: number;
-
-    if (existing[0]) {
-      // Deduplication hit: increment reference_count, skip MinIO upload.
-      deduplicated = true;
-      reference_count = existing[0].reference_count + 1;
-      await db
-        .update(files)
-        .set({ reference_count })
-        .where(eq(files.hash, input.hash));
-    } else {
-      // New artifact: push binary into MinIO bucket, then record in DB.
-      await minio.putObject(
-        BUCKET,
-        objectKey,
-        fileBuffer,
-        fileBuffer.length,
-        { 'Content-Type': meta.mime_type },
-      );
-      await db.insert(files).values({
-        hash: input.hash,
-        minio_path: minioPath,
-        mime_type: meta.mime_type,
-        size_bytes: fileBuffer.length,
-        reference_count: 1,
-      });
-      deduplicated = false;
-      reference_count = 1;
-    }
-
-    // DSGVO: sweep staging file from disk immediately after successful finalization.
-    await fse.remove(filePath);
-    chunkStore.delete(input.hash);
-
-    return { hash: input.hash, minio_path: minioPath, deduplicated, reference_count };
+    await db
+      .update(uploadSessions)
+      .set({
+        received: sql`CASE WHEN ${index} = ANY(${uploadSessions.received})
+          THEN ${uploadSessions.received} ELSE array_append(${uploadSessions.received}, ${index}::int) END`,
+      })
+      .where(eq(uploadSessions.id, row.id));
+    return { chunk_index: index, received: true };
   });
 
-// ── tRPC router export ────────────────────────────────────────────────────────
+const finalizeChunkedProcedure = protectedProcedure
+  .input(z.object({ hash: hashSchema, session_id: sessionSchema, workspace_id: workspaceSchema }))
+  .mutation(async ({ ctx, input }) => {
+    const row = await session(ctx.auth, input.hash, input.session_id);
+    const holder = await fileHolder(ctx.auth, input.workspace_id);
+    const filePath = stagingPath(row.id);
+    if (row.received.length !== row.chunk_count) {
+      // Kept, so that the missing pieces can still be sent.
+      throw badRequest('The upload is incomplete.');
+    }
+    if (!(await fse.pathExists(filePath))) {
+      await discard(row.id);
+      throw badRequest('The upload was lost. Start again.');
+    }
+    if ((await hashOfFile(filePath)) !== input.hash) {
+      await discard(row.id);
+      throw badRequest('SHA-256 signature mismatch — assembled file is corrupt.');
+    }
+    const source = { path: filePath, size: row.total_size };
+    const result = await storeFile(holder, input.hash, source, row.mime_type);
+    await discard(row.id);
+    return result;
+  });
+
 export const uploadTrpcRouter = t.router({
   initChunked: initChunkedProcedure,
   pushChunk: pushChunkProcedure,
