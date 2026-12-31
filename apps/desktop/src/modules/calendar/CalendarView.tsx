@@ -344,6 +344,8 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
           locales={LOCALES}
           locale={language === 'de' ? 'de' : 'en'}
           selectable
+          // Events can be reached with Tab and opened with Enter.
+          eventInteractive
           editable
           eventResizableFromStart
           selectMirror

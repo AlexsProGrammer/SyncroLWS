@@ -218,7 +218,18 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
                     <Pin className="absolute right-2 top-2 h-3.5 w-3.5 fill-current text-yellow-700 dark:text-yellow-400" aria-label={t('Pinned')} />
                   )}
 
-                  <div onClick={() => openDetail(item.core.id)} className="cursor-pointer">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openDetail(item.core.id)}
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        openDetail(item.core.id);
+                      }
+                    }}
+                    className="cursor-pointer"
+                  >
                     <a
                       href={url}
                       target="_blank"

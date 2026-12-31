@@ -61,8 +61,8 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           <div className="text-xs text-muted-foreground">{completedToday} / {target}</div>
         </div>
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" onClick={() => bumpToday(-1)} disabled={completedToday === 0}>−</Button>
-          <Button size="sm" onClick={() => bumpToday(1)}>+</Button>
+          <Button variant="outline" size="sm" onClick={() => bumpToday(-1)} disabled={completedToday === 0} aria-label="One less" title="One less">−</Button>
+          <Button size="sm" onClick={() => bumpToday(1)} aria-label="One more" title="One more">+</Button>
         </div>
       </div>
 
