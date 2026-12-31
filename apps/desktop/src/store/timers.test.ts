@@ -182,3 +182,15 @@ describe('listing many time logs', () => {
     expect(period.reduce((s, r) => s + (data(r)['duration_seconds'] as number), 0)).toBe(sum!.n);
   });
 });
+
+describe('repair of weekly habits', () => {
+  it('moves daily keys to their week', async () => {
+    const habit = await app.store.createEntity({
+      core: { title: 'gym' },
+      aspects: [{ aspect_type: 'habit', data: { frequency: 'weekly', completions: { '2026-07-08': 1 } } }],
+    });
+    await app.repairs.runRepairs();
+    const stored = await app.store.getEntity(habit.core.id);
+    expect(stored!.aspects[0]!.data['completions']).toEqual({ '2026-07-06': 1 });
+  });
+});

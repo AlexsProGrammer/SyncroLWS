@@ -4,6 +4,7 @@ import type { ProjectAspectData } from '@syncrohws/shared-types';
 import { Input } from '@/ui/components/input';
 import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
+import { localDateKey } from '@/lib/date';
 import {
   Select,
   SelectContent,
@@ -24,7 +25,7 @@ function newId(): string {
 function toDateInputValue(iso: string | null | undefined): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toISOString().slice(0, 10);
+    return localDateKey(new Date(iso));
   } catch {
     return '';
   }
@@ -32,8 +33,8 @@ function toDateInputValue(iso: string | null | undefined): string {
 
 function fromDateInputValue(v: string): string | null {
   if (!v) return null;
-  // Store as ISO datetime at midnight UTC.
-  const d = new Date(v + 'T00:00:00.000Z');
+  // The local midnight of the chosen day.
+  const d = new Date(v + 'T00:00:00');
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 

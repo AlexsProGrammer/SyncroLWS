@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { localDateKey } from './date';
 
 /** Merge Tailwind classes without conflicts. Use everywhere instead of bare `clsx`. */
 export function cn(...inputs: ClassValue[]): string {
@@ -16,7 +17,7 @@ export function cn(...inputs: ClassValue[]): string {
 export function toLocalInput(iso: string, dateOnly = false): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const off = d.getTimezoneOffset();
-  const local = new Date(d.getTime() - off * 60_000);
-  return dateOnly ? local.toISOString().slice(0, 10) : local.toISOString().slice(0, 16);
+  if (dateOnly) return localDateKey(d);
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `${localDateKey(d)}T${time}`;
 }

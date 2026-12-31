@@ -23,83 +23,52 @@ import {
   DialogTitle,
 } from '@/ui/components/dialog';
 import type { HabitAspectData } from '@syncrohws/shared-types';
+import { addDays, parseDateKey } from '@/lib/date';
+import { periodKey, type Frequency } from './period';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function todayKey(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function weekKey(): string {
-  const d = new Date();
-  const day = d.getDay();
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1); // ISO Monday
-  const monday = new Date(d);
-  monday.setDate(diff);
-  return monday.toISOString().slice(0, 10);
-}
-
-function periodKey(frequency: 'daily' | 'weekly'): string {
-  return frequency === 'daily' ? todayKey() : weekKey();
-}
 
 function dataOf(item: AspectWithCore): Partial<HabitAspectData> {
   return item.aspect.data as Partial<HabitAspectData>;
 }
 
-function getStreak(
+export function getStreak(
   completions: Record<string, number>,
   targetCount: number,
-  frequency: 'daily' | 'weekly',
+  frequency: Frequency,
 ): number {
+  const step = frequency === 'daily' ? -1 : -7;
+  const done = (date: Date) => (completions[periodKey(frequency, date)] ?? 0) >= targetCount;
   let streak = 0;
-  const date = new Date();
-  if (frequency === 'daily') date.setDate(date.getDate() - 1);
-  else date.setDate(date.getDate() - 7);
-
-  while (true) {
-    const key = frequency === 'daily'
-      ? date.toISOString().slice(0, 10)
-      : (() => {
-          const d = new Date(date);
-          const day = d.getDay();
-          const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-          d.setDate(diff);
-          return d.toISOString().slice(0, 10);
-        })();
-
-    if ((completions[key] ?? 0) >= targetCount) {
-      streak++;
-      if (frequency === 'daily') date.setDate(date.getDate() - 1);
-      else date.setDate(date.getDate() - 7);
-    } else break;
-    if (streak > 1000) break;
+  for (let date = addDays(new Date(), step); done(date) && streak <= 1000; date = addDays(date, step)) {
+    streak++;
   }
-
-  const currentKey = periodKey(frequency);
-  if ((completions[currentKey] ?? 0) >= targetCount) streak++;
+  // The running period counts once it is complete, and does not break the streak before.
+  if (done(new Date())) streak++;
   return streak;
 }
 
-function getLast90Days(): { key: string; label: string }[] {
-  const days: { key: string; label: string }[] = [];
-  for (let i = 89; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    days.push({
-      key: d.toISOString().slice(0, 10),
-      label: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-    });
-  }
-  return days;
+/** The last 90 days of a daily habit, or the last 13 weeks of a weekly one. */
+export function graphCells(frequency: Frequency): { key: string; label: string }[] {
+  const [count, step] = frequency === 'daily' ? [90, 1] : [13, 7];
+  return Array.from({ length: count }, (_, i) => {
+    const key = periodKey(frequency, addDays(new Date(), -(count - 1 - i) * step));
+    const day = parseDateKey(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return { key, label: frequency === 'daily' ? day : `Week of ${day}` };
+  });
 }
 
 // ── ContributionGraph ─────────────────────────────────────────────────────────
 
 function ContributionGraph({
-  completions, target, color,
-}: { completions: Record<string, number>; target: number; color: string }): React.ReactElement {
-  const days = getLast90Days();
+  completions, target, color, frequency,
+}: {
+  completions: Record<string, number>;
+  target: number;
+  color: string;
+  frequency: Frequency;
+}): React.ReactElement {
+  const days = graphCells(frequency);
   return (
     <div className="flex flex-wrap gap-[3px]">
       {days.map((d) => {
@@ -530,8 +499,10 @@ export function HabitsView({ toolInstanceId }: { toolInstanceId?: string }): Rea
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-xs font-medium text-muted-foreground">Last 90 days</label>
-                  <ContributionGraph completions={completions} target={target} color={color} />
+                  <label className="mb-2 block text-xs font-medium text-muted-foreground">
+                    {frequency === 'daily' ? 'Last 90 days' : 'Last 13 weeks'}
+                  </label>
+                  <ContributionGraph completions={completions} target={target} color={color} frequency={frequency} />
                 </div>
 
                 <div className="flex justify-end gap-2">

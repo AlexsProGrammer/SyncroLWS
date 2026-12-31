@@ -1,3 +1,4 @@
+import { localDateKey } from '@/lib/date';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ComposedChart,
@@ -322,7 +323,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                 <p className="text-xs text-muted-foreground mt-0.5">
                   {selected.row_count.toLocaleString()} rows ·{' '}
                   {selectedHeaders.length} columns · imported{' '}
-                  {selected.created_at.slice(0, 10)}
+                  {localDateKey(new Date(selected.created_at))}
                 </p>
               </div>
             </div>

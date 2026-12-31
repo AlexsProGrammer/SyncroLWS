@@ -3,6 +3,7 @@ import { Command } from 'cmdk';
 import { Clock, BarChart2, Tag } from 'lucide-react';
 import { eventBus } from '@/core/events';
 import { ftsSearch } from '@/core/db';
+import { addDays, startOfLocalDay } from '@/lib/date';
 import { getToolByEntityType, getAllAspectPlugins } from '@/registry/ToolRegistry';
 import { getEntity } from '@/core/entityStore';
 import type { AspectType, BaseEntity, HybridEntity } from '@syncrohws/shared-types';
@@ -80,7 +81,7 @@ export function CommandPalette(): React.ReactElement {
     if (trimmed.startsWith(':time') || trimmed.startsWith(':stats')) {
       setResults([]);
       try {
-        const from = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const from = addDays(startOfLocalDay(), -29).toISOString();
         if (trimmed.startsWith(':time')) {
           const buckets = await getBucketSummary(from);
           const totalSec = buckets.reduce((s, b) => s + b.total_seconds, 0);

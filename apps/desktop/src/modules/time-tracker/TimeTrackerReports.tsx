@@ -182,7 +182,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `time-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `time-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`; // utc-date-ok: file name
     a.click();
     URL.revokeObjectURL(url);
   }, [filteredLogs, period]);
@@ -250,7 +250,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
       y += 5;
     }
 
-    doc.save(`time-report-${period}-${new Date().toISOString().slice(0, 10)}.pdf`);
+    doc.save(`time-report-${period}-${new Date().toISOString().slice(0, 10)}.pdf`); // utc-date-ok: file name
   }, [filteredLogs, period, stats]);
 
   // ── Custom tooltip for recharts ───────────────────────────────────────────

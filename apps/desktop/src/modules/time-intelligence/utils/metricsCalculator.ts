@@ -15,6 +15,7 @@
  */
 
 import { getWorkspaceDB } from '@/core/db';
+import { addDays, startOfLocalDay } from '@/lib/date';
 
 // ── Shared query fragments ────────────────────────────────────────────────────
 
@@ -164,12 +165,12 @@ const n = (v: number | string | null | undefined): number =>
  */
 export async function getDailyProfiles(days = 90): Promise<DailyProfile[]> {
   const db = getWorkspaceDB();
-  const fromDate = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  const fromDate = addDays(startOfLocalDay(), -(days)).toISOString();
 
   const sql = `
     WITH daily AS (
       SELECT
-        DATE(json_extract(ea.data, '$.start'))                                        AS day,
+        DATE(json_extract(ea.data, '$.start'), 'localtime')                                      AS day,
         SUM(CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER))             AS total_seconds,
         SUM(CASE WHEN json_extract(ea.data, '$.billable') = 1
               THEN CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER)
@@ -211,12 +212,12 @@ export async function getDailyProfiles(days = 90): Promise<DailyProfile[]> {
  */
 export async function getWeeklyVelocities(weeks = 52): Promise<WeeklyVelocity[]> {
   const db = getWorkspaceDB();
-  const fromDate = new Date(Date.now() - weeks * 7 * 86_400_000).toISOString().slice(0, 10);
+  const fromDate = addDays(startOfLocalDay(), -(weeks * 7)).toISOString();
 
   const sql = `
     WITH weekly AS (
       SELECT
-        STRFTIME('%Y-W%W', json_extract(ea.data, '$.start'))                          AS week,
+        STRFTIME('%Y-W%W', json_extract(ea.data, '$.start'), 'localtime')                        AS week,
         SUM(CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER))             AS total_seconds,
         SUM(CASE WHEN json_extract(ea.data, '$.billable') = 1
               THEN CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER)
@@ -258,13 +259,13 @@ export async function getWeeklyVelocities(weeks = 52): Promise<WeeklyVelocity[]>
  */
 export async function getMonthlyBounds(months = 24): Promise<MonthlyBound[]> {
   const db = getWorkspaceDB();
-  const fromDate = new Date(Date.now() - months * 30 * 86_400_000).toISOString().slice(0, 10);
+  const fromDate = addDays(startOfLocalDay(), -(months * 30)).toISOString();
 
   const sql = `
     WITH by_day AS (
       SELECT
-        DATE(json_extract(ea.data, '$.start'))                                        AS day,
-        STRFTIME('%Y-%m', json_extract(ea.data, '$.start'))                           AS month,
+        DATE(json_extract(ea.data, '$.start'), 'localtime')                                      AS day,
+        STRFTIME('%Y-%m', json_extract(ea.data, '$.start'), 'localtime')                         AS month,
         SUM(CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER))             AS day_seconds,
         SUM(CASE WHEN json_extract(ea.data, '$.billable') = 1
               THEN CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER)
@@ -307,8 +308,8 @@ export async function getYearlyVariances(): Promise<YearlyVariance[]> {
   const sql = `
     WITH by_day AS (
       SELECT
-        DATE(json_extract(ea.data, '$.start'))                                        AS day,
-        STRFTIME('%Y', json_extract(ea.data, '$.start'))                              AS year,
+        DATE(json_extract(ea.data, '$.start'), 'localtime')                                      AS day,
+        STRFTIME('%Y', json_extract(ea.data, '$.start'), 'localtime')                            AS year,
         SUM(CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER))             AS day_seconds,
         SUM(CASE WHEN json_extract(ea.data, '$.billable') = 1
               THEN CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER)

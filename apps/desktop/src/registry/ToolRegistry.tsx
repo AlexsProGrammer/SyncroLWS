@@ -297,7 +297,8 @@ const moduleInits = import.meta.glob<{
 
 // Eagerly import all view components — convention: *View.tsx in each module folder
 const moduleViews = import.meta.glob<{ [key: string]: React.FC }>(
-  '../modules/*/*.tsx',
+  // Without the tests, which would end up in the app.
+  ['../modules/*/*.tsx', '!../modules/*/*.test.tsx'],
   { eager: true },
 );
 
