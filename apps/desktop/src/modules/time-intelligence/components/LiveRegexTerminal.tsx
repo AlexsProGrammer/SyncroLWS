@@ -158,7 +158,7 @@ export function LiveRegexTerminal({ toolInstanceId }: { toolInstanceId?: string 
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h2 className="text-base font-semibold text-foreground">Live Regex Terminal</h2>
+        <h2 className="text-base font-semibold text-foreground">Advanced text rules</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
           Test how time-log descriptions are tokenized and classified into life-buckets.
           Changes to keywords apply instantly to all samples below.

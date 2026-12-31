@@ -21,6 +21,7 @@ import {
 } from '@/core/auth';
 import { isTokenValid } from '@/core/token';
 import { ConnectWizard } from './ConnectWizard';
+import { Onboarding } from './Onboarding';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -572,6 +573,8 @@ export function ProfileGate(): React.ReactElement {
   }, [gateTarget]);
 
   const selectedProfile = profiles.find((p) => p.id === selected) ?? null;
+  // Latched: the profile made in step 3 must not end the steps half-way.
+  const [firstStart] = useState(() => profiles.length === 0);
 
   const handleSuccess = useCallback(() => {
     // gatePassed was set inside AuthPanel — nothing else needed
@@ -591,13 +594,13 @@ export function ProfileGate(): React.ReactElement {
 
   // Auto-select when only one personal profile (no password gate — direct entry).
   React.useEffect(() => {
-    if (profiles.length === 1 && !selected && !adding && !joining) {
+    if (!firstStart && profiles.length === 1 && !selected && !adding && !joining) {
       const p = profiles[0]!;
       if (p.mode !== 'enterprise' && !p.localPwHash) {
         setSelected(p.id);
       }
     }
-  }, [profiles, selected, adding, joining]);
+  }, [firstStart, profiles, selected, adding, joining]);
 
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-background">
@@ -622,6 +625,8 @@ export function ProfileGate(): React.ReactElement {
           />
         )}
 
+        {firstStart && !joining && <Onboarding onJoin={() => setJoining(true)} />}
+
         {/* Add-profile form */}
         {adding && (
           <AddProfileForm
@@ -631,7 +636,7 @@ export function ProfileGate(): React.ReactElement {
         )}
 
         {/* Auth panel for selected profile */}
-        {!adding && !joining && selected && selectedProfile && (
+        {!firstStart && !adding && !joining && selected && selectedProfile && (
           <AuthPanel
             profile={selectedProfile}
             onSuccess={handleSuccess}
@@ -640,7 +645,7 @@ export function ProfileGate(): React.ReactElement {
         )}
 
         {/* Profile grid + add button */}
-        {!adding && !joining && !selected && (
+        {!firstStart && !adding && !joining && !selected && (
           <div className="flex flex-col items-center gap-6 w-full">
             <div className="flex flex-wrap justify-center gap-4">
               {profiles.map((p) => (
