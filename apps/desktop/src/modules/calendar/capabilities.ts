@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { RRule, rrulestr } from 'rrule';
 import type { ToolCapabilities } from '@/registry/capabilities';
 import { createEntity, listByAspect, updateAspect } from '@/core/entityStore';
@@ -34,7 +35,7 @@ const clock = (iso: string) =>
 
 export const capabilities: ToolCapabilities = {
   quickCreate: {
-    label: 'Event',
+    get label() { return t('Event'); },
     aspectType: 'calendar_event',
     create: async (text, ctx) => {
       const tool_instance_id = await resolveToolInstance('calendar', ctx.toolInstanceId);
@@ -52,7 +53,7 @@ export const capabilities: ToolCapabilities = {
 
   calendarSource: {
     id: 'events',
-    label: 'Events',
+    get label() { return t('Events'); },
     color: '#3b82f6',
     defaultOn: true,
     // Time blocks of tasks are shown by the tasks.
@@ -93,7 +94,7 @@ export const capabilities: ToolCapabilities = {
       return [
         {
           id: `event-${row.aspect.id}`,
-          section: 'Events',
+          section: t('Events'),
           order: times.all_day ? 10 : 11,
           title: row.core.title || 'Untitled event',
           subtitle: times.all_day ? 'All day' : `${clock(times.start)} – ${clock(times.end)}`,

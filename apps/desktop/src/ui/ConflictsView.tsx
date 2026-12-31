@@ -6,6 +6,10 @@ import * as React from 'react';
 import { listConflicts, resolveConflict, type Choice, type Conflict } from '@/core/sync';
 import { eventBus } from '@/core/events';
 import { useSyncStore } from '@/store/syncStore';
+import { reportError, run } from '@/core/feedback';
+import { t } from '@/i18n';
+import { useConflictsDialog } from './conflictsDialog';
+import { DiffText } from './DiffText';
 import { Button } from './components/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './components/dialog';
 
@@ -27,7 +31,7 @@ function show(value: unknown): string {
   if (typeof value === 'string') return value;
   // A drawing as text would not help anybody.
   const elements = (value as { snapshot?: { elements?: unknown[] } } | null)?.snapshot?.elements;
-  if (elements) return `Drawing with ${elements.length} elements`;
+  if (elements) return t('Drawing with {{count}} elements', { count: elements.length });
   return JSON.stringify(value, null, 2);
 }
 
@@ -43,23 +47,25 @@ function differences(conflict: Conflict): string[] {
 function Version({
   heading,
   row,
+  other,
   fields,
 }: {
   heading: string;
   row: Record<string, unknown> | null;
+  other: Record<string, unknown> | null;
   fields: string[];
 }): React.ReactElement {
   return (
     <div className="min-w-0 rounded-md border border-border p-2">
       <p className="mb-1 text-xs font-semibold text-muted-foreground">{heading}</p>
       {!row || row['deleted_at'] ? (
-        <p className="text-sm italic text-muted-foreground">Deleted</p>
+        <p className="text-sm italic text-muted-foreground">{t('Deleted')}</p>
       ) : (
         (fields.length > 0 ? fields : ['title', 'data'].filter((k) => k in row)).map((key) => (
           <div key={key} className="mb-1">
-            <p className="text-[10px] uppercase text-muted-foreground">{key.replace(/_/g, ' ')}</p>
+            <p className="text-xs uppercase text-muted-foreground">{fieldName(key)}</p>
             <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs">
-              {show(row[key] ?? '')}
+              <DiffText text={show(row[key] ?? '')} other={show(other?.[key] ?? '')} />
             </pre>
           </div>
         ))
@@ -68,9 +74,23 @@ function Version({
   );
 }
 
-export function ConflictsView(): React.ReactElement | null {
+function fieldName(key: string): string {
+  const names: Record<string, string> = {
+    title: t('Title'),
+    description: t('Description'),
+    tags: t('Tags'),
+    data: t('Content'),
+    name: t('Name'),
+    config: t('Settings'),
+    deleted_at: t('Deleted'),
+  };
+  return names[key] ?? key.replace(/_/g, ' ');
+}
+
+export function ConflictsView(): React.ReactElement {
   const count = useSyncStore((s) => s.conflictCount);
-  const [open, setOpen] = React.useState(false);
+  const open = useConflictsDialog((s) => s.open);
+  const setOpen = (next: boolean): void => useConflictsDialog.setState({ open: next });
   const [conflicts, setConflicts] = React.useState<Conflict[]>([]);
   const [busy, setBusy] = React.useState(false);
 
@@ -78,7 +98,7 @@ export function ConflictsView(): React.ReactElement | null {
     try {
       setConflicts(await listConflicts());
     } catch (err) {
-      console.error('[conflicts] load failed:', err);
+      reportError(t("The conflicts couldn't be loaded. Please try again."), err);
     }
   }, []);
 
@@ -91,70 +111,52 @@ export function ConflictsView(): React.ReactElement | null {
 
   async function choose(conflict: Conflict, choice: Choice): Promise<void> {
     setBusy(true);
-    try {
-      await resolveConflict(conflict.kind, conflict.id, choice);
-      await load();
-    } catch (err) {
-      console.error('[conflicts] resolve failed:', err);
-      eventBus.emit('notification:show', {
-        title: 'Could not resolve the conflict',
-        body: err instanceof Error ? err.message : String(err),
-        type: 'error',
-      });
-    } finally {
-      setBusy(false);
-    }
+    await run(
+      async () => {
+        await resolveConflict(conflict.kind, conflict.id, choice);
+        await load();
+      },
+      { error: t("The conflict couldn't be resolved. Please try again.") },
+    );
+    setBusy(false);
   }
 
-  if (count === 0 && !open) return null;
-
   return (
-    <>
-      {count > 0 && (
-        <Button
-          size="sm"
-          className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 bg-amber-600 text-white shadow-lg hover:bg-amber-700"
-          onClick={() => setOpen(true)}
-        >
-          {count === 1 ? '1 sync conflict' : `${count} sync conflicts`} – Review
-        </Button>
-      )}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[80vh] max-w-2xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Sync conflicts</DialogTitle>
-            <DialogDescription>
-              These entries were changed here and on another device. Choose what to keep.
-            </DialogDescription>
-          </DialogHeader>
-          {conflicts.length === 0 && <p className="text-sm">No conflicts left.</p>}
-          {conflicts.map((conflict) => {
-            const fields = differences(conflict);
-            return (
-              <div key={`${conflict.kind}:${conflict.id}`} className="space-y-2 border-t border-border pt-3">
-                <p className="text-sm font-medium">{conflict.title}</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <Version heading="This device" row={conflict.local} fields={fields} />
-                  <Version heading="Server" row={conflict.remote} fields={fields} />
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void choose(conflict, 'mine')}>
-                    Keep mine
-                  </Button>
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void choose(conflict, 'theirs')}>
-                    Take theirs
-                  </Button>
-                  {conflict.canKeepBoth && (
-                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void choose(conflict, 'both')}>
-                      Keep both
-                    </Button>
-                  )}
-                </div>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent className="max-h-[80vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t('Sync conflicts')}</DialogTitle>
+          <DialogDescription>
+            {t('These entries were changed here and on another device. Choose what to keep.')}
+          </DialogDescription>
+        </DialogHeader>
+        {conflicts.length === 0 && <p className="text-sm">{t('No conflicts left.')}</p>}
+        {conflicts.map((conflict) => {
+          const fields = differences(conflict);
+          return (
+            <div key={`${conflict.kind}:${conflict.id}`} className="space-y-2 border-t border-border pt-3">
+              <p className="text-sm font-medium">{conflict.title === 'Untitled' ? t('Untitled') : conflict.title}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Version heading={t('This device')} row={conflict.local} other={conflict.remote} fields={fields} />
+                <Version heading={t('Server')} row={conflict.remote} other={conflict.local} fields={fields} />
               </div>
-            );
-          })}
-        </DialogContent>
-      </Dialog>
-    </>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => void choose(conflict, 'mine')}>
+                  {t('Mine')}
+                </Button>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => void choose(conflict, 'theirs')}>
+                  {t('Theirs')}
+                </Button>
+                {conflict.canKeepBoth && (
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void choose(conflict, 'both')}>
+                    {t('Keep both')}
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { CalendarItem, ToolCapabilities } from '@/registry/capabilities';
 import { listByAspect, updateAspect } from '@/core/entityStore';
 import { createProject } from '@/core/projects';
@@ -7,7 +8,7 @@ import type { ProjectAspectData } from '@syncrohws/shared-types';
 
 export const capabilities: ToolCapabilities = {
   quickCreate: {
-    label: 'Project',
+    get label() { return t('Project'); },
     aspectType: 'project',
     create: (text) => createProject(text),
   },
@@ -16,7 +17,7 @@ export const capabilities: ToolCapabilities = {
 
   calendarSource: {
     id: 'project-dates',
-    label: 'Project dates',
+    get label() { return t('Project dates'); },
     color: '#f97316',
     list: async () =>
       (await listByAspect('project')).flatMap((row) => {

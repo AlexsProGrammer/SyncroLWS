@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { ToolCapabilities } from '@/registry/capabilities';
 import { createEntity, listByAspect } from '@/core/entityStore';
 
@@ -5,7 +6,7 @@ const LATEST = 5;
 
 export const capabilities: ToolCapabilities = {
   quickCreate: {
-    label: 'Note',
+    get label() { return t('Note'); },
     aspectType: 'note',
     create: async (text, ctx) => {
       const { core } = await createEntity({
@@ -22,7 +23,7 @@ export const capabilities: ToolCapabilities = {
       .slice(0, LATEST)
       .map((row) => ({
         id: `note-${row.core.id}`,
-        section: 'Latest notes',
+        section: t('Latest notes'),
         order: 50,
         title: row.core.title || 'Untitled Note',
         entityId: row.core.id,

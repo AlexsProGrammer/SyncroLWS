@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { CalendarItem, ToolCapabilities } from '@/registry/capabilities';
 import { listByAspect, updateAspect, type AspectWithCore } from '@/core/entityStore';
 import { periodKey } from '@/core/habitPeriod';
@@ -22,7 +23,7 @@ async function tick(row: AspectWithCore, date: Date): Promise<void> {
 export const capabilities: ToolCapabilities = {
   calendarSource: {
     id: 'habits',
-    label: 'Habits',
+    get label() { return t('Habits'); },
     color: '#14b8a6',
     list: async () =>
       (await active()).flatMap((row) =>
@@ -48,7 +49,7 @@ export const capabilities: ToolCapabilities = {
       const count = data.completions?.[periodKey(data.frequency ?? 'daily', parseDateKey(day))] ?? 0;
       return {
         id: `habit-${row.core.id}`,
-        section: 'Habits',
+        section: t('Habits'),
         order: 30,
         title: row.core.title,
         subtitle: `${count}/${target}${data.frequency === 'weekly' ? ' this week' : ''}`,
@@ -62,8 +63,8 @@ export const capabilities: ToolCapabilities = {
   metrics: [
     {
       id: 'habit-rate',
-      label: 'Habit rate, last 30 days',
-      unit: '%',
+      get label() { return t('Habit rate, last 30 days'); },
+      get unit() { return t('%'); },
       list: async () =>
         (await active()).map((row) => {
           const data = dataOf(row);

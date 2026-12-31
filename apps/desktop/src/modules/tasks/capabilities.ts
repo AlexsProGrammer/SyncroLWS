@@ -1,4 +1,5 @@
 /** The example of `docs/tool-interface.md`: everything a tool can offer. */
+import { t } from '@/i18n';
 import { Check } from 'lucide-react';
 import type { CalendarItem, ToolCapabilities } from '@/registry/capabilities';
 import { createEntity, listByAspect, updateAspect, type AspectWithCore } from '@/core/entityStore';
@@ -14,7 +15,7 @@ const toggle = (row: AspectWithCore) => () => setTaskDone(row.aspect, !isTaskDon
 
 export const capabilities: ToolCapabilities = {
   quickCreate: {
-    label: 'Task',
+    get label() { return t('Task'); },
     aspectType: 'task',
     create: async (text, ctx) => {
       const tool_instance_id = await resolveToolInstance('tasks', ctx.toolInstanceId);
@@ -30,7 +31,7 @@ export const capabilities: ToolCapabilities = {
     startTimerAction('task'),
     {
       id: 'toggle-done',
-      label: 'Mark done / reopen',
+      get label() { return t('Mark done / reopen'); },
       icon: Check,
       appliesTo: (entity) => entity.aspects.some((a) => a.aspect_type === 'task'),
       run: async (entity) => {
@@ -42,7 +43,7 @@ export const capabilities: ToolCapabilities = {
 
   calendarSource: {
     id: 'tasks',
-    label: 'Tasks',
+    get label() { return t('Tasks'); },
     color: '#6366f1',
     defaultOn: true,
     // A task with a time block shows at its block, otherwise on its due date.
@@ -100,10 +101,10 @@ export const capabilities: ToolCapabilities = {
       return [
         {
           id: `task-${row.core.id}`,
-          section: dueDay < day ? 'Overdue tasks' : 'Due today',
+          section: dueDay < day ? t('Overdue tasks') : t('Due today'),
           order: dueDay < day ? 20 : 21,
-          title: row.core.title || 'Untitled task',
-          subtitle: dueDay < day ? `due ${dueDay}` : undefined,
+          title: row.core.title || t('Untitled task'),
+          subtitle: dueDay < day ? t('due {{day}}', { day: dueDay }) : undefined,
           entityId: row.core.id,
           aspectType: 'task' as const,
           done: false,
@@ -115,8 +116,8 @@ export const capabilities: ToolCapabilities = {
   metrics: [
     {
       id: 'finished-tasks',
-      label: 'Finished tasks per week',
-      unit: 'Tasks',
+      get label() { return t('Finished tasks per week'); },
+      get unit() { return t('Tasks'); },
       // By the last change of the task: when it was ticked off.
       list: async () => {
         const weeks = new Map<string, number>();
