@@ -200,7 +200,7 @@ function Instances({ toolId, instanceId }: { toolId: string; instanceId?: string
 const select = 'h-8 w-full rounded-md border border-border bg-background px-2 text-sm';
 
 function FilterMenu({ value, onChange, text, tags, project, status, date, extra }: FilterConfig): React.ReactElement {
-  const projects = useProjects();
+  const projects = useProjects(value.project);
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -259,7 +259,7 @@ function FilterMenu({ value, onChange, text, tags, project, status, date, extra 
 }
 
 function Chips({ value, onChange, status, extra }: FilterConfig): React.ReactElement {
-  const projects = useProjects();
+  const projects = useProjects(value.project);
   const chips: [keyof Filters, string][] = [];
   if (value.text) chips.push(['text', `“${value.text}”`]);
   if (value.tag) chips.push(['tag', `#${value.tag}`]);

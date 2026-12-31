@@ -9,6 +9,7 @@ export interface TrackedLog {
   start: string;
   /** 0 while it is running. */
   seconds: number;
+  rateCents: number;
 }
 
 /**
@@ -20,7 +21,8 @@ export async function trackedLogs(ids: readonly string[]): Promise<Map<string, T
   const result = new Map<string, TrackedLog[]>(ids.map((id) => [id, []]));
   const logs = await db.select<(TrackedLog & { seconds: number | null })[]>(
     `SELECT a.entity_id AS entityId, a.id AS aspectId, b.title AS title,
-            json_extract(a.data, '$.start') AS start, json_extract(a.data, '$.duration_seconds') AS seconds
+            json_extract(a.data, '$.start') AS start, json_extract(a.data, '$.duration_seconds') AS seconds,
+            COALESCE(json_extract(a.data, '$.hourly_rate_cents'), 0) AS rateCents
        FROM entity_aspects a JOIN base_entities b ON b.id = a.entity_id AND b.deleted_at IS NULL
       WHERE a.aspect_type = 'time_log' AND a.deleted_at IS NULL
       ORDER BY start DESC`,
