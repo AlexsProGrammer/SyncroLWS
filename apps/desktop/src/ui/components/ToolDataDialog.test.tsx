@@ -13,7 +13,7 @@ describe('describeDeletion', () => {
   it('says what is deleted and what stays', () => {
     const usage = { total: 42, byType: { task: 42 }, keptElsewhere: { calendar_event: 3, task: 1 } };
     expect(describeDeletion(usage, 'Sprint')).toBe(
-      'This deletes 42 tasks in “Sprint”. 3 of them are also calendar events and will stay there. ' +
+      'This deletes 42 tasks in “Sprint”. 3 of them are also used as Event and will stay there. ' +
         '1 of them is also on another board and will stay there.',
     );
   });

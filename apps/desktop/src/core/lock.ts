@@ -11,6 +11,7 @@
  *   { enabled, salt_hex, hash_hex, iter, idle_minutes, version }
  * The salt is 16 random bytes; iter is 250_000 (PBKDF2-SHA256, web-crypto).
  */
+import { t } from '@/i18n';
 import { create } from 'zustand';
 
 const STORAGE_KEY = 'syncrolws-app-lock';
@@ -145,7 +146,7 @@ export const useAppLockStore = create<AppLockState>((set, get) => {
 
     enable: async (password: string, idleMinutes: number) => {
       if (password.length < 6) {
-        throw new Error('App password must be at least 6 characters.');
+        throw new Error(t('App password must be at least 6 characters.'));
       }
       const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
       const hash = await deriveHash(password, salt, PBKDF2_ITER);
@@ -170,7 +171,7 @@ export const useAppLockStore = create<AppLockState>((set, get) => {
         p.iter,
       );
       if (!constTimeEq(computed, hexToBytes(p.hash_hex))) {
-        throw new Error('Incorrect password.');
+        throw new Error(t('Incorrect password.'));
       }
       savePersisted(null);
       set({ enabled: false, locked: false, failedAttempts: 0 });
@@ -178,17 +179,17 @@ export const useAppLockStore = create<AppLockState>((set, get) => {
 
     changePassword: async (currentPassword: string, newPassword: string) => {
       const p = loadPersisted();
-      if (!p?.enabled) throw new Error('App lock is not enabled.');
+      if (!p?.enabled) throw new Error(t('App lock is not enabled.'));
       const computed = await deriveHash(
         currentPassword,
         hexToBytes(p.salt_hex),
         p.iter,
       );
       if (!constTimeEq(computed, hexToBytes(p.hash_hex))) {
-        throw new Error('Incorrect current password.');
+        throw new Error(t('Incorrect current password.'));
       }
       if (newPassword.length < 6) {
-        throw new Error('New password must be at least 6 characters.');
+        throw new Error(t('New password must be at least 6 characters.'));
       }
       const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
       const hash = await deriveHash(newPassword, salt, PBKDF2_ITER);

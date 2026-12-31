@@ -1,4 +1,5 @@
 /** What the calendar does beyond its own events: time blocks and logging the past. */
+import { t } from '@/i18n';
 import { addAspect, addRelation, createEntity, getEntity, listByAspect } from '@/core/entityStore';
 import { getProjectOf } from '@/core/projects';
 import { isTaskDone } from '@/core/tasks';
@@ -11,7 +12,7 @@ export async function unplannedTasks(): Promise<{ id: string; title: string }[]>
   const blocked = new Set((await listByAspect('calendar_event')).map((r) => r.core.id));
   return (await listByAspect('task'))
     .filter((r) => !blocked.has(r.core.id) && !isTaskDone(r.aspect.data))
-    .map((r) => ({ id: r.core.id, title: r.core.title || 'Untitled task' }));
+    .map((r) => ({ id: r.core.id, title: r.core.title || t('Untitled task') }));
 }
 
 /** A time block: the task also becomes an event. It stays one entry. */

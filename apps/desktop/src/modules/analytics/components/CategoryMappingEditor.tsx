@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+import { Plus as PlusIcon, X as XIcon } from 'lucide-react';
 import React from 'react';
 import { Input } from '@/ui/components/input';
 import { CategoryMapping } from './AxisConfigurator';
@@ -108,8 +110,8 @@ export function CategoryMappingEditor({
   return (
     <div className="mt-1.5 rounded-md border border-border bg-background p-2.5 flex flex-col gap-2 shadow-sm">
       {/* Header */}
-      <span className="text-[11px] font-medium text-foreground">
-        Category encoder — <span className="text-primary">{header}</span>
+      <span className="text-xs font-medium text-foreground">
+        {t('Category encoder —')}{' '}<span className="text-primary">{header}</span>
       </span>
 
       {/* Entry list */}
@@ -117,8 +119,8 @@ export function CategoryMappingEditor({
         <div className="flex flex-col gap-1">
           {/* Column labels */}
           <div className="flex gap-1 items-center">
-            <span className="flex-1 text-[10px] text-muted-foreground">String key</span>
-            <span className="w-20 text-[10px] text-muted-foreground">Numeric weight</span>
+            <span className="flex-1 text-xs text-muted-foreground">{t('String key')}</span>
+            <span className="w-20 text-xs text-muted-foreground">{t('Numeric weight')}</span>
             {/* spacer for remove button */}
             <span className="w-6" />
           </div>
@@ -152,7 +154,7 @@ export function CategoryMappingEditor({
               <button
                 type="button"
                 onClick={() => handleRemove(row.id)}
-                title="Remove mapping entry"
+                title={t('Remove mapping entry')}
                 className={
                   'shrink-0 flex items-center justify-center w-6 h-6 rounded border ' +
                   'border-border bg-muted/50 text-muted-foreground transition-colors ' +
@@ -160,15 +162,7 @@ export function CategoryMappingEditor({
                   'focus:outline-none focus:ring-1 focus:ring-ring'
                 }
               >
-                <svg
-                  viewBox="0 0 16 16"
-                  className="w-3 h-3"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
-                </svg>
+                <XIcon className="w-3 h-3" aria-hidden />
               </button>
             </div>
           ))}
@@ -180,21 +174,13 @@ export function CategoryMappingEditor({
         type="button"
         onClick={handleAdd}
         className={
-          'flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground ' +
+          'flex items-center gap-1.5 text-xs font-medium text-muted-foreground ' +
           'hover:text-foreground border border-dashed border-border rounded px-2 py-1.5 ' +
           'transition-colors hover:bg-muted/50 focus:outline-none focus:ring-1 focus:ring-ring'
         }
       >
-        <svg
-          viewBox="0 0 16 16"
-          className="w-3 h-3"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-        >
-          <path d="M8 2v12M2 8h12" strokeLinecap="round" />
-        </svg>
-        Add Dynamic Key Value Pair
+        <PlusIcon className="w-3 h-3" aria-hidden />
+        {t('Add Dynamic Key Value Pair')}
       </button>
     </div>
   );

@@ -7,9 +7,9 @@ import '@/core/repairs';
 import '@/store/pomodoroStore';
 import { openWorkspaceDB, getCurrentWorkspaceId } from '@/core/db';
 import { discardTimeLog, finishTimeLog, useTimerStore } from '@/store/timerStore';
-import { formatDuration } from '@/lib/duration';
-import { secondsSince, useNow } from '@/lib/useNow';
 import { toLocalInput } from '@/lib/utils';
+import { t } from '@/i18n';
+import { formatDateTime } from '@/i18n/format';
 import type { AspectWithCore } from '@/core/entityStore';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './dialog';
@@ -17,10 +17,8 @@ import { Button } from './button';
 import { Input } from './input';
 
 export function TimerHost(): React.ReactElement {
-  const running = useTimerStore((s) => s.running);
   const stale = useTimerStore((s) => s.stale);
   const [dismissed, setDismissed] = React.useState(false);
-  const now = useNow(running !== null);
 
   React.useEffect(() => {
     void useTimerStore.getState().load();
@@ -28,21 +26,12 @@ export function TimerHost(): React.ReactElement {
 
   return (
     <>
-      {running && (
-        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-3 rounded-full border border-border bg-card px-4 py-2 text-sm shadow-lg">
-          <span className="max-w-[200px] truncate">{running.title || 'Time log'}</span>
-          <span className="font-mono tabular-nums">{formatDuration(secondsSince(running.start, now))}</span>
-          <Button size="sm" variant="destructive" className="h-7" onClick={() => void useTimerStore.getState().stop()}>
-            Stop
-          </Button>
-        </div>
-      )}
       <Dialog open={stale.length > 0 && !dismissed} onOpenChange={(open) => !open && setDismissed(true)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Time logs without an end</DialogTitle>
+            <DialogTitle>{t('Time logs without an end')}</DialogTitle>
             <DialogDescription>
-              These timers were never stopped. Enter when you finished, or delete them.
+              {t('These timers were never stopped. Enter when you finished, or delete them.')}
             </DialogDescription>
           </DialogHeader>
           <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">
@@ -72,21 +61,22 @@ function StaleRow({ log }: { log: AspectWithCore }): React.ReactElement {
 
   return (
     <div className="rounded-md border border-border p-3 text-sm">
-      <p className="truncate font-medium">{log.core.title || 'Time log'}</p>
-      <p className="text-xs text-muted-foreground">Started {new Date(start).toLocaleString()}</p>
+      <p className="truncate font-medium">{log.core.title || t('Time log')}</p>
+      <p className="text-xs text-muted-foreground">{t('Started {{time}}', { time: formatDateTime(start) })}</p>
       <div className="mt-2 flex items-center gap-2">
         <Input
           type="datetime-local"
+          aria-label={t('End time')}
           min={toLocalInput(start)}
           value={end}
           onChange={(e) => setEnd(e.target.value)}
           className="h-8 flex-1"
         />
         <Button size="sm" disabled={!valid} onClick={() => void resolve(false)}>
-          Set end time
+          {t('Set end time')}
         </Button>
         <Button size="sm" variant="destructive" onClick={() => void resolve(true)}>
-          Delete
+          {t('Delete')}
         </Button>
       </div>
     </div>

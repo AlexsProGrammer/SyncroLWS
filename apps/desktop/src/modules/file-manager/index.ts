@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { eventBus } from '@/core/events';
 import type { HybridEntity } from '@syncrohws/shared-types';
 
@@ -9,7 +10,7 @@ function fileData(entity: HybridEntity): Record<string, unknown> {
 export function getEntityTitle(entity: HybridEntity): string {
   if (entity.core.title) return entity.core.title;
   const data = fileData(entity);
-  return (typeof data['name'] === 'string' && data['name']) || 'Untitled File';
+  return (typeof data['name'] === 'string' && data['name']) || t('Untitled File');
 }
 
 /** Extract subtitle from a file attachment hybrid entity. */

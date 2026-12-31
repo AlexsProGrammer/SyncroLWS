@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { Extension, type Editor } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
@@ -51,7 +52,7 @@ export const WikiLink = Extension.create<WikiLinkOptions>({
                 decorations.push(
                   Decoration.inline(start, end, {
                     class: `wiki-link${state}`,
-                    ...(found > 1 ? { title: 'Unclear: several entries have this title' } : {}),
+                    ...(found > 1 ? { title: t('Unclear: several entries have this title') } : {}),
                     'data-wiki-link': match[1],
                   }),
                 );

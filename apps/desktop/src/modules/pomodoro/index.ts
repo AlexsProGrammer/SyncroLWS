@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { eventBus } from '@/core/events';
 import type { HybridEntity } from '@syncrohws/shared-types';
 
@@ -9,7 +10,7 @@ function pomodoroData(entity: HybridEntity): Record<string, unknown> {
 export function getEntityTitle(entity: HybridEntity): string {
   if (entity.core.title) return entity.core.title;
   const data = pomodoroData(entity);
-  return (typeof data['label'] === 'string' && data['label']) || 'Pomodoro Session';
+  return (typeof data['label'] === 'string' && data['label']) || t('Pomodoro Session');
 }
 
 /** Extract subtitle from a pomodoro hybrid entity. */
@@ -30,10 +31,10 @@ export function init(): void {
   eventBus.on('pomodoro:completed', ({ phase, label }) => {
     const msg =
       phase === 'focus'
-        ? `Focus session complete! Time for a break.${label ? ` (${label})` : ''}`
-        : `Break is over — time to focus!`;
+        ? `${t('Focus session complete! Time for a break.')}${label ? ` (${label})` : ''}`
+        : t('Break is over — time to focus!');
 
-    eventBus.emit('notification:show', { title: 'Focus Timer', body: msg, type: 'info' });
+    eventBus.emit('notification:show', { title: t('Focus Timer'), body: msg, type: 'info' });
   });
 
   console.log('[module:pomodoro] initialised');

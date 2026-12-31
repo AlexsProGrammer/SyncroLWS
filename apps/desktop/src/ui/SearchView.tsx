@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import React, { useEffect, useMemo, useState } from 'react';
 import { eventBus } from '@/core/events';
 import { ftsSearch, getWorkspaceDB } from '@/core/db';
@@ -116,7 +118,7 @@ export function SearchView(): React.ReactElement {
 
         if (!cancelled) setHits(mapped);
       } catch (err) {
-        console.error('[search-view] failed:', err);
+        reportError(t('The search failed'), err);
         if (!cancelled) setHits([]);
       } finally {
         if (!cancelled) setLoading(false);
@@ -156,9 +158,9 @@ export function SearchView(): React.ReactElement {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background">
       <div className="border-b border-border px-6 py-4">
-        <h1 className="text-lg font-semibold">Search &amp; Tags</h1>
+        <h1 className="text-lg font-semibold">{t('Search & Tags')}</h1>
         <p className="text-xs text-muted-foreground">
-          Full-text search across all entities, filterable by tags and aspect types.
+          {t('Full-text search across all entities, filterable by tags and aspect types.')}
         </p>
       </div>
 
@@ -166,8 +168,8 @@ export function SearchView(): React.ReactElement {
         {/* Filter rail */}
         <aside className="w-64 shrink-0 overflow-y-auto border-r border-border p-4 text-sm">
           <section>
-            <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Aspect type
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {t('Aspect type')}
             </h2>
             <ul className="space-y-1">
               {aspectPlugins.map((p) => {
@@ -184,7 +186,7 @@ export function SearchView(): React.ReactElement {
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <span className="flex-1">{p.label}</span>
-                      {active && <span className="text-[10px] text-muted-foreground">×</span>}
+                      {active && <span className="text-xs text-muted-foreground">×</span>}
                     </button>
                   </li>
                 );
@@ -194,8 +196,8 @@ export function SearchView(): React.ReactElement {
 
           {allTags.length > 0 && (
             <section className="mt-6">
-              <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Tags
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                {t('Tags')}
               </h2>
               <div className="flex flex-wrap gap-1">
                 {allTags.map((tag) => {
@@ -225,7 +227,7 @@ export function SearchView(): React.ReactElement {
               onClick={clearFilters}
               className="mt-6 w-full rounded border border-border px-2 py-1 text-xs hover:bg-accent"
             >
-              Clear all filters
+              {t('Clear all filters')}
             </button>
           )}
         </aside>
@@ -237,14 +239,14 @@ export function SearchView(): React.ReactElement {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search title, description, tags…"
+              placeholder={t('Search title, description, tags…')}
               className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
               autoFocus
             />
           </div>
 
           <div className="px-6 py-3 text-xs text-muted-foreground">
-            {loading ? 'Searching…' : hits.length === 0 ? (hasFilters ? 'No results.' : 'Type to search or pick a filter.') : hits.length === MAX_RESULTS ? `First ${MAX_RESULTS} results` : `${hits.length} result${hits.length === 1 ? '' : 's'}`}
+            {loading ? t('Searching…') : hits.length === 0 ? (hasFilters ? t('No results.') : t('Type to search or pick a filter.')) : hits.length === MAX_RESULTS ? t('First {{MAX_RESULTS}} results', { MAX_RESULTS }) : t('{{count}} results', { count: hits.length })}
           </div>
 
           <VirtualList items={hits} rowHeight={84} getKey={(r) => r.entity.core.id} className="min-h-0 flex-1">
@@ -269,7 +271,7 @@ export function SearchView(): React.ReactElement {
                         {ToolIcon ? (
                           <ToolIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                         ) : (
-                          <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                             {r.primaryAspectType}
                           </span>
                         )}
@@ -287,7 +289,7 @@ export function SearchView(): React.ReactElement {
                               {r.tags.map((t) => (
                                 <span
                                   key={t}
-                                  className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                                  className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
                                 >
                                   #{t}
                                 </span>

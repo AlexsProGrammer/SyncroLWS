@@ -1,4 +1,6 @@
 /** Says why the open workspace cannot be edited, and what can be done. */
+import { confirmAction } from './components/ConfirmDialog';
+import { t } from '@/i18n';
 import * as React from 'react';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { useProfileStore } from '@/store/profileStore';
@@ -24,7 +26,7 @@ export function AccessBanner(): React.ReactElement | null {
       await work();
     } catch (err) {
       eventBus.emit('notification:show', {
-        title: 'That did not work',
+        title: t('That did not work'),
         body: err instanceof Error ? err.message : String(err),
         type: 'error',
       });
@@ -36,20 +38,20 @@ export function AccessBanner(): React.ReactElement | null {
   return (
     <div role="status" className="flex flex-wrap items-center gap-2 border-b border-border bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
       {role === 'viewer' ? (
-        <span>You can view this workspace, but not change it.</span>
+        <span>{t('You can view this workspace, but not change it.')}</span>
       ) : (
         <>
-          <span>This workspace was deleted or is no longer shared with you. It is read-only.</span>
+          <span>{t('This workspace was deleted or is no longer shared with you. It is read-only.')}</span>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => keepLocalCopy(activeId))}>
-            Keep a local copy
+            {t('Keep a local copy')}
           </Button>
           <Button size="sm" variant="outline" disabled={busy}
-            onClick={() => {
-              if (window.confirm('Remove this workspace from this device?')) {
+            onClick={async () => {
+              if (await confirmAction({ title: t('Remove this workspace from this device?'), confirm: t('Remove'), destructive: true })) {
                 void run(() => useWorkspaceStore.getState().deleteWorkspace(activeId));
               }
             }}>
-            Remove from this device
+            {t('Remove from this device')}
           </Button>
         </>
       )}

@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import type { AggFn, AxisConfig, CategoryMapping, PreprocessConfig, YSeriesItem } from '../components/AxisConfigurator';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -460,13 +461,13 @@ class ArithParser {
   /** Returns the token at the current position, throwing on out-of-bounds. */
   private current(): ArithToken {
     const t = this.toks[this.pos];
-    if (t === undefined) throw new Error('Unexpected end of token stream');
+    if (t === undefined) throw new Error(tr('Unexpected end of token stream'));
     return t;
   }
 
   parse(): number {
     const v = this.expr();
-    if (this.current().kind !== 'eof') throw new Error('Unexpected token after expression');
+    if (this.current().kind !== 'eof') throw new Error(tr('Unexpected token after expression'));
     return v;
   }
 
@@ -508,11 +509,11 @@ class ArithParser {
       const v = this.expr();
       const close = this.current();
       this.pos++;
-      if (close.kind !== 'op' || close.ch !== ')') throw new Error('Expected closing )');
+      if (close.kind !== 'op' || close.ch !== ')') throw new Error(tr('Expected closing )'));
       return v;
     }
     if (t.kind === 'num') { this.pos++; return t.val; }
-    throw new Error('Unexpected token in factor');
+    throw new Error(tr('Unexpected token in factor'));
   }
 }
 

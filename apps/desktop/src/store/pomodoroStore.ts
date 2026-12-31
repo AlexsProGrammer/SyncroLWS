@@ -2,6 +2,8 @@
  * The pomodoro timer. It keeps running while the tool is closed or the app is
  * off: only the start of the phase is stored, the rest is calculated from it.
  */
+import { reportError } from '@/core/feedback';
+import { t } from '@/i18n';
 import { create } from 'zustand';
 import { getCurrentProfileId, getCurrentWorkspaceId, getProfileSetting, openWorkspaceDB, setProfileSetting } from '@/core/db';
 import { addRelation, createEntity, getEntity } from '@/core/entityStore';
@@ -29,7 +31,7 @@ export interface PomodoroConfig {
 }
 
 export function phaseLabel(phase: Phase): string {
-  return { focus: 'Focus', short_break: 'Short Break', long_break: 'Long Break', idle: 'Ready' }[phase];
+  return { focus: t('Focus'), short_break: t('Short break'), long_break: t('Long break'), idle: t('Ready') }[phase];
 }
 
 export function phaseSeconds(phase: Phase, config: PomodoroConfig): number {
@@ -119,7 +121,7 @@ async function logFocus(ws: WorkspaceHandle, endedAt: Date, seconds: number): Pr
   const task = s.taskId ? await getEntity(s.taskId, ws) : null;
   const projectId = task ? await getProjectOf(task.core.id, ws) : null;
   const project = projectId ? await getEntity(projectId, ws) : null;
-  const title = s.label || task?.core.title || 'Focus session';
+  const title = s.label || task?.core.title || t('Focus session');
   const log: TimeLogAspectData = {
     start: s.startedAt!,
     end: endedAt.toISOString(),
@@ -153,7 +155,7 @@ async function savePartial(): Promise<void> {
     const ws = await openWorkspaceDB(s.workspaceId);
     await logFocus(ws, new Date(new Date(s.startedAt).getTime() + seconds * 1000), seconds);
   } catch (err) {
-    console.error('[pomodoro] saving the finished part failed:', err);
+    reportError(t('The finished focus time was not saved'), err);
   }
 }
 
@@ -183,7 +185,7 @@ async function complete(endedAt: Date): Promise<void> {
     };
     const created = await createEntity(
       {
-        core: { title: s.label || `${phaseLabel(phase)} session`, tags: ['pomodoro'] },
+        core: { title: s.label || t('{{phase}} session', { phase: phaseLabel(phase) }), tags: ['pomodoro'] },
         aspects: [{ aspect_type: 'pomodoro_session', data: session, tool_instance_id: pomodoroInstance }],
       },
       ws,
@@ -265,7 +267,7 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
     try {
       await complete(endedAt);
     } catch (err) {
-      console.error('[pomodoro] persist failed:', err);
+      reportError(t('The timer state was not saved'), err);
     } finally {
       completing = false;
     }

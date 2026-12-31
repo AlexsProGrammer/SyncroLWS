@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { TaskAspectData } from '@syncrohws/shared-types';
@@ -29,7 +30,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
     <div className="flex flex-col gap-3 p-4">
       <div className="flex gap-2">
         <div className="flex-1">
-          <label className="text-xs font-medium text-muted-foreground">Status</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Status')}</label>
           <Select
             value={data.status ?? 'todo'}
             onValueChange={(v) => onChange({ status: v })}
@@ -47,7 +48,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           </Select>
         </div>
         <div className="flex-1">
-          <label className="text-xs font-medium text-muted-foreground">Priority</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Priority')}</label>
           <Select
             value={data.priority ?? 'medium'}
             onValueChange={(v) => onChange({ priority: v })}
@@ -67,7 +68,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Due date</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Due date')}</label>
         <Input
           type="datetime-local"
           value={data.due_date ? toLocalInput(data.due_date) : ''}
@@ -77,10 +78,10 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Column</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Column')}</label>
         <Select value={data.column_id ?? 'todo'} onValueChange={(v) => onChange({ column_id: v })}>
           <SelectTrigger className="h-9">
-            <SelectValue placeholder="Without column" />
+            <SelectValue placeholder={t('Without column')} />
           </SelectTrigger>
           <SelectContent>
             {columns.map((c) => (
@@ -93,7 +94,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Checklist</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Checklist')}</label>
         <ChecklistEditor
           key={aspect.id}
           items={data.checklist ?? []}
@@ -103,7 +104,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
 
       <div className="pt-2 border-t border-border">
         <Button variant="destructive" size="sm" onClick={onRemove}>
-          Remove task aspect
+          {t('Remove task aspect')}
         </Button>
       </div>
     </div>

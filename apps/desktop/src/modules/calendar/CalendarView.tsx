@@ -1,4 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import deLocale from '@fullcalendar/core/locales/de';
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { IconButton } from '@/ui/components/IconButton';
+import { reportError } from '@/core/feedback';
+import { applyFilters, useFilters } from '@/core/filters';
+import { usePrefs } from '@/store/prefsStore';
+import { t } from '@/i18n';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -25,17 +33,11 @@ import { Button } from '@/ui/components/button';
 import type { AspectType } from '@syncrohws/shared-types';
 import { toStored, type EventTimes } from './eventData';
 
+const LOCALES = [deLocale];
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type ViewMode = 'dayGridMonth' | 'timeGridWeek' | 'timeGridDay' | 'listWeek';
-
-function showError(title: string, err: unknown): void {
-  eventBus.emit('notification:show', {
-    title,
-    body: err instanceof Error ? err.message : String(err),
-    type: 'error',
-  });
-}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -57,6 +59,11 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
   const [range, setRange] = useState(initialRange);
   const [currentView, setCurrentView] = useState<ViewMode>('dayGridMonth');
   const loads = useRef(0);
+  const [filters, setFilters] = useFilters(toolInstanceId ?? 'calendar');
+  const [periodTitle, setPeriodTitle] = useState('');
+  const { weekStart, hour12, language } = usePrefs();
+  // FullCalendar applies a new object as a changed option, so it has to stay the same.
+  const timeFormat = useMemo(() => ({ hour: '2-digit', minute: '2-digit', hour12 }) as const, [hour12]);
 
   useEffect(() => {
     if (!toolInstanceId) return setChosen({});
@@ -76,13 +83,13 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
             const items = await source.list(range.from, range.to, { toolInstanceId });
             return items.map((item) => ({ source, item }));
           } catch (err) {
-            console.error(`[calendar] source "${source.id}" failed:`, err);
+            reportError(t('Entries from “{{source}}” couldn’t be loaded.', { source: source.label }), err);
             return [];
           }
         }),
     );
     const open = await unplannedTasks().catch((err) => {
-      console.error('[calendar] tasks failed:', err);
+      reportError(t("The open tasks couldn't be loaded."), err);
       return [];
     });
     if (mine !== loads.current) return;
@@ -98,7 +105,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
     setChosen(next);
     if (toolInstanceId) {
       void updateToolConfig(toolInstanceId, { sources: next }).catch((err) =>
-        showError('The choice could not be saved', err),
+        reportError(t("The choice couldn't be saved. Please try again."), err),
       );
     }
   };
@@ -119,7 +126,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
       const id = info.draggedEl.dataset['taskId'];
       if (!id) return;
       void planTask(id, info.date, info.allDay, toolInstanceId).catch((err) =>
-        showError('The task could not be planned', err),
+        reportError(t("The task couldn't be planned. Please try again."), err),
       );
     },
     [toolInstanceId],
@@ -129,7 +136,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
 
   const fcEvents: EventInput[] = useMemo(
     () =>
-      shown.map(({ source, item }) => {
+      applyFilters(shown, filters, ({ item }) => ({ text: item.title })).map(({ source, item }) => {
         const color = item.color ?? source.color;
         return {
           id: `${source.id}__${item.id}`,
@@ -144,7 +151,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
           extendedProps: { source, item },
         };
       }),
-    [shown],
+    [shown, filters],
   );
 
   const renderEvent = useCallback((arg: EventContentArg) => {
@@ -154,11 +161,11 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
         {item?.toggle && (
           <input
             type="checkbox"
-            aria-label={`Done: ${item.title}`}
+            aria-label={t('Done: {{title}}', { title: item.title })}
             checked={!!item.done}
             onClick={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
-            onChange={() => void item.toggle!().catch((err) => showError('The task could not be changed', err))}
+            onChange={() => void item.toggle!().catch((err) => reportError(t("The task couldn't be changed. Please try again."), err))}
           />
         )}
         {arg.timeText && <span>{arg.timeText}</span>}
@@ -173,7 +180,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
     async (times: EventTimes) => {
       try {
         const created = await createEntity({
-          core: { title: 'New event', color: '#3b82f6' },
+          core: { title: t('New event'), color: '#2563eb' },
           aspects: [
             {
               aspect_type: 'calendar_event',
@@ -187,8 +194,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
           initialAspectType: 'calendar_event',
         });
       } catch (err) {
-        console.error('[calendar] create failed:', err);
-        showError('The event could not be created', err);
+        reportError(t("The event couldn't be created. Please try again."), err);
       }
     },
     [toolInstanceId],
@@ -235,9 +241,8 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
     try {
       await source.move(item.id, event.start, event.end, event.allDay);
     } catch (err) {
-      console.error('[calendar] save failed:', err);
       info.revert();
-      showError('The entry could not be moved', err);
+      reportError(t("The entry couldn't be moved. Please try again."), err);
     }
   }, []);
 
@@ -258,58 +263,38 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
   const goNext = useCallback(() => calRef.current?.getApi().next(), []);
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden p-4">
-      {/* ── Toolbar ────────────────────────────────────────────────── */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="flex flex-1 flex-col overflow-hidden">
+      <ToolToolbar
+        instances={{ toolId: 'calendar', instanceId: toolInstanceId }}
+        views={{
+          value: currentView,
+          onChange: (id) => changeView(id as ViewMode),
+          options: [
+            { id: 'dayGridMonth', label: t('Month') },
+            { id: 'timeGridWeek', label: t('Week') },
+            { id: 'timeGridDay', label: t('Day') },
+            { id: 'listWeek', label: t('Agenda') },
+          ],
+        }}
+        filters={{ value: filters, onChange: setFilters, text: true }}
+        primaryAction={{ label: t('Event'), onClick: () => void quickCreate(toStored(new Date(), null, false)) }}
+      >
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" onClick={goPrev} className="h-8 px-2">
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-              <polyline points="15,18 9,12 15,6" />
-            </svg>
+          <IconButton label={t('Previous period')} onClick={goPrev}>
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+          </IconButton>
+          <Button variant="outline" size="sm" onClick={goToday} className="h-8 px-3">
+            {t('Today')}
           </Button>
-          <Button variant="outline" size="sm" onClick={goToday} className="h-8 px-3 text-xs">
-            Today
-          </Button>
-          <Button variant="outline" size="sm" onClick={goNext} className="h-8 px-2">
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-              <polyline points="9,18 15,12 9,6" />
-            </svg>
-          </Button>
+          <IconButton label={t('Next period')} onClick={goNext}>
+            <ChevronRight className="h-4 w-4" aria-hidden />
+          </IconButton>
+          <span className="ml-2 text-sm font-medium" aria-live="polite">{periodTitle}</span>
         </div>
+      </ToolToolbar>
 
-        <div className="flex items-center gap-1">
-          {(
-            [
-              ['dayGridMonth', 'Month'],
-              ['timeGridWeek', 'Week'],
-              ['timeGridDay', 'Day'],
-              ['listWeek', 'Agenda'],
-            ] as const
-          ).map(([view, label]) => (
-            <Button
-              key={view}
-              variant={currentView === view ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => changeView(view)}
-              className="h-8 px-3 text-xs"
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-
-        <Button
-          size="sm"
-          onClick={() => {
-            void quickCreate(toStored(new Date(), null, false));
-          }}
-          className="h-8"
-        >
-          + New Event
-        </Button>
-      </div>
-
-      <div className="mb-2 flex flex-wrap gap-3 text-xs" role="group" aria-label="Shown in this calendar">
+      <div className="flex min-h-0 flex-1 flex-col p-4">
+      <div className="mb-2 flex flex-wrap gap-3 text-xs" role="group" aria-label={t('Shown in this calendar')}>
         {sources.map((source) => (
           <label key={source.id} className="flex items-center gap-1">
             <input
@@ -327,8 +312,8 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
       {/* ── Calendar ───────────────────────────────────────────────── */}
       <div className="flex min-h-0 flex-1 gap-3">
       <aside className="hidden w-44 shrink-0 flex-col md:flex">
-        <p className="text-xs font-medium text-muted-foreground">Open tasks</p>
-        <p className="mb-1 text-[10px] text-muted-foreground">Drag into the calendar to plan time.</p>
+        <p className="text-xs font-medium text-muted-foreground">{t('Open tasks')}</p>
+        <p className="mb-1 text-xs text-muted-foreground">{t('Drag into the calendar to plan time.')}</p>
         <ul ref={taskList} className="flex-1 space-y-1 overflow-y-auto">
           {tasks.map((task) => (
             <li key={task.id} data-task-id={task.id} className="cursor-grab truncate rounded border border-border px-2 py-1 text-xs">
@@ -347,8 +332,20 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
           eventContent={renderEvent}
           droppable
           drop={handleDrop}
-          datesSet={(info) => setRange({ from: info.start, to: info.end })}
+          datesSet={(info) => {
+            setRange((range) =>
+              range.from.getTime() === info.start.getTime() && range.to.getTime() === info.end.getTime()
+                ? range
+                : { from: info.start, to: info.end },
+            );
+            setPeriodTitle(info.view.title);
+          }}
+          firstDay={weekStart}
+          locales={LOCALES}
+          locale={language === 'de' ? 'de' : 'en'}
           selectable
+          // Events can be reached with Tab and opened with Enter.
+          eventInteractive
           editable
           eventResizableFromStart
           selectMirror
@@ -359,14 +356,12 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
           eventDrop={handleEventDrop}
           eventResize={handleEventResize}
           height="100%"
-          eventTimeFormat={{
-            hour: '2-digit',
-            minute: '2-digit',
-            meridiem: false,
-            hour12: false,
-          }}
+          eventTimeFormat={timeFormat}
+          slotLabelFormat={timeFormat}
         />
       </div>
+      </div>
+
       </div>
 
       <Dialog open={past !== null} onOpenChange={(o) => !o && setPast(null)}>
@@ -378,11 +373,11 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
             <Button
               size="sm"
               onClick={() => {
-                if (past) void logTime(past).catch((err) => showError('The time could not be logged', err));
+                if (past) void logTime(past).catch((err) => reportError(t("The time couldn't be logged. Please try again."), err));
                 setPast(null);
               }}
             >
-              Log this time
+              {t('Log this time')}
             </Button>
             <Button
               variant="outline"
@@ -392,7 +387,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
                 setPast(null);
               }}
             >
-              Open
+              {t('Open')}
             </Button>
           </div>
         </DialogContent>

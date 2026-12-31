@@ -2,6 +2,8 @@
  * What a tool offers to the rest of the app. Each module may ship a
  * `capabilities.ts`; nothing else has to change. See `docs/tool-interface.md`.
  */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import type { LucideIcon } from 'lucide-react';
 import type { AspectType, HybridEntity } from '@syncrohws/shared-types';
 import { eventBus } from '@/core/events';
@@ -123,7 +125,7 @@ function collect<T>(what: string, take: (c: ToolCapabilities) => T[]): T[] {
     try {
       return take(capabilities);
     } catch (err) {
-      console.error(`[tools] ${what} of "${id}" failed:`, err);
+      reportError(t('An action of a tool failed'), err);
       return [];
     }
   });
@@ -161,7 +163,7 @@ export async function getTodayItems(day: string): Promise<TodayItem[]> {
       try {
         return (await c.todayItems?.(day)) ?? [];
       } catch (err) {
-        console.error(`[tools] today items of "${id}" failed:`, err);
+        reportError(t('A tool could not list its items for today'), err);
         return [];
       }
     }),

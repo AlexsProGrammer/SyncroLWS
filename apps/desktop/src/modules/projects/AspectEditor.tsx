@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { ProjectAspectData } from '@syncrohws/shared-types';
@@ -49,7 +50,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
   function addMilestone(): void {
     patchMilestones([
       ...milestones,
-      { id: newId(), label: 'New milestone', done: false, due_date: null },
+      { id: newId(), label: t('New milestone'), done: false, due_date: null },
     ]);
   }
 
@@ -67,7 +68,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
     <div className="flex flex-col gap-4 p-4">
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Status</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Status')}</label>
           <Select
             value={data.status ?? 'active'}
             onValueChange={(v) => onChange({ status: v as ProjectAspectData['status'] })}
@@ -86,7 +87,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
         </div>
 
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Due date</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Due date')}</label>
           <Input
             type="date"
             value={toDateInputValue(data.due_date)}
@@ -97,11 +98,11 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Owner / responsible</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Owner / responsible')}</label>
         <Input
           value={data.owner_label ?? ''}
           onChange={(e) => onChange({ owner_label: e.target.value })}
-          placeholder="Name or team"
+          placeholder={t('Name or team')}
           className="h-9"
         />
       </div>
@@ -109,20 +110,20 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <label className="text-xs font-medium text-muted-foreground">Milestones</label>
+            <label className="text-xs font-medium text-muted-foreground">{t('Milestones')}</label>
             {milestones.length > 0 && (
-              <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+              <Badge variant="outline" className="h-4 px-1.5 text-xs">
                 {doneCount}/{milestones.length}
               </Badge>
             )}
           </div>
           <Button variant="outline" size="sm" onClick={addMilestone}>
-            + Add
+            {t('+ Add')}
           </Button>
         </div>
 
         {milestones.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No milestones yet.</p>
+          <p className="text-xs text-muted-foreground">{t('No milestones yet.')}</p>
         ) : (
           <ul className="divide-y divide-border rounded-md border border-border">
             {milestones.map((m) => (
@@ -149,7 +150,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
                   size="sm"
                   className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
                   onClick={() => removeMilestone(m.id)}
-                  title="Remove milestone"
+                  title={t('Remove milestone')}
                 >
                   ×
                 </Button>
@@ -161,7 +162,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
 
       <div className="pt-2 border-t border-border">
         <Button variant="destructive" size="sm" onClick={onRemove}>
-          Remove project aspect
+          {t('Remove project aspect')}
         </Button>
       </div>
     </div>

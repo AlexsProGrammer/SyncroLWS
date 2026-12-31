@@ -1,3 +1,6 @@
+import { reportError } from '@/core/feedback';
+import { promptText } from './ConfirmDialog';
+import { t } from '@/i18n';
 import * as React from 'react';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { Extension, type AnyExtension } from '@tiptap/core';
@@ -125,7 +128,7 @@ export interface RichTextEditorProps {
 export function RichTextEditor({
   contentJson,
   contentMd,
-  placeholder = 'Start writing…',
+  placeholder = t('Start writing…'),
   readOnly = false,
   className,
   minHeight = 160,
@@ -247,7 +250,7 @@ export function RichTextEditor({
         // Draw the marks again; this is no change of the text.
         if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('wikiLink', true));
       })
-      .catch((err) => console.error('[links] titles failed:', err));
+      .catch((err) => reportError(t('The link titles could not be loaded'), err));
   }, [editor, f.wikiLinks]);
 
   React.useEffect(() => {
@@ -360,31 +363,31 @@ interface ToolbarProps {
 }
 
 const TEXT_COLORS: ReadonlyArray<{ name: string; value: string | null }> = [
-  { name: 'Default', value: null },
-  { name: 'Red', value: '#ef4444' },
-  { name: 'Orange', value: '#f97316' },
-  { name: 'Yellow', value: '#eab308' },
-  { name: 'Green', value: '#22c55e' },
-  { name: 'Teal', value: '#14b8a6' },
-  { name: 'Blue', value: '#3b82f6' },
-  { name: 'Indigo', value: '#6366f1' },
-  { name: 'Purple', value: '#a855f7' },
-  { name: 'Pink', value: '#ec4899' },
-  { name: 'Slate', value: '#64748b' },
+  { get name() { return t('Default'); }, value: null },
+  { get name() { return t('Red'); }, value: '#ef4444' },
+  { get name() { return t('Orange'); }, value: '#f97316' },
+  { get name() { return t('Yellow'); }, value: '#eab308' },
+  { get name() { return t('Green'); }, value: '#22c55e' },
+  { get name() { return t('Teal'); }, value: '#14b8a6' },
+  { get name() { return t('Blue'); }, value: '#3b82f6' },
+  { get name() { return t('Indigo'); }, value: '#6366f1' },
+  { get name() { return t('Purple'); }, value: '#a855f7' },
+  { get name() { return t('Pink'); }, value: '#ec4899' },
+  { get name() { return t('Slate'); }, value: '#64748b' },
 ];
 
 const HIGHLIGHT_COLORS: ReadonlyArray<{ name: string; value: string | null }> = [
-  { name: 'None', value: null },
-  { name: 'Yellow', value: '#fef08a' },
-  { name: 'Green', value: '#bbf7d0' },
-  { name: 'Blue', value: '#bfdbfe' },
-  { name: 'Pink', value: '#fbcfe8' },
-  { name: 'Purple', value: '#e9d5ff' },
-  { name: 'Orange', value: '#fed7aa' },
+  { get name() { return t('None'); }, value: null },
+  { get name() { return t('Yellow'); }, value: '#fef08a' },
+  { get name() { return t('Green'); }, value: '#bbf7d0' },
+  { get name() { return t('Blue'); }, value: '#bfdbfe' },
+  { get name() { return t('Pink'); }, value: '#fbcfe8' },
+  { get name() { return t('Purple'); }, value: '#e9d5ff' },
+  { get name() { return t('Orange'); }, value: '#fed7aa' },
 ];
 
 const FONT_SIZES: ReadonlyArray<{ label: string; value: string | null }> = [
-  { label: 'Default', value: null },
+  { get label() { return t('Default'); }, value: null },
   { label: '12 px', value: '12px' },
   { label: '14 px', value: '14px' },
   { label: '16 px', value: '16px' },
@@ -407,13 +410,13 @@ function Toolbar({ editor, features, rawMode, onToggleRawMode }: ToolbarProps): 
     };
   }, [editor]);
 
-  const insertImage = (): void => {
-    const url = window.prompt('Image URL');
+  const insertImage = async (): Promise<void> => {
+    const url = await promptText({ title: t('Image address'), value: 'https://', confirm: t('Insert') });
     if (url) editor.chain().focus().setImage({ src: url }).run();
   };
-  const setLink = (): void => {
+  const setLink = async (): Promise<void> => {
     const prev = editor.getAttributes('link').href as string | undefined;
-    const url = window.prompt('Link URL', prev ?? 'https://');
+    const url = await promptText({ title: t('Link address'), value: prev ?? 'https://' });
     if (url === null) return;
     if (url === '') editor.chain().focus().unsetLink().run();
     else editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
@@ -428,15 +431,15 @@ function Toolbar({ editor, features, rawMode, onToggleRawMode }: ToolbarProps): 
 
   return (
     <div className="flex flex-wrap items-center gap-0.5 border-b border-border px-1 py-1">
-      <TBtn label="Bold" disabled={D} active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold className="h-3.5 w-3.5" /></TBtn>
-      <TBtn label="Italic" disabled={D} active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic className="h-3.5 w-3.5" /></TBtn>
-      <TBtn label="Strike" disabled={D} active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough className="h-3.5 w-3.5" /></TBtn>
-      <TBtn label="Inline code" disabled={D} active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><CodeIcon className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Bold')} disabled={D} active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Italic')} disabled={D} active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Strike')} disabled={D} active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Inline code')} disabled={D} active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><CodeIcon className="h-3.5 w-3.5" /></TBtn>
       <Sep />
 
       {/* Text color */}
       <ColorMenu
-        label="Text color"
+        label={t('Text color')}
         icon={<Palette className="h-3.5 w-3.5" style={{ color: currentColor ?? undefined }} />}
         options={TEXT_COLORS}
         current={currentColor}
@@ -449,7 +452,7 @@ function Toolbar({ editor, features, rawMode, onToggleRawMode }: ToolbarProps): 
       {/* Highlight color */}
       {features.highlight && (
         <ColorMenu
-          label="Highlight color"
+          label={t('Highlight color')}
           icon={<Highlighter className="h-3.5 w-3.5" style={{ color: currentHighlight ?? undefined }} />}
           options={HIGHLIGHT_COLORS}
           current={currentHighlight}
@@ -462,7 +465,7 @@ function Toolbar({ editor, features, rawMode, onToggleRawMode }: ToolbarProps): 
       )}
       {/* Font size */}
       <SizeMenu
-        label="Text size"
+        label={t('Text size')}
         icon={<Type className="h-3.5 w-3.5" />}
         current={currentFontSize}
         disabled={D}
@@ -473,29 +476,29 @@ function Toolbar({ editor, features, rawMode, onToggleRawMode }: ToolbarProps): 
       />
       <Sep />
 
-      <TBtn label="Heading 1" disabled={D} active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}><Heading1 className="h-3.5 w-3.5" /></TBtn>
-      <TBtn label="Heading 2" disabled={D} active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}><Heading2 className="h-3.5 w-3.5" /></TBtn>
-      <TBtn label="Heading 3" disabled={D} active={editor.isActive('heading', { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}><Heading3 className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Heading 1')} disabled={D} active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}><Heading1 className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Heading 2')} disabled={D} active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}><Heading2 className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Heading 3')} disabled={D} active={editor.isActive('heading', { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}><Heading3 className="h-3.5 w-3.5" /></TBtn>
       <Sep />
-      <TBtn label="Bullet list" disabled={D} active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}><List className="h-3.5 w-3.5" /></TBtn>
-      <TBtn label="Numbered list" disabled={D} active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Bullet list')} disabled={D} active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}><List className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Numbered list')} disabled={D} active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered className="h-3.5 w-3.5" /></TBtn>
       {features.taskList && (
-        <TBtn label="Task list" disabled={D} active={editor.isActive('taskList')} onClick={() => editor.chain().focus().toggleTaskList().run()}><ListChecks className="h-3.5 w-3.5" /></TBtn>
+        <TBtn label={t('Task list')} disabled={D} active={editor.isActive('taskList')} onClick={() => editor.chain().focus().toggleTaskList().run()}><ListChecks className="h-3.5 w-3.5" /></TBtn>
       )}
-      <TBtn label="Quote" disabled={D} active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote className="h-3.5 w-3.5" /></TBtn>
-      <TBtn label="Code block" disabled={D} active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><CodeIcon className="h-3.5 w-3.5" /></TBtn>
-      <TBtn label="Divider" disabled={D} onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Quote')} disabled={D} active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Code block')} disabled={D} active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><CodeIcon className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Divider')} disabled={D} onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus className="h-3.5 w-3.5" /></TBtn>
       <Sep />
-      {features.link && <TBtn label="Link" disabled={D} active={editor.isActive('link')} onClick={setLink}><LinkIcon className="h-3.5 w-3.5" /></TBtn>}
-      {features.image && <TBtn label="Image" disabled={D} onClick={insertImage}><ImageIcon className="h-3.5 w-3.5" /></TBtn>}
+      {features.link && <TBtn label={t('Link')} disabled={D} active={editor.isActive('link')} onClick={setLink}><LinkIcon className="h-3.5 w-3.5" /></TBtn>}
+      {features.image && <TBtn label={t('Image')} disabled={D} onClick={insertImage}><ImageIcon className="h-3.5 w-3.5" /></TBtn>}
       {features.table && (
-        <TBtn label="Table" disabled={D} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon className="h-3.5 w-3.5" /></TBtn>
+        <TBtn label={t('Table')} disabled={D} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon className="h-3.5 w-3.5" /></TBtn>
       )}
       <Sep />
-      <TBtn label="Undo" disabled={D || !editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}><Undo2 className="h-3.5 w-3.5" /></TBtn>
-      <TBtn label="Redo" disabled={D || !editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}><Redo2 className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Undo')} disabled={D || !editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}><Undo2 className="h-3.5 w-3.5" /></TBtn>
+      <TBtn label={t('Redo')} disabled={D || !editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}><Redo2 className="h-3.5 w-3.5" /></TBtn>
       <span className="ml-auto" />
-      <TBtn label={rawMode ? 'Preview' : 'Raw HTML'} active={rawMode} onClick={onToggleRawMode}>
+      <TBtn label={rawMode ? t('Preview') : t('Raw HTML')} active={rawMode} onClick={onToggleRawMode}>
         {rawMode ? <Eye className="h-3.5 w-3.5" /> : <FileCode className="h-3.5 w-3.5" />}
       </TBtn>
     </div>
@@ -558,7 +561,7 @@ function ColorMenu({
               aria-label={opt.name}
               onClick={() => { onPick(opt.value); setOpen(false); }}
               className={cn(
-                'flex h-7 w-7 items-center justify-center rounded border border-border text-[10px]',
+                'flex h-7 w-7 items-center justify-center rounded border border-border text-xs',
                 current === opt.value && 'ring-2 ring-primary ring-offset-1',
               )}
               style={{ background: opt.value ?? 'transparent' }}
@@ -680,16 +683,16 @@ interface SlashItem {
 }
 
 const SLASH_ITEMS: SlashItem[] = [
-  { key: 'h1', label: 'Heading 1', hint: '# ', run: (e) => e.chain().focus().setNode('heading', { level: 1 }).run() },
-  { key: 'h2', label: 'Heading 2', hint: '## ', run: (e) => e.chain().focus().setNode('heading', { level: 2 }).run() },
-  { key: 'h3', label: 'Heading 3', hint: '### ', run: (e) => e.chain().focus().setNode('heading', { level: 3 }).run() },
-  { key: 'list', label: 'Bullet list', hint: '- ', run: (e) => e.chain().focus().toggleBulletList().run() },
-  { key: 'ordered', label: 'Numbered list', hint: '1. ', run: (e) => e.chain().focus().toggleOrderedList().run() },
-  { key: 'task', label: 'Task list', hint: '[ ]', feature: 'taskList', run: (e) => e.chain().focus().toggleTaskList().run() },
-  { key: 'quote', label: 'Quote', hint: '> ', run: (e) => e.chain().focus().toggleBlockquote().run() },
-  { key: 'code', label: 'Code block', hint: '```', run: (e) => e.chain().focus().toggleCodeBlock().run() },
-  { key: 'divider', label: 'Divider', hint: '---', run: (e) => e.chain().focus().setHorizontalRule().run() },
-  { key: 'table', label: 'Table', feature: 'table', run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+  { key: 'h1', get label() { return t('Heading 1'); }, hint: '# ', run: (e) => e.chain().focus().setNode('heading', { level: 1 }).run() },
+  { key: 'h2', get label() { return t('Heading 2'); }, hint: '## ', run: (e) => e.chain().focus().setNode('heading', { level: 2 }).run() },
+  { key: 'h3', get label() { return t('Heading 3'); }, hint: '### ', run: (e) => e.chain().focus().setNode('heading', { level: 3 }).run() },
+  { key: 'list', get label() { return t('Bullet list'); }, hint: '- ', run: (e) => e.chain().focus().toggleBulletList().run() },
+  { key: 'ordered', get label() { return t('Numbered list'); }, hint: '1. ', run: (e) => e.chain().focus().toggleOrderedList().run() },
+  { key: 'task', get label() { return t('Task list'); }, hint: '[ ]', feature: 'taskList', run: (e) => e.chain().focus().toggleTaskList().run() },
+  { key: 'quote', get label() { return t('Quote'); }, hint: '> ', run: (e) => e.chain().focus().toggleBlockquote().run() },
+  { key: 'code', get label() { return t('Code block'); }, hint: '```', run: (e) => e.chain().focus().toggleCodeBlock().run() },
+  { key: 'divider', get label() { return t('Divider'); }, hint: '---', run: (e) => e.chain().focus().setHorizontalRule().run() },
+  { key: 'table', get label() { return t('Table'); }, feature: 'table', run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
 ];
 
 interface SlashMenuState {

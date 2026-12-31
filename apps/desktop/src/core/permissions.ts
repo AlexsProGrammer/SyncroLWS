@@ -1,4 +1,5 @@
 /** May the user change the open workspace? Checked before every local write. */
+import { t } from '@/i18n';
 import { useSyncStore } from '@/store/syncStore';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 
@@ -17,12 +18,12 @@ export function assertCanMutate(workspaceId?: string): void {
     return; // stores unavailable — fall through (e.g. unit tests)
   }
   if (readonly) {
-    throw new Error('Sync session is read-only. Reconnect to make changes.');
+    throw new Error(t('Sync session is read-only. Reconnect to make changes.'));
   }
   if (role === 'viewer') {
-    throw new Error('You have viewer access only. Ask the workspace owner for editor rights.');
+    throw new Error(t('You have viewer access only. Ask the workspace owner for editor rights.'));
   }
   if (role === 'removed') {
-    throw new Error('This workspace is no longer shared with you. Keep a local copy to edit it.');
+    throw new Error(t('This workspace is no longer shared with you. Keep a local copy to edit it.'));
   }
 }

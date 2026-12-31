@@ -1,3 +1,5 @@
+import { formatNumber } from '@/i18n/format';
+import { reportError } from '@/core/feedback';
 import { localDateKey } from '@/lib/date';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -16,6 +18,8 @@ import { getWorkspaceDB } from '@/core/db';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { CSVImportZone } from './components/CSVImportZone';
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { t } from '@/i18n';
 import { AxisConfigurator, DEFAULT_AXIS_CONFIG } from './components/AxisConfigurator';
 import type { AxisConfig, YSeriesItem } from './components/AxisConfigurator';
 import { buildAggregationQuery, mapToChartPoints, applyLocalPreprocessing } from './utils/aggregationEngine';
@@ -71,7 +75,7 @@ export function MetricChart({ metric }: { metric: MetricSource }): React.ReactEl
 
   const load = useCallback(() => {
     metric.list().then(setPoints, (err: unknown) => {
-      console.error(`[module:analytics] metric "${metric.id}" failed:`, err);
+      reportError(t('A number could not be calculated'), err);
       setFailed(true);
     });
   }, [metric]);
@@ -82,16 +86,16 @@ export function MetricChart({ metric }: { metric: MetricSource }): React.ReactEl
     <div className="flex flex-1 flex-col gap-3 overflow-hidden p-6">
       <h2 className="text-sm font-semibold text-foreground">{metric.label}</h2>
       {failed ? (
-        <p className="text-sm text-destructive">The data could not be read.</p>
+        <p className="text-sm text-destructive">{t('The data could not be read.')}</p>
       ) : points?.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No data yet.</p>
+        <p className="text-sm text-muted-foreground">{t('No data yet.')}</p>
       ) : (
         <div className="min-h-0 flex-1">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={points ?? []}>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-              <XAxis dataKey="x" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
+              <XAxis dataKey="x" tick={{ fontSize: 12 }} />
+              <YAxis tick={{ fontSize: 12 }} />
               <Tooltip />
               <Bar dataKey="y" name={metric.unit} fill="hsl(var(--primary))" />
             </ComposedChart>
@@ -116,6 +120,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
 
   // null = currently loading (block saves); string = JSON of last persisted config
   const lastSavedConfigRef = useRef<string | null>(null);
+  const importRef = useRef<(() => void) | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -135,8 +140,8 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
       setDatasets(rows);
       setLoadError(null);
     } catch (err) {
-      console.error('[module:analytics] Failed to load datasets:', err);
-      setLoadError('Could not load datasets from workspace database.');
+      reportError(t('The data sets could not be loaded'), err);
+      setLoadError(t('Could not load datasets from workspace database.'));
     }
   }, []);
 
@@ -165,7 +170,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
       const [total] = await db.select<{ n: number }[]>(built.countSql, [...built.params]);
       setCutOff(
         (total?.n ?? 0) > built.limit
-          ? `First ${built.limit.toLocaleString('en-US')} of ${total!.n.toLocaleString('en-US')} ${built.mode === 'raw' ? 'rows' : 'groups'}`
+          ? t(built.mode === 'raw' ? 'First {{shown}} of {{total}} rows' : 'First {{shown}} of {{total}} groups', { shown: formatNumber(built.limit), total: formatNumber(total!.n) })
           : null,
       );
 
@@ -177,9 +182,9 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         try {
           setChartPoints(applyLocalPreprocessing(rawRows, axisConfig, headers));
         } catch (preprocessErr) {
-          console.error('[module:analytics] Preprocessing failed:', preprocessErr);
+          reportError(t('The data could not be prepared'), preprocessErr);
           setQueryError(
-            'Preprocessing failed — check your regex pattern for syntax errors.',
+            t('Preprocessing failed — check your regex pattern for syntax errors.'),
           );
         }
       } else {
@@ -188,9 +193,9 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         setChartPoints(mapToChartPoints(rows, axisConfig));
       }
     } catch (err) {
-      console.error('[module:analytics] Aggregation query failed:', err);
+      reportError(t('The chart could not be calculated'), err);
       setQueryError(
-        'Query failed — check your column selection and mapping configuration.',
+        t('Query failed — check your column selection and mapping configuration.'),
       );
     } finally {
       setIsQuerying(false);
@@ -228,7 +233,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
       lastSavedConfigRef.current = JSON.stringify(config);
       setAxisConfig(config);
     } catch (err) {
-      console.error('[module:analytics] Failed to load axis config:', err);
+      reportError(t('The chart settings could not be loaded'), err);
       lastSavedConfigRef.current = JSON.stringify(DEFAULT_AXIS_CONFIG);
       setAxisConfig(DEFAULT_AXIS_CONFIG);
     }
@@ -273,7 +278,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         eventBus.emit('sync:dirty', undefined);
       }
     } catch (err) {
-      console.error('[module:analytics] Failed to persist axis config:', err);
+      reportError(t('The chart settings were not saved'), err);
     }
   }, [toolInstanceId]);
 
@@ -312,20 +317,25 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
   const selectedHeaders = selected ? parseHeaders(selected.headers) : [];
 
   return (
+    <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+    <ToolToolbar
+      instances={{ toolId: 'analytics', instanceId: toolInstanceId }}
+      primaryAction={{ label: t('Import file'), onClick: () => importRef.current?.() }}
+    />
     <div className="flex flex-1 min-h-0 overflow-hidden bg-background">
       {/* ── Sidebar: dataset list ─────────────────────────────────────────── */}
       <aside className="w-60 flex-shrink-0 border-r border-border flex flex-col">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <span className="text-sm font-semibold text-foreground">Datasets</span>
+          <span className="text-sm font-semibold text-foreground">{t('Datasets')}</span>
         </div>
 
         {loadError ? (
           <p className="px-4 py-4 text-xs text-destructive">{loadError}</p>
         ) : datasets.length === 0 ? (
           <p className="px-4 py-6 text-xs text-muted-foreground text-center leading-relaxed">
-            No datasets yet.
+            {t('No datasets yet.')}
             <br />
-            Import a CSV file to get started.
+            {t('Import a CSV file to get started.')}
           </p>
         ) : (
           <ul className="flex-1 overflow-y-auto py-1">
@@ -348,7 +358,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                   >
                     <div className="text-sm font-medium truncate">{ds.name}</div>
                     <div className="text-xs text-muted-foreground mt-0.5">
-                      {ds.row_count.toLocaleString()} rows · {colCount} cols
+                      {formatNumber(ds.row_count)}{' '}{t('rows · {{colCount}} cols', { colCount })}
                     </div>
                   </button>
                 </li>
@@ -362,7 +372,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
           streams the CSV via the Rust command off the UI thread.
         */}
         <div className="border-t border-border py-1">
-          <p className="px-4 py-1 text-sm font-semibold text-foreground">App data</p>
+          <p className="px-4 py-1 text-sm font-semibold text-foreground">{t('App data')}</p>
           {metrics.map((m) => (
             <button
               key={m.id}
@@ -382,7 +392,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         </div>
 
         <div className="border-t border-border p-3">
-          <CSVImportZone onComplete={() => void loadDatasets()} />
+          <CSVImportZone importRef={importRef} onComplete={() => void loadDatasets()} />
         </div>
       </aside>
 
@@ -401,8 +411,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                   {selected.name}
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {selected.row_count.toLocaleString()} rows ·{' '}
-                  {selectedHeaders.length} columns · imported{' '}
+                  {formatNumber(selected.row_count)}{' '}{t('rows · {{count}} columns · imported', { count: selectedHeaders.length })}
                   {localDateKey(new Date(selected.created_at))}
                 </p>
               </div>
@@ -429,13 +438,13 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
               onChange={setAxisConfig}
             />
 
-            {cutOff && <p className="px-6 pt-2 text-xs text-amber-600">{cutOff}</p>}
+            {cutOff && <p className="px-6 pt-2 text-xs text-amber-700 dark:text-amber-400">{cutOff}</p>}
 
             {/* Chart area */}
             <div className="flex-1 overflow-hidden">
               {isQuerying ? (
                 <div className="h-full flex items-center justify-center">
-                  <p className="text-sm text-muted-foreground">Computing…</p>
+                  <p className="text-sm text-muted-foreground">{t('Computing…')}</p>
                 </div>
               ) : queryError !== null ? (
                 <div className="h-full flex items-center justify-center px-8">
@@ -444,13 +453,13 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
               ) : axisConfig.xCol === null || !axisConfig.ySeries.some((s) => s.colId !== null) ? (
                 <div className="h-full flex items-center justify-center">
                   <p className="text-sm text-muted-foreground">
-                    Select at least one Y series metric above to render a chart.
+                    {t('Select at least one Y series metric above to render a chart.')}
                   </p>
                 </div>
               ) : chartPoints.length === 0 ? (
                 <div className="h-full flex items-center justify-center">
                   <p className="text-sm text-muted-foreground">
-                    No data returned for the current selection.
+                    {t('No data returned for the current selection.')}
                   </p>
                 </div>
               ) : (
@@ -460,11 +469,11 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                     margin={{ top: 20, right: 24, bottom: 28, left: 8 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(128,128,128,0.2)" />
-                    <XAxis dataKey="x" tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="x" tick={{ fontSize: 12 }} />
                     <YAxis
                       yAxisId="primary"
                       orientation="left"
-                      tick={{ fontSize: 11 }}
+                      tick={{ fontSize: 12 }}
                     />
                     <Tooltip />
                     <Legend />
@@ -521,14 +530,15 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
           <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center px-8">
             <p className="text-sm text-muted-foreground">
               {datasets.length === 0
-                ? 'Use the import button to load a CSV file.'
-                : 'Select a dataset from the sidebar.'}
+                ? t('Use the import button to load a CSV file.')
+                : t('Select a dataset from the sidebar.')}
             </p>
           </div>
         )}
           </>
         )}
       </main>
+    </div>
     </div>
   );
 }

@@ -15,14 +15,19 @@ import { Input } from '@/ui/components/input';
 import { Badge } from '@/ui/components/badge';
 import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import { ProjectPage } from './ProjectPage';
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { EmptyState } from '@/ui/components/EmptyState';
+import { promptText } from '@/ui/components/ConfirmDialog';
+import { run, reportError } from '@/core/feedback';
+import { applyFilters, useFilters } from '@/core/filters';
+import { useCurrentList } from '@/store/detailStore';
+import { useContextStore } from '@/store/contextStore';
+import { formatDate } from '@/i18n/format';
+import { t } from '@/i18n';
 import type { ProjectAspectData } from '@syncrohws/shared-types';
 
-const STATUS_LABEL: Record<ProjectAspectData['status'], string> = {
-  active: 'Active',
-  on_hold: 'On hold',
-  completed: 'Completed',
-  archived: 'Archived',
-};
+const statusLabel = (status: ProjectAspectData['status']): string =>
+  ({ active: t('Active'), on_hold: t('On hold'), completed: t('Completed'), archived: t('Archived') })[status];
 
 const STATUS_COLOR: Record<ProjectAspectData['status'], string> = {
   active: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
@@ -35,11 +40,10 @@ function dataOf(item: AspectWithCore): Partial<ProjectAspectData> {
   return item.aspect.data as Partial<ProjectAspectData>;
 }
 
-export function ProjectsView(): React.ReactElement {
+export function ProjectsView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
   const [items, setItems] = useState<AspectWithCore[]>([]);
-  const [filter, setFilter] = useState<ProjectAspectData['status'] | 'all'>('all');
-  const [newTitle, setNewTitle] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [filters, setFilters] = useFilters(toolInstanceId ?? 'projects');
+  const [sort, setSort] = useState('manual');
   const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -51,8 +55,11 @@ export function ProjectsView(): React.ReactElement {
   }, []);
 
   const reload = useCallback(async (): Promise<void> => {
-    const rows = await listByAspect('project');
-    setItems(rows);
+    try {
+      setItems(await listByAspect('project'));
+    } catch (err) {
+      reportError(t("The projects couldn't be loaded. Please try again."), err);
+    }
   }, []);
 
   useEffect(() => {
@@ -62,29 +69,35 @@ export function ProjectsView(): React.ReactElement {
   useEntityEvents(reload, { aspectType: 'project' });
 
   const filtered = useMemo(() => {
-    if (filter === 'all') return items;
-    return items.filter((i) => (dataOf(i).status ?? 'active') === filter);
-  }, [items, filter]);
+    const found = applyFilters(items, filters, (i) => ({
+      text: `${i.core.title} ${i.core.description}`,
+      tags: i.core.tags,
+      status: dataOf(i).status ?? 'active',
+      date: dataOf(i).due_date,
+    }));
+    return sort === 'title' ? [...found].sort((a, b) => a.core.title.localeCompare(b.core.title)) : found;
+  }, [items, filters, sort]);
+  useCurrentList(filtered.map((i) => i.core.id));
 
   async function handleCreate(): Promise<void> {
-    const title = newTitle.trim();
-    if (!title || creating) return;
-    setCreating(true);
-    try {
-      await createEntity({
-        core: { title, icon: 'project', color: '#6366f1' },
-        aspects: [
-          {
-            aspect_type: 'project',
-            data: { status: 'active', due_date: null, owner_label: '', milestones: [] },
-          },
-        ],
-      });
-      setNewTitle('');
-    } finally {
-      setCreating(false);
-    }
+    const title = (await promptText({ title: t('New project'), confirm: t('Create') }))?.trim();
+    if (!title) return;
+    await run(
+      () =>
+        createEntity({
+          core: { title, icon: 'project', color: '#4f46e5' },
+          aspects: [{ aspect_type: 'project', data: { status: 'active', due_date: null, owner_label: '', milestones: [] } }],
+        }),
+      { error: t("The project couldn't be created. Please try again.") },
+    );
   }
+
+  // “New” on a project page puts the entry into that project.
+  const shown = openId && items.some((i) => i.core.id === openId) ? openId : null;
+  useEffect(() => {
+    useContextStore.setState({ projectId: shown });
+    return () => useContextStore.setState({ projectId: null });
+  }, [shown]);
 
   // A deleted project has no page.
   if (openId && items.some((i) => i.core.id === openId)) {
@@ -97,40 +110,25 @@ export function ProjectsView(): React.ReactElement {
 
   return (
     <div className="flex h-full flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-        <Input
-          value={newTitle}
-          onChange={(e) => setNewTitle(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void handleCreate();
-          }}
-          placeholder="New project name…"
-          className="h-9 max-w-sm"
-        />
-        <Button size="sm" onClick={() => void handleCreate()} disabled={!newTitle.trim() || creating}>
-          Create
-        </Button>
+      <ToolToolbar
+        instances={{ toolId: 'projects', instanceId: toolInstanceId }}
+        filters={{
+          value: filters,
+          onChange: setFilters,
+          text: true,
+          tags: items.flatMap((i) => i.core.tags),
+          status: (['active', 'on_hold', 'completed', 'archived'] as const).map((id) => ({ id, label: statusLabel(id) })),
+          date: true,
+        }}
+        sort={{ value: sort, onChange: setSort, options: [{ id: 'manual', label: t('Default') }, { id: 'title', label: t('Title') }] }}
+        primaryAction={{ label: t('Project'), onClick: () => void handleCreate() }}
+      />
 
-        <div className="ml-auto flex items-center gap-1">
-          {(['all', 'active', 'on_hold', 'completed', 'archived'] as const).map((s) => (
-            <Button
-              key={s}
-              size="sm"
-              variant={filter === s ? 'default' : 'ghost'}
-              onClick={() => setFilter(s)}
-              className="h-7 px-2 text-xs"
-            >
-              {s === 'all' ? 'All' : STATUS_LABEL[s]}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-3">
-        {filtered.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-            No projects yet.
-          </div>
+      <div className="flex flex-1 flex-col overflow-y-auto p-3">
+        {items.length === 0 ? (
+          <EmptyState text={t('A project collects tasks, notes, events, files and time in one place.')} action={t('Create a project')} onAction={() => void handleCreate()} />
+        ) : filtered.length === 0 ? (
+          <EmptyState text={t('No results for these filters.')} />
         ) : (
           <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((item) => {
@@ -156,10 +154,10 @@ export function ProjectsView(): React.ReactElement {
                         style={{ backgroundColor: item.core.color }}
                       />
                       <div className="flex-1 truncate font-medium">
-                        {item.core.title || 'Untitled Project'}
+                        {item.core.title || t('Untitled Project')}
                       </div>
-                      <Badge variant="outline" className={`shrink-0 text-[10px] ${STATUS_COLOR[status]}`}>
-                        {STATUS_LABEL[status]}
+                      <Badge variant="outline" className={`shrink-0 text-xs ${STATUS_COLOR[status]}`}>
+                        {statusLabel(status)}
                       </Badge>
                     </div>
                     {item.core.description && (
@@ -167,12 +165,12 @@ export function ProjectsView(): React.ReactElement {
                         {item.core.description}
                       </div>
                     )}
-                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       {data.owner_label && <span className="truncate">{data.owner_label}</span>}
-                      {due && <span>· due {due.toLocaleDateString()}</span>}
+                      {due && <span>· {t('due {{day}}', { day: formatDate(due) })}</span>}
                       {milestones.length > 0 && (
                         <span>
-                          · {done}/{milestones.length} milestones
+                          · {t('{{done}}/{{total}} milestones', { done, total: milestones.length })}
                         </span>
                       )}
                     </div>

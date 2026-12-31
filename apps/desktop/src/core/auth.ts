@@ -8,6 +8,7 @@
  * Personal-mode profiles never invoke this module — they keep using the
  * Phase H pairing flow (auth.devices.pair → device JWT in syncStore).
  */
+import { t } from '@/i18n';
 import { useSyncStore } from '@/store/syncStore';
 import { useProfileStore } from '@/store/profileStore';
 import { eventBus } from '@/core/events';
@@ -77,7 +78,7 @@ async function postAuthed<T>(
   });
   if (res.status === 401) {
     eventBus.emit('auth:expired', { reason: 'rejected' });
-    throw new Error('Authentication expired.');
+    throw new Error(t('Authentication expired.'));
   }
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
@@ -103,8 +104,8 @@ export async function login(
   email: string,
   password: string,
 ): Promise<LoginResult> {
-  if (!serverUrl) throw new Error('Server URL is required.');
-  if (!email || !password) throw new Error('Email and password are required.');
+  if (!serverUrl) throw new Error(t('Server URL is required.'));
+  if (!email || !password) throw new Error(t('Email and password are required.'));
   const urlError = getServerUrlError(serverUrl);
   if (urlError) throw new Error(urlError);
 
@@ -120,7 +121,7 @@ export async function login(
   }>(serverUrl, 'auth.login', { email, password });
 
   if (!data?.token || !data?.user?.id) {
-    throw new Error('Malformed login response.');
+    throw new Error(t('Malformed login response.'));
   }
 
   const result: LoginResult = {
@@ -165,10 +166,10 @@ export async function changePassword(
   signOutOtherDevices = true,
 ): Promise<void> {
   const { syncUrl, userToken } = useSyncStore.getState();
-  if (!syncUrl) throw new Error('Server URL not configured.');
-  if (!userToken) throw new Error('Not signed in.');
+  if (!syncUrl) throw new Error(t('Server URL not configured.'));
+  if (!userToken) throw new Error(t('Not signed in.'));
   if (newPassword.length < MIN_PASSWORD_LENGTH) {
-    throw new Error(`New password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+    throw new Error(t('New password must be at least {{MIN_PASSWORD_LENGTH}} characters.', { MIN_PASSWORD_LENGTH }));
   }
 
   const data = await postAuthed<{
@@ -180,7 +181,7 @@ export async function changePassword(
     keepDeviceId: useSyncStore.getState().deviceId || undefined,
   });
 
-  if (!data?.token) throw new Error('Malformed change-password response.');
+  if (!data?.token) throw new Error(t('Malformed change-password response.'));
 
   // Refresh the stored token + clear must-change-password flag.
   const s = useSyncStore.getState();

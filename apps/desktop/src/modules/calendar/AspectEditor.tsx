@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { CalendarEventAspectData } from '@syncrohws/shared-types';
@@ -45,12 +46,12 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
   return (
     <div className="flex flex-col gap-3 p-4">
       <div className="flex items-center justify-between">
-        <label className="text-sm font-medium">All-day</label>
+        <label className="text-sm font-medium">{t('All-day')}</label>
         <Switch checked={times.all_day} onCheckedChange={setAllDay} />
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Start</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Start')}</label>
         <Input
           type={times.all_day ? 'date' : 'datetime-local'}
           value={times.all_day ? times.start : toLocalInput(times.start)}
@@ -60,7 +61,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">End</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('End')}</label>
         <Input
           type={times.all_day ? 'date' : 'datetime-local'}
           // The stored end of an all-day event is the day after the last one.
@@ -71,7 +72,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Location</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Location')}</label>
         <Input
           value={data.location ?? ''}
           onChange={(e) => onChange({ location: e.target.value })}
@@ -80,18 +81,18 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Recurrence (RRULE)</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Recurrence (RRULE)')}</label>
         <Input
           value={data.recurrence_rule ?? ''}
           onChange={(e) => onChange({ recurrence_rule: e.target.value || null })}
-          placeholder="FREQ=WEEKLY;BYDAY=MO,WE,FR"
+          placeholder={t('FREQ=WEEKLY;BYDAY=MO,WE,FR')}
           className="h-9 font-mono text-xs"
         />
       </div>
 
       <div className="pt-2 border-t border-border">
         <Button variant="destructive" size="sm" onClick={onRemove}>
-          Remove calendar aspect
+          {t('Remove calendar aspect')}
         </Button>
       </div>
     </div>

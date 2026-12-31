@@ -1,3 +1,6 @@
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
+import { toolName } from '@/i18n/labels';
 import { create } from 'zustand';
 import { getDB, loadWorkspaceDB, closeWorkspaceDB, setProfileSetting, getProfileSetting, executeWriteAtomic } from '@/core/db';
 import { eventBus } from '@/core/events';
@@ -60,6 +63,8 @@ interface WorkspaceActions {
     icon?: string;
     color?: string;
     parent_id?: string | null;
+    /** Tool ids to start with; all of them if left out. */
+    tools?: string[];
   }) => Promise<Workspace>;
   /** Switch to an existing workspace by ID. */
   switchWorkspace: (id: string) => Promise<void>;
@@ -149,15 +154,18 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
 
         // Auto-seed default tools into the new workspace
         try {
-          const tools = getAllTools();
+          const tools = data.tools
+            ? data.tools.flatMap((toolId) => getAllTools().find((tool) => tool.id === toolId) ?? [])
+            : getAllTools();
           let firstInstanceId = '';
           for (let i = 0; i < tools.length; i++) {
             const tool = tools[i]!;
             const instanceId = await createToolInstance({
               toolId: tool.id,
-              name: tool.name,
+              name: toolName(tool.id, tool.name),
               description: tool.manifest?.description,
               sortOrder: i,
+              shortcut: tool.shortcut,
             });
             if (i === 0) firstInstanceId = instanceId;
           }
@@ -180,7 +188,7 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
     switchWorkspace: async (id: string) => {
       const ws = get().workspaces.find((w) => w.id === id);
       if (!ws) {
-        console.error(`[workspace] cannot switch — workspace ${id} not found`);
+        reportError(t('The workspace was not found'), new Error(`[workspace] cannot switch — workspace ${id} not found`));
         return;
       }
 
@@ -200,7 +208,7 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
         void get().loadWorkspaceTools();
         eventBus.emit('workspace:switched', { id, name: ws.name });
       } catch (err) {
-        console.error('[workspace] failed to switch:', err);
+        reportError(t('The workspace could not be opened'), err);
         set({ loading: false });
       }
     },
@@ -449,7 +457,7 @@ export function buildSidebarTree(
   if (hasShared && sharedOrphans.length > 0) {
     const synthetic: Workspace = {
       id: SHARED_VIRTUAL_PARENT_ID,
-      name: 'Shared with me',
+      name: t('Shared with me'),
       description: '',
       icon: 'folder-group',
       color: '#64748b',

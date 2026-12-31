@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { invoke } from '@tauri-apps/api/core';
@@ -123,7 +125,7 @@ export const useProfileStore = create<ProfileState & ProfileActions>()(
       setActiveProfile: async (id: string) => {
         const exists = get().profiles.some((p) => p.id === id);
         if (!exists) {
-          console.error(`[profile] cannot switch — profile ${id} not found`);
+          reportError(t('The profile was not found'), new Error(`[profile] cannot switch — profile ${id} not found`));
           return;
         }
         // Only skip if both the ID matches AND the DB is already loaded.
@@ -181,9 +183,9 @@ export const useProfileStore = create<ProfileState & ProfileActions>()(
 
           console.log(`[profile] switched to: ${id}`);
         } catch (err) {
-          console.error('[profile] switch failed:', err);
+          reportError(t('The profile could not be opened'), err);
           eventBus.emit('notification:show', {
-            title: 'Profile switch failed',
+            title: t('Profile switch failed'),
             body: err instanceof Error ? err.message : String(err),
             type: 'error',
           });
@@ -224,7 +226,7 @@ export const useProfileStore = create<ProfileState & ProfileActions>()(
 
       removeProfile: async (id, options) => {
         if (id === get().activeProfileId) {
-          throw new Error('Switch to another profile before deleting this one.');
+          throw new Error(t('Switch to another profile before deleting this one.'));
         }
         if (options?.backup) {
           const now = new Date();

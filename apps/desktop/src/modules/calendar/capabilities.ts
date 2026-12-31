@@ -1,3 +1,5 @@
+import { formatTime } from '@/i18n/format';
+import { t } from '@/i18n';
 import { RRule, rrulestr } from 'rrule';
 import type { ToolCapabilities } from '@/registry/capabilities';
 import { createEntity, listByAspect, updateAspect } from '@/core/entityStore';
@@ -30,11 +32,11 @@ function onDay(data: Partial<CalendarEventAspectData>, day: string): EventTimes 
 }
 
 const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  formatTime(iso);
 
 export const capabilities: ToolCapabilities = {
   quickCreate: {
-    label: 'Event',
+    get label() { return t('Event'); },
     aspectType: 'calendar_event',
     create: async (text, ctx) => {
       const tool_instance_id = await resolveToolInstance('calendar', ctx.toolInstanceId);
@@ -52,7 +54,7 @@ export const capabilities: ToolCapabilities = {
 
   calendarSource: {
     id: 'events',
-    label: 'Events',
+    get label() { return t('Events'); },
     color: '#3b82f6',
     defaultOn: true,
     // Time blocks of tasks are shown by the tasks.
@@ -93,10 +95,10 @@ export const capabilities: ToolCapabilities = {
       return [
         {
           id: `event-${row.aspect.id}`,
-          section: 'Events',
+          section: t('Events'),
           order: times.all_day ? 10 : 11,
-          title: row.core.title || 'Untitled event',
-          subtitle: times.all_day ? 'All day' : `${clock(times.start)} – ${clock(times.end)}`,
+          title: row.core.title || t('Untitled event'),
+          subtitle: times.all_day ? t('All day') : `${clock(times.start)} – ${clock(times.end)}`,
           entityId: row.core.id,
           aspectType: 'calendar_event' as const,
         },

@@ -7,7 +7,6 @@ import { eventBus } from '@/core/events';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
 import {
   listByAspect,
-  softDeleteEntity,
   updateAspect,
   updateCore,
 } from '@/core/entityStore';
@@ -17,8 +16,7 @@ import { startOfLocalDay } from '@/lib/date';
 import { secondsSince, useNow } from '@/lib/useNow';
 import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/ui/components/tabs';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/ui/components/tooltip';
+import { Tabs, TabsContent } from '@/ui/components/tabs';
 import { ProjectChip, ProjectSelect, SharedNotice } from '@/ui/components/ProjectPicker';
 import { useProjects } from '@/ui/hooks/useProjects';
 import { VirtualList } from '@/ui/components/VirtualList';
@@ -26,6 +24,15 @@ import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';
 import { ManualEntryForm } from './ManualEntryForm';
 import { TimeTrackerReports } from './TimeTrackerReports';
+import { deleteWithUndo } from '@/core/trash';
+import { run, reportError } from '@/core/feedback';
+import { applyFilters, useFilters, isFiltered } from '@/core/filters';
+import { useCurrentList } from '@/store/detailStore';
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { IconButton } from '@/ui/components/IconButton';
+import { Pencil, Play, Square, Trash2 } from 'lucide-react';
+import { formatDate, formatTime } from '@/i18n/format';
+import { t } from '@/i18n';
 import { formatDuration, toItem, type TimeLogItem, type TimeLogPayload } from './timeLog';
 import { ForecastPredictor } from '@/ui/components/ForecastPredictor';
 
@@ -33,16 +40,6 @@ export { formatDuration };
 export type { TimeLogItem, TimeLogPayload };
 
 const PAGE = 50;
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
-}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -65,6 +62,15 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
   const isTracking = running !== null;
   const now = useNow(isTracking);
   const elapsed = running ? secondsSince(running.start, now) : 0;
+  const [tab, setTab] = useState('timer');
+  const [filters, setFilters] = useFilters(toolInstanceId ?? 'time-tracker');
+  const shownLogs = applyFilters(logs, filters, (log) => ({
+    text: log.payload.description,
+    tags: log.tags,
+    project: log.projectId,
+    date: log.payload.start,
+  }));
+  useCurrentList(shownLogs.map((log) => log.id));
 
   // ── Load logs ─────────────────────────────────────────────────────────────
 
@@ -79,7 +85,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
       const todays = await listByAspect('time_log', { ...scope, from: startOfLocalDay().toISOString() });
       setToday(todays.map(toItem));
     } catch (err) {
-      console.error('[time-tracker] load failed:', err);
+      reportError(t("The time logs couldn't be loaded. Please try again."), err);
     }
   }, [toolInstanceId, shown]);
 
@@ -111,36 +117,26 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
   // ── Start and stop ────────────────────────────────────────────────────────
 
   const startTracking = useCallback(async (): Promise<void> => {
-    try {
-      await useTimerStore.getState().start({
-        title: activeDesc,
-        windowTitle: currentWindow === '—' ? '' : currentWindow,
-        toolInstanceId,
-        projectId: activeProject ?? undefined,
-      });
-      setActiveDesc('');
-    } catch (err) {
-      console.error('[time-tracker] start failed:', err);
-    }
+    const started = await run(
+      () =>
+        useTimerStore.getState().start({
+          title: activeDesc,
+          windowTitle: currentWindow === '—' ? '' : currentWindow,
+          toolInstanceId,
+          projectId: activeProject ?? undefined,
+        }),
+      { error: t("The timer couldn't be started. Please try again.") },
+    );
+    if (started) setActiveDesc('');
   }, [currentWindow, activeDesc, activeProject, toolInstanceId]);
 
   const stopTracking = useCallback(async (): Promise<void> => {
-    try {
-      await useTimerStore.getState().stop();
-    } catch (err) {
-      console.error('[time-tracker] stop failed:', err);
-    }
+    await run(() => useTimerStore.getState().stop(), { error: t("The timer couldn't be stopped. Please try again."), retry: true });
   }, []);
 
   // ── Delete log ────────────────────────────────────────────────────────────
 
-  const deleteLog = useCallback(async (coreId: string) => {
-    try {
-      await softDeleteEntity(coreId);
-    } catch (err) {
-      console.error('[time-tracker] delete failed:', err);
-    }
-  }, []);
+  const deleteLog = useCallback((coreId: string) => deleteWithUndo(coreId, 'time_log'), []);
 
   // ── Update log (inline edit: billable, project, description) ──────────────
 
@@ -161,7 +157,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
         setEditingId(null);
         await loadLogs();
       } catch (err) {
-        console.error('[time-tracker] update failed:', err);
+        reportError(t("The time log couldn't be saved. Please try again."), err);
       }
     },
     [loadLogs],
@@ -185,28 +181,34 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
 
   return (
     <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-      <Tabs defaultValue="timer" className="flex flex-1 flex-col overflow-hidden">
-        <div className="flex items-center justify-between border-b border-border px-4 pt-3 pb-0">
-          <TabsList className="h-9">
-            <TabsTrigger value="timer" className="text-xs">Timer</TabsTrigger>
-            <TabsTrigger value="manual" className="text-xs">Manual Entry</TabsTrigger>
-            <TabsTrigger value="reports" className="text-xs">Reports</TabsTrigger>
-          </TabsList>
-
-          <div className="flex items-center gap-3 pr-1 text-xs text-muted-foreground">
-            <span>Today: <strong className="text-foreground">{formatDuration(todayStats.totalSeconds)}</strong></span>
-            {todayStats.billableSeconds > 0 && (
-              <span>Billable: <strong className="text-green-500">{formatDuration(todayStats.billableSeconds)}</strong></span>
-            )}
-            <span>{todayStats.count} entries</span>
-          </div>
-        </div>
+      <ToolToolbar
+        instances={{ toolId: 'time-tracker', instanceId: toolInstanceId }}
+        views={{
+          value: tab,
+          onChange: setTab,
+          options: [
+            { id: 'timer', label: t('Timer') },
+            { id: 'manual', label: t('Manual entry') },
+            { id: 'reports', label: t('Reports') },
+          ],
+        }}
+        filters={tab === 'timer' ? { value: filters, onChange: setFilters, text: true, tags: logs.flatMap((l) => l.tags), project: true, date: true } : undefined}
+        primaryAction={{ label: t('Time entry'), onClick: () => setTab('manual') }}
+      />
+      <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col overflow-hidden">
+        <p className="flex justify-end gap-3 px-4 pt-2 text-xs text-muted-foreground">
+          <span>{t('Today: {{time}}', { time: formatDuration(todayStats.totalSeconds) })}</span>
+          {todayStats.billableSeconds > 0 && (
+            <span>{t('Billable: {{time}}', { time: formatDuration(todayStats.billableSeconds) })}</span>
+          )}
+          <span>{t('{{count}} entries', { count: todayStats.count })}</span>
+        </p>
 
         {/* ── Timer Tab ──────────────────────────────────────────────── */}
         <TabsContent value="timer" className="data-[state=active]:flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4">
           <section className="rounded-lg border border-border bg-card px-4 py-3">
-            <p className="mb-1 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-              Active Window
+            <p className="mb-1 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+              {t('Active window')}
             </p>
             <p className="truncate font-mono text-sm text-foreground">{currentWindow}</p>
           </section>
@@ -254,27 +256,20 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
                   className={
                     isTracking
                       ? 'min-w-[80px] bg-destructive text-destructive-foreground hover:bg-destructive/90'
-                      : 'min-w-[80px] bg-green-600 text-white hover:bg-green-700'
+                      : 'min-w-[80px] bg-green-700 text-white hover:bg-green-800'
                   }
                 >
-                  {isTracking ? (
-                    <span className="flex items-center gap-1.5">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1" /></svg>
-                      Stop
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-1.5">
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21" /></svg>
-                      Start
-                    </span>
-                  )}
+                  <span className="flex items-center gap-1.5">
+                    {isTracking ? <Square className="h-4 w-4 fill-current" aria-hidden /> : <Play className="h-4 w-4 fill-current" aria-hidden />}
+                    {isTracking ? t('Stop') : t('Start')}
+                  </span>
                 </Button>
               </div>
             </div>
 
             {isTracking && (
               <p className="mt-2 truncate text-xs text-muted-foreground">
-                Tracking: {running?.title}
+                {t('Tracking: {{title}}', { title: running?.title })}
               </p>
             )}
           </section>
@@ -282,17 +277,19 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
           <section className="flex min-h-0 flex-1 flex-col gap-2">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
-                Recent Time Logs
+                {t('Recent time logs')}
               </p>
             </div>
 
-            {logs.length === 0 ? (
+            {shownLogs.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                No time logs yet — start tracking above or add a manual entry
+                {isFiltered(filters) && logs.length > 0
+                  ? t('No results for these filters.')
+                  : t('No time logs yet. Start the timer above or add a manual entry.')}
               </p>
             ) : (
                             <VirtualList
-                items={logs}
+                items={shownLogs}
                 rowHeight={editingId ? 132 : 64}
                 getKey={(log) => log.aspectId}
                 onScroll={onScroll}
@@ -351,7 +348,8 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
             type="text"
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
-            placeholder="Description"
+            placeholder={t('Description')}
+            aria-label={t('Description')}
             className="rounded border border-border bg-background px-2 py-1.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           />
           <div className="flex items-center gap-2">
@@ -365,12 +363,12 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
                 onChange={(e) => setBillable(e.target.checked)}
                 className="rounded"
               />
-              Billable
+              {t('Billable')}
             </label>
           </div>
           <div className="flex items-center gap-2 justify-end">
             <Button variant="ghost" size="sm" onClick={onCancelEdit} className="h-7 text-xs">
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button
               size="sm"
@@ -382,7 +380,7 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
                 })
               }
             >
-              Save
+              {t('Save')}
             </Button>
           </div>
         </div>
@@ -400,7 +398,7 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
     <div className="group flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm transition-colors hover:border-border/80">
       <div
         className={`h-8 w-1 shrink-0 rounded-full ${payload.billable ? 'bg-green-500' : 'bg-muted'}`}
-        title={payload.billable ? 'Billable' : 'Non-billable'}
+        title={payload.billable ? t('Billable') : t('Not billable')}
       />
 
       <div
@@ -410,10 +408,10 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
         <div className="flex items-center gap-2">
           <p className="truncate font-medium text-foreground">{payload.description}</p>
           {payload.manual && (
-            <Badge variant="outline" className="h-4 text-[10px] px-1">Manual</Badge>
+            <Badge variant="outline" className="px-1 text-xs">{t('Manual')}</Badge>
           )}
           {payload.billable && (
-            <Badge variant="secondary" className="h-4 text-[10px] px-1 bg-green-500/10 text-green-500">$</Badge>
+            <Badge variant="secondary" className="bg-green-500/10 px-1 text-xs text-green-800 dark:text-green-300">{t('Billable')}</Badge>
           )}
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -426,50 +424,21 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
         <p className="font-mono text-xs font-medium text-foreground">
           {payload.duration_seconds != null
             ? formatDuration(payload.duration_seconds)
-            : 'in progress'}
+            : t('in progress')}
         </p>
-        <p className="text-[11px] text-muted-foreground">
-          {formatDate(payload.start)} {formatTime(payload.start)}
+        <p className="text-xs text-muted-foreground">
+          {formatDate(payload.start, { month: 'short', day: 'numeric' })} {formatTime(payload.start)}
           {payload.end ? ` → ${formatTime(payload.end)}` : ''}
         </p>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-        <TooltipProvider delayDuration={300}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={onEdit}
-                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-              >
-                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                </svg>
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top"><p>Edit</p></TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-
-        <TooltipProvider delayDuration={300}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => void onDelete(log.id)}
-                className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-              >
-                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6" />
-                  <path d="M10 11v6" />
-                  <path d="M14 11v6" />
-                </svg>
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top"><p>Delete</p></TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+      <div className="flex shrink-0 items-center gap-1">
+        <IconButton label={t('Edit')} onClick={onEdit}>
+          <Pencil className="h-3.5 w-3.5" aria-hidden />
+        </IconButton>
+        <IconButton label={t('Delete')} className="hover:text-destructive" onClick={() => void onDelete(log.id)}>
+          <Trash2 className="h-3.5 w-3.5" aria-hidden />
+        </IconButton>
       </div>
     </div>
     </EntityRowContextMenu>

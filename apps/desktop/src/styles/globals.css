@@ -15,11 +15,11 @@
     --secondary: 210 40% 96%;
     --secondary-foreground: 222.2 47.4% 11.2%;
     --muted: 210 40% 96%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted-foreground: 215.4 16.3% 43%;
     --accent: 210 40% 96%;
     --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 72% 46%;
+    --destructive-foreground: 0 0% 100%;
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 222.2 84% 4.9%;
@@ -41,8 +41,8 @@
     --muted-foreground: 215 20.2% 65.1%;
     --accent: 217.2 32.6% 17.5%;
     --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 80% 68%;
+    --destructive-foreground: 222.2 84% 4.9%;
     --border: 217.2 32.6% 17.5%;
     --input: 217.2 32.6% 17.5%;
     --ring: 212.7 26.8% 83.9%;
@@ -66,6 +66,25 @@
   textarea {
     -webkit-user-select: text;
     user-select: text;
+  }
+}
+
+/* ── Keyboard focus and motion ─────────────────────────────────────────────── */
+
+/* Always visible for the keyboard, also where a component draws none. */
+:focus-visible {
+  outline: 2px solid hsl(var(--ring)) !important;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -416,7 +435,7 @@ html {
 .rich-text-editor th,
 .rich-text-editor td {
   border: 1px solid hsl(var(--border));
-  padding: 0.4rem 0.6rem;
+  padding: 0.4rem 0.75rem;
   text-align: left;
   min-width: 60px;
 }
@@ -538,7 +557,7 @@ html {
 /* Events */
 .calendar-wrapper .fc-event {
   border-radius: 0.25rem;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   padding: 1px 4px;
   cursor: pointer;
   transition: opacity 0.15s;
@@ -553,7 +572,7 @@ html {
   border-color: hsl(var(--border) / 0.5);
 }
 .calendar-wrapper .fc-timegrid-slot-label {
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   color: hsl(var(--muted-foreground));
 }
 
@@ -586,7 +605,7 @@ html {
 /* More-events link */
 .calendar-wrapper .fc-more-link {
   color: hsl(var(--primary));
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
 }
 

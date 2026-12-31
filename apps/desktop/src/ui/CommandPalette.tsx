@@ -9,8 +9,20 @@ import { getToolByEntityType, getAllAspectPlugins } from '@/registry/ToolRegistr
 import { getEntities, getEntity } from '@/core/entityStore';
 import type { AspectType, BaseEntity, HybridEntity } from '@syncrohws/shared-types';
 import { getBucketSummary, getProjectTotals } from '@/core/time/metrics';
+import { Dialog, DialogContent, DialogTitle } from '@/ui/components/dialog';
+import { getActions, getQuickCreators, runAction } from '@/registry/capabilities';
+import { useWorkspaceStore } from '@/store/workspaceStore';
+import { useTimerStore } from '@/store/timerStore';
+import { useNav } from '@/store/navStore';
+import { run, reportError } from '@/core/feedback';
+import { createFromText } from '@/ui/shell/QuickCreate';
+import { useShortcutHelp } from '@/ui/ShortcutHelp';
+import { t } from '@/i18n';
+import { aspectLabel } from '@/i18n/labels';
 
 const SEARCH_DELAY_MS = 150;
+const HEADING = 'mb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted-foreground';
+const ITEM = 'flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-accent aria-selected:bg-accent';
 
 interface SearchResult {
   entity: HybridEntity;
@@ -56,7 +68,8 @@ export function CommandPalette(): React.ReactElement {
       void getEntity(id).then((h) => {
         if (!h) return;
         setCurrentEntityId(h.core.id);
-        setCurrentEntityTitle(h.core.title || 'Untitled');
+        setCurrentEntityTitle(h.core.title || t('Untitled'));
+        setCurrent(h);
         setCurrentEntityTypes(h.aspects.map((a) => a.aspect_type));
       });
     };
@@ -66,14 +79,20 @@ export function CommandPalette(): React.ReactElement {
     };
   }, []);
 
-  // Also close on Escape
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  const close = (): void => {
+    setOpen(false);
+    setQuery('');
+  };
+  /** Close first, so that what the command opens keeps the focus. */
+  const perform = (command: () => void): void => {
+    close();
+    setTimeout(command, 0);
+  };
+  const workspaces = useWorkspaceStore((s) => s.workspaces);
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  const tools = useWorkspaceStore((s) => s.workspaceTools);
+  const running = useTimerStore((s) => s.running);
+  const [current, setCurrent] = useState<HybridEntity | null>(null);
 
   /** Only the answer to the newest search is shown. */
   const latest = useRef(0);
@@ -81,7 +100,8 @@ export function CommandPalette(): React.ReactElement {
   const search = useCallback(async (q: string): Promise<void> => {
     const seq = ++latest.current;
     const trimmed = q.trim();
-    if (!trimmed) {
+    // `>` asks for actions only.
+    if (!trimmed || trimmed.startsWith('>')) {
       setResults([]);
       setAnalyticsCards([]);
       return;
@@ -98,9 +118,9 @@ export function CommandPalette(): React.ReactElement {
           const cards: AnalyticsCard[] = [
             {
               id: 'ti-total',
-              label: 'Total Hours (30 days)',
+              label: t('Total hours (30 days)'),
               value: `${(totalSec / 3600).toFixed(1)} h`,
-              sub: `${buckets.reduce((s, b) => s + b.entry_count, 0)} sessions across all buckets`,
+              sub: t('{{count}} sessions in all categories', { count: buckets.reduce((s, b) => s + b.entry_count, 0) }),
               icon: Clock,
             },
             ...buckets.map((b) => {
@@ -110,7 +130,7 @@ export function CommandPalette(): React.ReactElement {
                 id: `ti-${b.bucket}`,
                 label,
                 value: `${(b.total_seconds / 3600).toFixed(1)} h`,
-                sub: `${b.entry_count} sessions`,
+                sub: t('{{count}} sessions', { count: b.entry_count }),
                 icon: Tag,
               } satisfies AnalyticsCard;
             }),
@@ -122,23 +142,23 @@ export function CommandPalette(): React.ReactElement {
           const cards: AnalyticsCard[] = [
             {
               id: 'st-total',
-              label: 'Total Hours (30 days)',
+              label: t('Total hours (30 days)'),
               value: `${(totalSec / 3600).toFixed(1)} h`,
-              sub: `${projects.length} project${projects.length !== 1 ? 's' : ''} tracked`,
+              sub: t('{{count}} projects tracked', { count: projects.length }),
               icon: BarChart2,
             },
             ...projects.slice(0, 8).map((p) => ({
               id: `st-${p.project}`,
-              label: p.project || '(No project)',
+              label: p.project || t('(No project)'),
               value: `${(p.total_seconds / 3600).toFixed(1)} h`,
-              sub: `${p.entry_count} sessions · ${(p.billable_ratio * 100).toFixed(0)}% billable`,
+              sub: t('{{count}} sessions · {{percent}}% billable', { count: p.entry_count, percent: (p.billable_ratio * 100).toFixed(0) }),
               icon: BarChart2,
             } satisfies AnalyticsCard)),
           ];
           if (seq === latest.current) setAnalyticsCards(cards);
         }
       } catch (err) {
-        console.error('[analytics] query error:', err);
+        reportError(t("The numbers couldn't be loaded. Please try again."), err);
       }
       return;
     }
@@ -172,7 +192,7 @@ export function CommandPalette(): React.ReactElement {
         });
       setResults(mapped);
     } catch (err) {
-      console.error('[fts] search error:', err);
+      reportError(t("The search didn't work. Please try again."), err);
     }
   }, []);
 
@@ -183,61 +203,96 @@ export function CommandPalette(): React.ReactElement {
 
   if (!open) return <></>;
 
+  const actionsOnly = query.startsWith('>');
+  const needle = query.replace(/^>/, '').trim().toLocaleLowerCase();
+  const matches = (label: string): boolean => !needle || label.toLocaleLowerCase().includes(needle);
+  const special = query.startsWith(':');
+
+  type Item = { id: string; label: string; run: () => void };
+  const actions: Item[] = [
+    ...getQuickCreators().map((c) => ({
+      id: `new-${c.toolId}`,
+      label: t('New {{kind}}', { kind: c.label }),
+      run: () => void createFromText(c),
+    })),
+    running
+      ? { id: 'timer-stop', label: t('Stop timer'), run: () => void run(() => useTimerStore.getState().stop(), { error: t("The timer couldn't be stopped. Please try again.") }) }
+      : { id: 'timer-start', label: t('Start timer'), run: () => void run(() => useTimerStore.getState().start({}), { error: t("The timer couldn't be started. Please try again.") }) },
+    ...(current
+      ? [
+          ...getActions(current).map((a) => ({
+            id: `entry-${a.id}`,
+            label: `${a.label}: ${currentEntityTitle}`,
+            run: () => void runAction(a, current),
+          })),
+          ...getAllAspectPlugins()
+            .filter((p) => !currentEntityTypes.includes(p.type))
+            .map((p) => ({
+              id: `add-${p.type}`,
+              label: t('Add {{kind}} to “{{title}}”', { kind: aspectLabel(p.type), title: currentEntityTitle }),
+              run: () =>
+                eventBus.emit('nav:add-aspect', {
+                  entityId: currentEntityId!,
+                  existingTypes: currentEntityTypes,
+                  initialType: p.type as AspectType,
+                }),
+            })),
+        ]
+      : []),
+    { id: 'shortcuts', label: t('Show keyboard shortcuts'), run: () => useShortcutHelp.setState({ open: true }) },
+  ];
+  const views: Item[] = [
+    { id: 'today', label: t('Today') },
+    ...tools.map((w) => ({ id: w.id, label: w.name })),
+    { id: 'search', label: t('Search & Tags') },
+    { id: 'trash', label: t('Trash') },
+    { id: 'settings', label: t('Settings') },
+  ].map((v) => ({ id: `view-${v.id}`, label: t('Go to {{name}}', { name: v.label }), run: () => useNav.getState().go(v.id) }));
+  const switches: Item[] = workspaces
+    .filter((w) => w.id !== activeWorkspaceId)
+    .map((w) => ({
+      id: `workspace-${w.id}`,
+      label: t('Switch to workspace {{name}}', { name: w.name }),
+      run: () => void useWorkspaceStore.getState().switchWorkspace(w.id),
+    }));
+
+  const group = (heading: string, items: Item[]) => {
+    const shown = items.filter((i) => matches(i.label));
+    if (shown.length === 0 || special) return null;
+    return (
+      <Command.Group heading={heading} className={HEADING}>
+        {shown.map((item) => (
+          <Command.Item key={item.id} value={item.id} onSelect={() => perform(item.run)} className={ITEM}>
+            {item.label}
+          </Command.Item>
+        ))}
+      </Command.Group>
+    );
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 pt-24">
-      <Command
-        className="w-full max-w-2xl rounded-xl border border-border bg-popover shadow-2xl"
-        shouldFilter={false}
-      >
-        <Command.Input
-          value={query}
-          onValueChange={setQuery}
-          placeholder="Search notes, tasks, events…"
-          className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted-foreground"
-          autoFocus
-        />
-        <Command.List className="max-h-96 overflow-y-auto p-2">
-          {/* Phase D — promote-current-entity actions (no query, entity loaded). */}
-          {!query.trim() && currentEntityId && (() => {
-            const missing = getAllAspectPlugins().filter(
-              (p) => !currentEntityTypes.includes(p.type),
-            );
-            if (missing.length === 0) return null;
-            return (
-              <Command.Group
-                heading={`Add aspect to “${currentEntityTitle}”`}
-                className="mb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted-foreground"
-              >
-                {missing.map((p) => {
-                  const Icon = p.icon;
-                  return (
-                    <Command.Item
-                      key={`promote-${p.type}`}
-                      value={`add-${p.type}`}
-                      onSelect={() => {
-                        eventBus.emit('nav:add-aspect', {
-                          entityId: currentEntityId,
-                          existingTypes: currentEntityTypes,
-                          initialType: p.type as AspectType,
-                        });
-                        setOpen(false);
-                        setQuery('');
-                      }}
-                      className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-accent aria-selected:bg-accent"
-                    >
-                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      <span className="flex-1">Add {p.label}</span>
-                    </Command.Item>
-                  );
-                })}
-              </Command.Group>
-            );
-          })()}
+    <Dialog open onOpenChange={(next) => !next && close()}>
+      <DialogContent className="top-24 max-w-2xl translate-y-0 overflow-hidden bg-popover p-0" hideClose>
+        <DialogTitle className="sr-only">{t('Command palette')}</DialogTitle>
+        <Command shouldFilter={false} label={t('Command palette')}>
+          <Command.Input
+            value={query}
+            onValueChange={setQuery}
+            placeholder={t('Search notes, tasks, events… or type a command')}
+            className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted-foreground"
+            autoFocus
+          />
+          <Command.List className="max-h-96 overflow-y-auto p-2">
+            {!query && (
+              <p className="px-3 pb-2 text-xs text-muted-foreground">
+                {t('Type to search entries. “>” shows actions only, “:time” and “:stats” show your tracked hours.')}
+              </p>
+            )}
           {/* Phase 5 — Analytics overlay for :time and :stats prefixes */}
           {analyticsCards.length > 0 && (
             <Command.Group
-              heading="Time Intelligence"
-              className="mb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted-foreground"
+              heading={t('Time insights')}
+              className={HEADING}
             >
               {analyticsCards.map((card) => {
                 const CardIcon = card.icon;
@@ -246,7 +301,7 @@ export function CommandPalette(): React.ReactElement {
                     key={card.id}
                     value={card.id}
                     onSelect={() => { setOpen(false); setQuery(''); }}
-                    className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-accent aria-selected:bg-accent"
+                    className={ITEM}
                   >
                     <CardIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
                     <div className="flex min-w-0 flex-1 flex-col">
@@ -263,11 +318,11 @@ export function CommandPalette(): React.ReactElement {
               })}
             </Command.Group>
           )}
-          {results.length === 0 && query.trim() && analyticsCards.length === 0 && (
-            <Command.Empty className="py-6 text-center text-sm text-muted-foreground">
-              No results for "{query}"
-            </Command.Empty>
+          {results.length === 0 && needle && !actionsOnly && !special && analyticsCards.length === 0 && (
+            <p className="py-2 text-center text-sm text-muted-foreground">{t('No entries match “{{query}}”.', { query })}</p>
           )}
+          {results.length > 0 && !actionsOnly && (
+          <Command.Group heading={t('Entries')} className={HEADING}>
           {results.map((r) => {
             const tool = getToolByEntityType(r.primaryAspectType);
             const ToolIcon = tool?.icon;
@@ -285,7 +340,7 @@ export function CommandPalette(): React.ReactElement {
                     setOpen(false);
                     setQuery('');
                   }}
-                  className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-accent aria-selected:bg-accent"
+                  className={ITEM}
                 >
                   {tool.renderSearchResult(r.entity)}
                 </Command.Item>
@@ -298,10 +353,9 @@ export function CommandPalette(): React.ReactElement {
                 value={id}
                 onSelect={() => {
                   eventBus.emit('nav:open-entity', { id, type: navType });
-                  setOpen(false);
-                  setQuery('');
+                  close();
                 }}
-                className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-accent aria-selected:bg-accent"
+                className={ITEM}
               >
                 {ToolIcon ? (
                   <ToolIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -320,14 +374,20 @@ export function CommandPalette(): React.ReactElement {
                     )
                   )}
                 </div>
-                <span className="shrink-0 text-[10px] text-muted-foreground/60 capitalize">
-                  {tool?.name ?? r.primaryAspectType}
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {aspectLabel(r.primaryAspectType)}
                 </span>
               </Command.Item>
             );
           })}
+          </Command.Group>
+          )}
+          {group(t('Actions'), actions)}
+          {!actionsOnly && group(t('Open tool'), views)}
+          {!actionsOnly && group(t('Switch workspace'), switches)}
         </Command.List>
-      </Command>
-    </div>
+        </Command>
+      </DialogContent>
+    </Dialog>
   );
 }

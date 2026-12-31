@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { PomodoroAspectData } from '@syncrohws/shared-types';
@@ -11,7 +12,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
     <div className="flex flex-col gap-3 p-4">
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Focus minutes</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Focus minutes')}</label>
           <Input
             type="number"
             min={1}
@@ -21,7 +22,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           />
         </div>
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Short break</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Short break')}</label>
           <Input
             type="number"
             min={1}
@@ -31,7 +32,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           />
         </div>
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Long break</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Long break')}</label>
           <Input
             type="number"
             min={1}
@@ -41,7 +42,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           />
         </div>
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Intervals before long</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Intervals before long')}</label>
           <Input
             type="number"
             min={1}
@@ -53,13 +54,13 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div className="text-xs text-muted-foreground">
-        Phase: <strong>{data.phase ?? 'idle'}</strong> · Completed sessions:{' '}
+        {t('Phase:')}{' '}<strong>{data.phase ?? t('idle')}</strong>{' '}{t('· Completed sessions:')}
         <strong>{data.completed_sessions ?? 0}</strong>
       </div>
 
       <div className="pt-2 border-t border-border">
         <Button variant="destructive" size="sm" onClick={onRemove}>
-          Remove pomodoro aspect
+          {t('Remove pomodoro aspect')}
         </Button>
       </div>
     </div>

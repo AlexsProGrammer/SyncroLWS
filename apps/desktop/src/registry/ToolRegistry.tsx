@@ -1,132 +1,25 @@
+import { t } from '@/i18n';
 import React from 'react';
+import {
+  AlarmClock, Bookmark, Calendar, BarChart3, Clock, FileText, Folder, FolderKanban, Grid3x3, Image,
+  SquareCheckBig,
+} from 'lucide-react';
 import type { HybridEntity } from '@syncrohws/shared-types';
-
-// ── Icons (inline SVG — no external CDN, DSGVO compliant) ──────────────────
-
-function IconNotes({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-      <polyline points="14 2 14 8 20 8" />
-      <line x1="16" y1="13" x2="8" y2="13" />
-      <line x1="16" y1="17" x2="8" y2="17" />
-      <polyline points="10 9 9 9 8 9" />
-    </svg>
-  );
-}
-
-function IconTasks({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="9 11 12 14 22 4" />
-      <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-    </svg>
-  );
-}
-
-function IconCalendar({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-      <line x1="16" y1="2" x2="16" y2="6" />
-      <line x1="8" y1="2" x2="8" y2="6" />
-      <line x1="3" y1="10" x2="21" y2="10" />
-    </svg>
-  );
-}
-
-function IconTimer({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10" />
-      <polyline points="12 6 12 12 16 14" />
-    </svg>
-  );
-}
-
-function IconFiles({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-    </svg>
-  );
-}
-
-function IconPomodoro({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="13" r="8" />
-      <path d="M12 9v4l2 2" />
-      <path d="M5 3L2 6" />
-      <path d="M22 6l-3-3" />
-      <line x1="12" y1="5" x2="12" y2="3" />
-    </svg>
-  );
-}
-
-function IconHabit({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="3" width="18" height="18" rx="2" />
-      <path d="M3 9h18" />
-      <path d="M9 3v18" />
-    </svg>
-  );
-}
-
-function IconBookmark({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-    </svg>
-  );
-}
-
-function IconProject({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-      <path d="M8 13h8" />
-      <path d="M8 17h5" />
-    </svg>
-  );
-}
-
-function IconCanvas({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="3" width="18" height="18" rx="2" />
-      <path d="M7 17 L10 12 L13 15 L15 11 L17 14" />
-      <circle cx="7.5" cy="8.5" r="1.5" />
-    </svg>
-  );
-}
-
-export function IconAnalytics({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <line x1="18" y1="20" x2="18" y2="10" />
-      <line x1="12" y1="20" x2="12" y2="4" />
-      <line x1="6" y1="20" x2="6" y2="14" />
-      <line x1="2" y1="20" x2="22" y2="20" />
-    </svg>
-  );
-}
 
 // ── Icon registry ─────────────────────────────────────────────────────────────
 
 const iconMap: Record<string, React.FC<{ className?: string }>> = {
-  notes: IconNotes,
-  tasks: IconTasks,
-  calendar: IconCalendar,
-  timer: IconTimer,
-  files: IconFiles,
-  pomodoro: IconPomodoro,
-  habit: IconHabit,
-  bookmark: IconBookmark,
-  project: IconProject,
-  canvas: IconCanvas,
-  analytics: IconAnalytics,
+  notes: FileText,
+  tasks: SquareCheckBig,
+  calendar: Calendar,
+  timer: Clock,
+  files: Folder,
+  pomodoro: AlarmClock,
+  habit: Grid3x3,
+  bookmark: Bookmark,
+  project: FolderKanban,
+  canvas: Image,
+  analytics: BarChart3,
 };
 
 // ── Manifest type ─────────────────────────────────────────────────────────────
@@ -306,7 +199,7 @@ function lazyExport<P extends object>(load: Loader, pick: (key: string) => boole
   return React.lazy(async () => {
     const module = await load();
     const found = Object.entries(module).find(([key]) => pick(key));
-    if (!found) throw new Error('The module has no matching component.');
+    if (!found) throw new Error(t('The module has no matching component.'));
     return { default: found[1] as React.FC<P> };
   }) as unknown as React.FC<P>;
 }
@@ -346,7 +239,7 @@ export function discoverAndRegisterTools(): void {
     const component = lazyExport<ToolViewProps>(load, (key) => /(View|Dashboard)$/.test(key));
 
     // Resolve icon
-    const icon = iconMap[manifest.icon] ?? IconNotes;
+    const icon = iconMap[manifest.icon] ?? FileText;
 
     registerTool({
       id: manifest.id,

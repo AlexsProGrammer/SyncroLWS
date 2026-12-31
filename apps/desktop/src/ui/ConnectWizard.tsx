@@ -4,6 +4,8 @@
  * "join" is for a new installation: only profiles that already exist on the
  * server can be picked. "connect" also offers to upload the open profile.
  */
+import { formatDate } from '@/i18n/format';
+import { t } from '@/i18n';
 import * as React from 'react';
 import { create } from 'zustand';
 import { isProtected, useProfileStore } from '@/store/profileStore';
@@ -43,7 +45,7 @@ function Field({
 }
 
 const lastUsed = (iso: string | null): string =>
-  iso ? `last used ${new Date(iso).toLocaleDateString()}` : 'not used yet';
+  iso ? t('last used {{date}}', { date: formatDate(iso) }) : t('not used yet');
 
 export function ConnectWizard({ mode, onDone, onCancel }: Props): React.ReactElement {
   const [step, setStep] = React.useState<Step>('server');
@@ -126,43 +128,43 @@ export function ConnectWizard({ mode, onDone, onCancel }: Props): React.ReactEle
       setStep('download');
       await syncEngine.syncNow();
       const failed = useSyncStore.getState().lastError;
-      if (failed) setError(`Connected, but the first sync failed: ${failed}. It is retried.`);
+      if (failed) setError(t('Connected, but the first sync failed: {{failed}}. It is retried.', { failed }));
       setStep('done');
     });
 
   return (
     <div className="flex w-full max-w-sm flex-col gap-4">
       <h3 className="text-base font-semibold text-foreground">
-        {mode === 'join' ? 'Use my existing data' : 'Connect this device'}
+        {mode === 'join' ? t('Use my existing data') : t('Connect this device')}
       </h3>
 
       {step === 'server' && (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void checkServer(); }}>
-          <Field label="Server address" type="url" autoFocus value={serverUrl}
+          <Field label={t('Server address')} type="url" autoFocus value={serverUrl}
             placeholder="https://sync.example.com" onChange={(e) => setServerUrl(e.target.value)} />
           <Button type="submit" disabled={busy || !serverUrl.trim()}>
-            {busy ? 'Testing…' : 'Test connection'}
+            {busy ? t('Testing…') : t('Test connection')}
           </Button>
         </form>
       )}
 
       {step === 'account' && (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void login(); }}>
-          <Field label="Email" type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-          <Field label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          <Field label="Name of this device" value={deviceName} onChange={(e) => setDeviceName(e.target.value)} />
+          <Field label={t('Email')} type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Field label={t('Password')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <Field label={t('Name of this device')} value={deviceName} onChange={(e) => setDeviceName(e.target.value)} />
           <Button type="submit" disabled={busy || !email || !password}>
-            {busy ? 'Signing in…' : 'Sign in'}
+            {busy ? t('Signing in…') : t('Sign in')}
           </Button>
         </form>
       )}
 
       {step === 'new-password' && (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void changePassword(); }}>
-          <p className="text-sm text-muted-foreground">This is your first sign-in. Choose your own password.</p>
-          <Field label={`New password (at least ${MIN_PASSWORD_LENGTH} characters)`} type="password" autoFocus
+          <p className="text-sm text-muted-foreground">{t('This is your first sign-in. Choose your own password.')}</p>
+          <Field label={t('New password (at least {{MIN_PASSWORD_LENGTH}} characters)', { MIN_PASSWORD_LENGTH })} type="password" autoFocus
             value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
-          <Button type="submit" disabled={busy || newPassword.length < MIN_PASSWORD_LENGTH}>Save</Button>
+          <Button type="submit" disabled={busy || newPassword.length < MIN_PASSWORD_LENGTH}>{t('Save')}</Button>
         </form>
       )}
 
@@ -170,7 +172,7 @@ export function ConnectWizard({ mode, onDone, onCancel }: Props): React.ReactEle
         <div className="flex flex-col gap-3">
           {profiles.length > 0 && (
             <>
-              <p className="text-sm font-medium text-foreground">Use existing profile</p>
+              <p className="text-sm font-medium text-foreground">{t('Use existing profile')}</p>
               {profiles.map((p) => (
                 <Button key={p.id} variant="outline" disabled={busy} className="h-auto justify-between py-2"
                   onClick={() => void connect(p)}>
@@ -183,21 +185,19 @@ export function ConnectWizard({ mode, onDone, onCancel }: Props): React.ReactEle
               ))}
               {active && !profiles.some((p) => p.id === active.id) && (
                 <p className="text-xs text-muted-foreground">
-                  Picking one of these does not merge it with “{active.name}”, which stays on this device.
-                  To bring a workspace across: switch back to “{active.name}”, open the menu next to the
-                  workspace and choose “Copy to profile”.
+                  {t('Picking one of these does not merge it with “{{name}}”, which stays on this device. To bring a workspace across: switch back to “{{name}}”, open the menu next to the workspace and choose “Copy to profile”.', { name: active.name })}
                 </p>
               )}
             </>
           )}
           {active && !profiles.some((p) => p.id === active.id) && (
             <Button disabled={busy} onClick={() => void connect(active)}>
-              Upload “{active.name}” as new profile
+              {t('Upload “{{name}}” as new profile', { name: active.name })}
             </Button>
           )}
           {!active && profiles.length === 0 && (
             <p className="text-sm text-muted-foreground">
-              This account has no profile yet. Connect your first device from its settings, under Sync.
+              {t('This account has no profile yet. Connect your first device from its settings, under Sync.')}
             </p>
           )}
         </div>
@@ -205,20 +205,20 @@ export function ConnectWizard({ mode, onDone, onCancel }: Props): React.ReactEle
 
       {step === 'download' && (
         <p className="animate-pulse text-sm text-muted-foreground">
-          Downloading your data…{downloaded !== null ? ` ${downloaded} entries so far` : ''}
+          {t('Downloading your data…')}{downloaded !== null ? t(' {{downloaded}} entries so far', { downloaded }) : ''}
         </p>
       )}
 
       {step === 'done' && (
         <>
-          <p className="text-sm text-foreground">This device is connected.</p>
-          <Button onClick={onDone}>Done</Button>
+          <p className="text-sm text-foreground">{t('This device is connected.')}</p>
+          <Button onClick={onDone}>{t('Done')}</Button>
         </>
       )}
 
       {error && <p className="text-xs text-destructive">{error}</p>}
       {step !== 'download' && step !== 'done' && (
-        <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>{t('Cancel')}</Button>
       )}
     </div>
   );
@@ -235,7 +235,7 @@ export function ConnectDialog(): React.ReactElement {
     <Dialog open={open} onOpenChange={(v) => !v && close()}>
       <DialogContent className="max-h-[85vh] max-w-md overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="sr-only">Connect this device</DialogTitle>
+          <DialogTitle className="sr-only">{t('Connect this device')}</DialogTitle>
         </DialogHeader>
         <ConnectWizard mode="connect" onDone={close} onCancel={close} />
       </DialogContent>

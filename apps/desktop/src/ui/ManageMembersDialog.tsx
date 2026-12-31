@@ -5,6 +5,8 @@
  * members. Non-owners get a read-only members list (with a "Leave" button
  * for editor/viewer roles).
  */
+import { confirmAction } from './components/ConfirmDialog';
+import { t } from '@/i18n';
 import React, { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/components/dialog';
 import { Input } from '@/ui/components/input';
@@ -71,7 +73,7 @@ export function ManageMembersDialog({
       .then((rows) => { if (!cancelled) setMembers(rows); })
       .catch((err: Error) => {
         if (!cancelled) {
-          toast({ variant: 'destructive', title: 'Failed to load members', description: err.message });
+          toast({ variant: 'destructive', title: t('Failed to load members'), description: err.message });
         }
       })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -95,11 +97,11 @@ export function ManageMembersDialog({
     try {
       await inviteMember(workspaceId, inviteEmail.trim(), inviteRole);
       setInviteEmail('');
-      toast({ title: 'Invitation sent', description: `${inviteEmail} added as ${inviteRole}.` });
+      toast({ title: t('Invitation sent'), description: `${inviteEmail} added as ${inviteRole}.` });
       await refresh();
       void reconcileShares();
     } catch (err) {
-      toast({ variant: 'destructive', title: 'Invite failed', description: (err as Error).message });
+      toast({ variant: 'destructive', title: t('Invite failed'), description: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -113,7 +115,7 @@ export function ManageMembersDialog({
       await refresh();
       void reconcileShares();
     } catch (err) {
-      toast({ variant: 'destructive', title: 'Role update failed', description: (err as Error).message });
+      toast({ variant: 'destructive', title: t('Role update failed'), description: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -121,15 +123,15 @@ export function ManageMembersDialog({
 
   async function handleRemove(userId: string, email: string): Promise<void> {
     if (!workspaceId) return;
-    if (!confirm(`Remove ${email} from this workspace?`)) return;
+    if (!(await confirmAction({ title: t('Remove {{email}} from this workspace?', { email }), confirm: t('Remove'), destructive: true }))) return;
     setBusy(true);
     try {
       await apiRemoveMember(workspaceId, userId);
-      toast({ title: 'Member removed', description: email });
+      toast({ title: t('Member removed'), description: email });
       await refresh();
       void reconcileShares();
     } catch (err) {
-      toast({ variant: 'destructive', title: 'Remove failed', description: (err as Error).message });
+      toast({ variant: 'destructive', title: t('Remove failed'), description: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -143,13 +145,13 @@ export function ManageMembersDialog({
       setPending(false);
       await reconcileShares();
       await refresh();
-      toast({ title: 'Workspace shared', description: 'You can now invite members.' });
+      toast({ title: t('Workspace shared'), description: t('You can now invite members.') });
     } catch (err) {
       setPending(true);
       toast({
         variant: 'destructive',
-        title: 'Sharing failed',
-        description: `${(err as Error).message} The workspace stays on this device; try again.`,
+        title: t('Sharing failed'),
+        description: t('{{message}} The workspace stays on this device; try again.', { message: (err as Error).message }),
       });
     } finally {
       setBusy(false);
@@ -158,14 +160,14 @@ export function ManageMembersDialog({
 
   async function handleMakeOwner(userId: string, email: string): Promise<void> {
     if (!workspaceId) return;
-    if (!confirm(`Make ${email} the owner? You become an editor.`)) return;
+    if (!(await confirmAction({ title: t('Make {{email}} the owner?', { email }), description: t('You become an editor.'), confirm: t('Make owner') }))) return;
     setBusy(true);
     try {
       await transferOwnership(workspaceId, userId);
       await reconcileShares();
       await refresh();
     } catch (err) {
-      toast({ variant: 'destructive', title: 'Transfer failed', description: (err as Error).message });
+      toast({ variant: 'destructive', title: t('Transfer failed'), description: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -173,15 +175,15 @@ export function ManageMembersDialog({
 
   async function handleLeave(): Promise<void> {
     if (!workspaceId) return;
-    if (!confirm('Leave this workspace? You will lose access until re-invited.')) return;
+    if (!(await confirmAction({ title: t('Leave this workspace?'), description: t('You will lose access until re-invited.'), confirm: t('Leave'), destructive: true }))) return;
     setBusy(true);
     try {
       await leaveWorkspace(workspaceId);
-      toast({ title: 'Left workspace', description: 'The copy on this device is now read-only.' });
+      toast({ title: t('Left workspace'), description: t('The copy on this device is now read-only.') });
       await reconcileShares();
       onClose();
     } catch (err) {
-      toast({ variant: 'destructive', title: 'Leave failed', description: (err as Error).message });
+      toast({ variant: 'destructive', title: t('Leave failed'), description: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -193,16 +195,16 @@ export function ManageMembersDialog({
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Members — {ws?.name ?? 'Workspace'}</DialogTitle>
+          <DialogTitle>{t('Members —')}{' '}{ws?.name ?? t('Workspace')}</DialogTitle>
         </DialogHeader>
 
         {!shared && (
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">
-              This workspace only exists on this device. Share it to upload its content and invite others.
+              {t('This workspace only exists on this device. Share it to upload its content and invite others.')}
             </p>
             <Button onClick={() => void handleShare()} disabled={busy}>
-              {busy ? 'Uploading…' : pending ? 'Try sharing again' : 'Share workspace'}
+              {busy ? t('Uploading…') : pending ? t('Try sharing again') : t('Share workspace')}
             </Button>
           </div>
         )}
@@ -211,8 +213,8 @@ export function ManageMembersDialog({
         <Tabs defaultValue="members" className="mt-2">
           {isOwner ? (
             <TabsList>
-              <TabsTrigger value="members">Members</TabsTrigger>
-              <TabsTrigger value="activity">Activity</TabsTrigger>
+              <TabsTrigger value="members">{t('Members')}</TabsTrigger>
+              <TabsTrigger value="activity">{t('Activity')}</TabsTrigger>
             </TabsList>
           ) : null}
 
@@ -222,7 +224,7 @@ export function ManageMembersDialog({
           <div className="mt-4 flex items-end gap-2 border-b border-border pb-4">
             <div className="flex-1">
               <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                Invite by email
+                {t('Invite by email')}
               </label>
               <Input
                 type="email"
@@ -234,35 +236,35 @@ export function ManageMembersDialog({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                Role
+                {t('Role')}
               </label>
               <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as 'editor' | 'viewer')}>
                 <SelectTrigger className="w-32">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="editor">Editor</SelectItem>
-                  <SelectItem value="viewer">Viewer</SelectItem>
+                  <SelectItem value="editor">{t('Editor')}</SelectItem>
+                  <SelectItem value="viewer">{t('Viewer')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <Button onClick={handleInvite} disabled={busy || !inviteEmail.trim()}>
-              Invite
+              {t('Invite')}
             </Button>
           </div>
         )}
 
         <div className="mt-4 max-h-96 overflow-y-auto">
           {loading ? (
-            <div className="py-8 text-center text-sm text-muted-foreground">Loading…</div>
+            <div className="py-8 text-center text-sm text-muted-foreground">{t('Loading…')}</div>
           ) : members.length === 0 ? (
-            <div className="py-8 text-center text-sm text-muted-foreground">No members yet.</div>
+            <div className="py-8 text-center text-sm text-muted-foreground">{t('No members yet.')}</div>
           ) : (
             <table className="w-full text-sm">
               <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
                 <tr>
-                  <th className="py-2">User</th>
-                  <th className="py-2">Role</th>
+                  <th className="py-2">{t('User')}</th>
+                  <th className="py-2">{t('Role')}</th>
                   <th className="py-2"></th>
                 </tr>
               </thead>
@@ -287,8 +289,8 @@ export function ManageMembersDialog({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="editor">Editor</SelectItem>
-                              <SelectItem value="viewer">Viewer</SelectItem>
+                              <SelectItem value="editor">{t('Editor')}</SelectItem>
+                              <SelectItem value="viewer">{t('Viewer')}</SelectItem>
                             </SelectContent>
                           </Select>
                         ) : (
@@ -299,7 +301,7 @@ export function ManageMembersDialog({
                         {isOwner && !isWsOwner && !isSelf && !m.disabled && (
                           <Button variant="ghost" size="sm" disabled={busy}
                             onClick={() => void handleMakeOwner(m.user_id, m.email)}>
-                            Make owner
+                            {t('Make owner')}
                           </Button>
                         )}
                         {isOwner && !isWsOwner && !isSelf && (
@@ -309,7 +311,7 @@ export function ManageMembersDialog({
                             onClick={() => void handleRemove(m.user_id, m.email)}
                             disabled={busy}
                           >
-                            Remove
+                            {t('Remove')}
                           </Button>
                         )}
                       </td>
@@ -334,10 +336,10 @@ export function ManageMembersDialog({
         <div className="mt-4 flex justify-end gap-2">
           {!isOwner && (callerRole === 'editor' || callerRole === 'viewer') && (
             <Button variant="destructive" onClick={handleLeave} disabled={busy}>
-              Leave workspace
+              {t('Leave workspace')}
             </Button>
           )}
-          <Button variant="outline" onClick={onClose}>Close</Button>
+          <Button variant="outline" onClick={onClose}>{t('Close')}</Button>
         </div>
       </DialogContent>
     </Dialog>

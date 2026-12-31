@@ -8,6 +8,7 @@
  * The settings (endpoint, model, opt-in flag) are persisted via
  * `setProfileSetting` so they ride along with the active profile.
  */
+import { t } from '@/i18n';
 import { getProfileSetting, setProfileSetting } from '@/core/db';
 import { AI } from './config';
 
@@ -54,7 +55,7 @@ interface ChatResponse {
 async function chat(messages: ChatMessage[]): Promise<string> {
   const settings = await getAISettings();
   if (!settings.enabled) {
-    throw new Error('AI integration is disabled. Enable it in Settings → AI.');
+    throw new Error(t('AI integration is disabled. Enable it in Settings → AI.'));
   }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), AI.requestTimeoutMs);
@@ -70,12 +71,12 @@ async function chat(messages: ChatMessage[]): Promise<string> {
       signal: ctrl.signal,
     });
     if (!res.ok) {
-      throw new Error(`AI request failed: ${res.status} ${await res.text()}`);
+      throw new Error(t('AI request failed: {{status}} {{value}}', { status: res.status, value: await res.text() }));
     }
     const j = (await res.json()) as ChatResponse;
     const content = j.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || content.length === 0) {
-      throw new Error('AI response was empty.');
+      throw new Error(t('AI response was empty.'));
     }
     return content.trim();
   } finally {

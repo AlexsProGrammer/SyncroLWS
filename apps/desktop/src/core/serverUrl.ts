@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 /**
  * Which server addresses the app may talk to. The CSP in `tauri.conf.json`
  * allows HTTPS everywhere and plain HTTP only for this machine; a blocked
@@ -17,7 +18,7 @@ export function getServerUrlError(serverUrl: string): string | null {
   if (url.protocol === 'http:') {
     return LOCAL_HOSTS.has(url.hostname)
       ? null
-      : 'This server needs HTTPS. Plain http:// only works for localhost and 127.0.0.1.';
+      : t('This server needs HTTPS. Plain http:// only works for localhost and 127.0.0.1.');
   }
-  return 'The server address must start with https://';
+  return t('The server address must start with https://');
 }

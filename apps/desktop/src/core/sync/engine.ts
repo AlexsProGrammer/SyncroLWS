@@ -5,6 +5,7 @@
  * workspace goes first, the others follow one after another. Cycles are started
  * by local changes, by notices from the server (`live.ts`) and by polling.
  */
+import { t } from '@/i18n';
 import type { SyncNotification } from '@syncrohws/shared-types';
 import { getCurrentWorkspaceId, getDB, openWorkspaceDB, type WorkspaceHandle } from '../db';
 import { eventBus } from '../events';
@@ -480,7 +481,7 @@ export const syncEngine = {
   /** Sync one workspace now; throws if that did not work. */
   async syncWorkspaceNow(workspaceId: string): Promise<void> {
     if (!credentials() || !useSyncStore.getState().online) {
-      throw new Error('The server is not reachable.');
+      throw new Error(t('The server is not reachable.'));
     }
     queue.add(workspaceId);
     await drain();
@@ -489,7 +490,7 @@ export const syncEngine = {
       `SELECT last_error FROM sync_state WHERE server_url = ?`,
       [credentials()?.serverUrl],
     );
-    if (!state) throw new Error('The upload did not finish.');
+    if (!state) throw new Error(t('The upload did not finish.'));
     if (state.last_error) throw new Error(state.last_error);
   },
 

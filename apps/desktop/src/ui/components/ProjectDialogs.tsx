@@ -2,6 +2,8 @@
  * Two questions about projects: what to do with time logs that only name one,
  * and what happens to the entries when a project is deleted.
  */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { runBackupNow } from '@/core/backup';
 import { getCurrentWorkspaceId } from '@/core/db';
@@ -54,7 +56,7 @@ export function ProjectMigration(): React.ReactElement | null {
     let stale = false;
     void migrateLogProjects()
       .then((open) => !stale && setNames(open))
-      .catch((err) => console.error('[projects] migration failed:', err));
+      .catch((err) => reportError(t('The old projects were not converted'), err));
     return () => {
       stale = true;
     };
@@ -67,9 +69,9 @@ export function ProjectMigration(): React.ReactElement | null {
     <Dialog open onOpenChange={(open) => !open && setNames([])}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Projects in your time logs</DialogTitle>
+          <DialogTitle>{t('Projects in your time logs')}</DialogTitle>
           <DialogDescription>
-            These logs name a project in text only. Link them to a project, or leave them.
+            {t('These logs name a project in text only. Link them to a project, or leave them.')}
           </DialogDescription>
         </DialogHeader>
         <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">
@@ -90,7 +92,7 @@ function MigrationRow({ entry, onDone }: { entry: UnlinkedName; onDone: () => vo
       onDone();
     } catch (err) {
       eventBus.emit('notification:show', {
-        title: 'Linking failed',
+        title: t('Linking failed'),
         body: err instanceof Error ? err.message : String(err),
         type: 'error',
       });
@@ -99,18 +101,18 @@ function MigrationRow({ entry, onDone }: { entry: UnlinkedName; onDone: () => vo
   return (
     <div className="rounded-md border border-border p-3 text-sm">
       <p className="font-medium">
-        {entry.name} <span className="text-xs text-muted-foreground">({entry.entityIds.length} logs)</span>
+        {entry.name} <span className="text-xs text-muted-foreground">{t('({{count}} logs)', { count: entry.entityIds.length })}</span>
       </p>
       <div className="mt-2 flex flex-wrap items-start gap-2">
         <Button size="sm" onClick={() => void resolve(async () => linkLogs(entry.entityIds, await createProject(entry.name)))}>
-          Create project
+          {t('Create project')}
         </Button>
         <ProjectSelect value={chosen} onChange={setChosen} />
         <Button size="sm" variant="outline" disabled={!chosen} onClick={() => void resolve(() => linkLogs(entry.entityIds, chosen!))}>
-          Link
+          {t('Link')}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => void resolve(() => ignoreProjectName(entry.name))}>
-          Leave
+          {t('Leave')}
         </Button>
       </div>
     </div>
@@ -138,7 +140,7 @@ export function DeleteProjectDialog(): React.ReactElement | null {
       await deleteProject(id, withEntries);
     } catch (err) {
       eventBus.emit('notification:show', {
-        title: 'The project could not be deleted',
+        title: t('The project could not be deleted'),
         body: err instanceof Error ? err.message : String(err),
         type: 'error',
       });
@@ -148,22 +150,22 @@ export function DeleteProjectDialog(): React.ReactElement | null {
     <Dialog open onOpenChange={(open) => !open && setAsking(null)}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Delete project?</DialogTitle>
+          <DialogTitle>{t('Delete project?')}</DialogTitle>
           <DialogDescription>
-            {count === 0 ? 'The project has no entries.' : `The project has ${entries}.`}
+            {count === 0 ? t('The project has no entries.') : t('The project has {{entries}}.', { entries })}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">
           {count > 0 && (
             <Button variant="outline" onClick={() => void run(false)}>
-              Delete project, keep {entries}
+              {t('Delete project, keep {{entries}}', { entries })}
             </Button>
           )}
           <Button variant="destructive" onClick={() => void run(true)}>
-            {count > 0 ? `Delete project and ${entries}` : 'Delete project'}
+            {count > 0 ? t('Delete project and {{entries}}', { entries }) : t('Delete project')}
           </Button>
           <Button variant="ghost" onClick={() => setAsking(null)}>
-            Cancel
+            {t('Cancel')}
           </Button>
         </div>
       </DialogContent>

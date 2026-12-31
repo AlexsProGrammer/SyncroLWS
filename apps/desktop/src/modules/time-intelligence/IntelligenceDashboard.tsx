@@ -4,6 +4,11 @@
  * Renders multi-scale statistical metrics computed natively from the local
  * SQLite workspace database. No data leaves the device (DSGVO compliant).
  */
+import { formatMoney } from '@/i18n/format';
+import { usePrefs } from '@/store/prefsStore';
+import { reportError } from '@/core/feedback';
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { t } from '@/i18n';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   AreaChart,
@@ -20,7 +25,7 @@ import {
   type TooltipContentProps,
 } from 'recharts';
 import { useWorkspaceStore } from '@/store/workspaceStore';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/ui/components/tabs';
+import { Tabs, TabsContent } from '@/ui/components/tabs';
 import { Badge } from '@/ui/components/badge';
 import { Button } from '@/ui/components/button';
 import type { ToolViewProps } from '@/registry/ToolRegistry';
@@ -55,9 +60,9 @@ function fmtPct(ratio: number): string {
 }
 
 const BUCKET_LABELS: Record<string, string> = {
-  'bucket:work': 'Work',
-  'bucket:life': 'Life',
-  'bucket:school_uni': 'School / Uni',
+  get 'bucket:work'() { return t('Work'); },
+  get 'bucket:life'() { return t('Life'); },
+  get 'bucket:school_uni'() { return t('School / Uni'); },
 };
 
 const BUCKET_COLORS: Record<string, string> = {
@@ -81,7 +86,7 @@ function MetricCard({
 }): React.ReactElement {
   return (
     <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4">
-      <p className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+      <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
         {label}
       </p>
       <p className={`text-2xl font-bold tabular-nums ${accent ?? 'text-foreground'}`}>
@@ -106,29 +111,13 @@ function HoursTooltip({ active, payload, label }: TooltipContentProps): React.Re
   );
 }
 
-function IconRefresh({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-      <path d="M21 3v5h-5" />
-    </svg>
-  );
-}
 
 // ── Notification helper (Web Notifications API — no cloud, DSGVO compliant) ─
 
 async function fireMilestoneNotification(project: string, earnedCents: number): Promise<void> {
   if (!('Notification' in window)) return;
-  const title = `Billing Milestone: ${project}`;
-  const body = `Accumulated $${(earnedCents / 100).toFixed(0)} — time to invoice!`;
+  const title = t('Billing milestone: {{project}}', { project });
+  const body = t('Accumulated {{amount}} — time to invoice!', { amount: formatMoney(earnedCents) });
   const doSend = (): void => {
     new Notification(title, {
       body,
@@ -155,6 +144,7 @@ const MILESTONE_POLL_MS = 5 * 60 * 1000;
 export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): React.ReactElement {
   const [stats, setStats] = useState<TimeWindowStats | null>(null);
   const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState('overview');
   const [error, setError] = useState<string | null>(null);
   // Milestone daemon state
   const [milestones, setMilestones] = useState<ClientMilestone[]>([]);
@@ -171,7 +161,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
       setStats(result);
     } catch (err) {
       setError(String(err));
-      console.error('[time-intelligence] failed to load stats:', err);
+      reportError(t('The statistics could not be loaded'), err);
     } finally {
       setLoading(false);
     }
@@ -199,7 +189,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
         }
       }
     } catch (err) {
-      console.error('[time-intelligence] milestone check failed:', err);
+      reportError(t('The milestones could not be checked'), err);
     }
   }, [activeWorkspaceId, milestoneTargetCents]);
 
@@ -259,34 +249,25 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
 
   return (
     <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-      <Tabs defaultValue="overview" className="flex flex-1 min-h-0 flex-col overflow-hidden">
-        {/* ── Tab bar ──────────────────────────────────────────────── */}
-        <div className="flex items-center justify-between border-b border-border px-4 pt-3 pb-0 shrink-0">
-          <TabsList className="h-9">
-            <TabsTrigger value="overview" className="text-xs">Overview</TabsTrigger>
-            <TabsTrigger value="projects" className="text-xs">Projects</TabsTrigger>
-            <TabsTrigger value="patterns" className="text-xs">Patterns</TabsTrigger>
-            <TabsTrigger value="milestones" className="text-xs">Milestones</TabsTrigger>
-            <TabsTrigger value="regex" className="text-xs">Regex Lab</TabsTrigger>
-          </TabsList>
-          <div className="flex items-center gap-2 pr-1 pb-1">
-            {stats && (
-              <span className="text-[11px] text-muted-foreground">
-                {stats.computedMs.toFixed(0)} ms
-              </span>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void loadStats()}
-              disabled={loading}
-              className="h-7 w-7 p-0"
-              title="Refresh metrics"
-            >
-              <IconRefresh className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            </Button>
-          </div>
-        </div>
+      <ToolToolbar
+        instances={{ toolId: 'time-intelligence', instanceId: toolInstanceId }}
+        views={{
+          value: tab,
+          onChange: setTab,
+          options: [
+            { id: 'overview', label: t('Overview') },
+            { id: 'projects', label: t('Projects') },
+            { id: 'patterns', label: t('Patterns') },
+            { id: 'milestones', label: t('Milestones') },
+            { id: 'regex', label: t('Advanced text rules') },
+          ],
+        }}
+        menu={[{ label: t('Recalculate'), onSelect: () => void loadStats() }]}
+      />
+      <Tabs value={tab} onValueChange={setTab} className="flex flex-1 min-h-0 flex-col overflow-hidden">
+        {stats && (
+          <p className="px-4 pt-2 text-right text-xs text-muted-foreground">{t('Calculated in {{ms}} ms', { ms: stats.computedMs.toFixed(0) })}</p>
+        )}
 
         {/* ── Overview ─────────────────────────────────────────────── */}
         <TabsContent
@@ -301,13 +282,13 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
 
           {loading && !stats && (
             <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground animate-pulse">
-              Computing metrics…
+              {t('Computing metrics…')}
             </div>
           )}
 
           {!activeWorkspaceId && (
             <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-              Open a workspace to see time intelligence.
+              {t('Open a workspace to see time intelligence.')}
             </div>
           )}
 
@@ -316,33 +297,33 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
               {/* Metric cards */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <MetricCard
-                  label="Today"
+                  label={t('Today')}
                   value={fmtH(todayRow?.total_seconds ?? 0)}
                   sub={`${fmtH(todayRow?.billable_seconds ?? 0)} billable`}
                 />
                 <MetricCard
-                  label="This week"
+                  label={t('This week')}
                   value={fmtH(weekRow?.total_seconds ?? 0)}
                   sub={`4w avg ${fmtH(weekRow?.rolling_4w_avg_seconds ?? 0)}`}
                 />
                 <MetricCard
-                  label="This month"
+                  label={t('This month')}
                   value={fmtH(monthRow?.total_seconds ?? 0)}
                   sub={`${monthRow?.entry_count ?? 0} entries`}
                 />
                 <MetricCard
-                  label="Billable ratio"
+                  label={t('Billable ratio')}
                   value={fmtPct(overallBillableRatio)}
                   sub={topProject ? `Top: ${topProject.project}` : undefined}
-                  accent="text-green-500"
+                  accent="text-green-700 dark:text-green-400"
                 />
               </div>
 
               {/* Daily trend */}
               {hasData && (
                 <section>
-                  <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-                    Daily Trend — last 30 days
+                  <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+                    {t('Daily Trend — last 30 days')}
                   </p>
                   <div className="rounded-xl border border-border bg-card p-3">
                     <ResponsiveContainer width="100%" height={180}>
@@ -356,13 +337,13 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                         <XAxis
                           dataKey="day"
-                          tick={{ fontSize: 10 }}
+                          tick={{ fontSize: 12 }}
                           tickLine={false}
                           axisLine={false}
                           interval="preserveStartEnd"
                         />
                         <YAxis
-                          tick={{ fontSize: 10 }}
+                          tick={{ fontSize: 12 }}
                           tickLine={false}
                           axisLine={false}
                           unit="h"
@@ -395,15 +376,15 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
               {/* Bucket distribution */}
               {bucketChartData.length > 0 && (
                 <section>
-                  <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-                    Life Bucket Distribution
+                  <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+                    {t('Life Bucket Distribution')}
                   </p>
                   <div className="rounded-xl border border-border bg-card p-3">
                     <ResponsiveContainer width="100%" height={140}>
                       <BarChart data={bucketChartData} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                        <XAxis dataKey="name" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} unit="h" width={32} />
+                        <XAxis dataKey="name" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
+                        <YAxis tick={{ fontSize: 12 }} tickLine={false} axisLine={false} unit="h" width={32} />
                         <Tooltip content={HoursTooltip} />
                         <Bar dataKey="Hours" radius={[4, 4, 0, 0]}>
                           {bucketChartData.map((entry, i) => (
@@ -418,9 +399,9 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
 
               {!hasData && (
                 <div className="flex flex-1 items-center justify-center py-16 text-center text-sm text-muted-foreground">
-                  No time log data yet.
+                  {t('No time log data yet.')}
                   <br />
-                  Start tracking in the Time Tracker module.
+                  {t('Start tracking in the Time Tracker module.')}
                 </div>
               )}
             </>
@@ -434,8 +415,8 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
         >
           {stats && stats.projectTotals.length > 0 ? (
             <div>
-              <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-                Project Breakdown — last 90 days
+              <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+                {t('Project Breakdown — last 90 days')}
               </p>
               <div className="flex flex-col gap-2">
                 {stats.projectTotals.map((p) => (
@@ -465,14 +446,14 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                         {p.billable_seconds > 0 && (
                           <Badge
                             variant="outline"
-                            className="h-4 border-green-500/30 px-1 text-[10px] text-green-500"
+                            className="h-4 border-green-500/30 px-1 text-xs text-green-700 dark:text-green-400"
                           >
                             {fmtPct(p.billable_ratio)}
                           </Badge>
                         )}
                         {p.earned_cents > 0 && (
-                          <span className="text-[11px] text-green-500">
-                            ${(p.earned_cents / 100).toFixed(0)}
+                          <span className="text-xs text-green-700 dark:text-green-400">
+                            {formatMoney(p.earned_cents)}
                           </span>
                         )}
                       </div>
@@ -484,8 +465,8 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
           ) : (
             <div className="flex flex-1 items-center justify-center py-16 text-center text-sm text-muted-foreground">
               {loading
-                ? 'Computing…'
-                : 'No project data. Tag time entries with [ProjectName] to track projects.'}
+                ? t('Computing…')
+                : t('No project data. Tag time entries with [ProjectName] to track projects.')}
             </div>
           )}
         </TabsContent>
@@ -497,7 +478,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
         >
           {loading && !stats && (
             <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground animate-pulse">
-              Computing…
+              {t('Computing…')}
             </div>
           )}
 
@@ -505,17 +486,17 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
             <>
               {hasData && (
                 <section>
-                  <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-                    Weekly Velocity — last 12 weeks
+                  <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+                    {t('Weekly Velocity — last 12 weeks')}
                   </p>
                   <div className="rounded-xl border border-border bg-card p-3">
                     <ResponsiveContainer width="100%" height={180}>
                       <BarChart data={weeklyChartData} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                        <XAxis dataKey="week" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-                        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} unit="h" width={32} />
+                        <XAxis dataKey="week" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
+                        <YAxis tick={{ fontSize: 12 }} tickLine={false} axisLine={false} unit="h" width={32} />
                         <Tooltip content={HoursTooltip} />
-                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
                         <Bar dataKey="Total (h)" fill="#6366f1" radius={[3, 3, 0, 0]} />
                         <Bar dataKey="4w Avg (h)" fill="#f97316" radius={[3, 3, 0, 0]} opacity={0.7} />
                       </BarChart>
@@ -526,8 +507,8 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
 
               {stats.tagConcentration.length > 0 && (
                 <section>
-                  <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-                    Tag Concentration
+                  <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+                    {t('Tag Concentration')}
                   </p>
                   <div className="flex flex-col gap-1.5">
                     {stats.tagConcentration.slice(0, 15).map((t) => (
@@ -535,7 +516,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                         key={t.tag}
                         className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2"
                       >
-                        <Badge variant="outline" className="shrink-0 px-1.5 font-mono text-[10px]">
+                        <Badge variant="outline" className="shrink-0 px-1.5 font-mono text-xs">
                           #{t.tag}
                         </Badge>
                         <div className="flex-1 h-1.5 overflow-hidden rounded-full bg-muted">
@@ -552,7 +533,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                         <span className="shrink-0 text-xs tabular-nums text-foreground">
                           {fmtH(t.total_seconds)}
                         </span>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">{t.count}×</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{t.count}×</span>
                       </div>
                     ))}
                   </div>
@@ -561,7 +542,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
 
               {!hasData && stats.tagConcentration.length === 0 && (
                 <div className="flex flex-1 items-center justify-center py-16 text-center text-sm text-muted-foreground">
-                  No pattern data yet.
+                  {t('No pattern data yet.')}
                 </div>
               )}
             </>
@@ -576,11 +557,11 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
           {/* Threshold configurator */}
           <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
             <div className="flex-1">
-              <p className="text-xs font-medium text-foreground">Alert threshold per client</p>
-              <p className="text-[11px] text-muted-foreground">Fire a desktop notification when accumulated billable earnings exceed this amount.</p>
+              <p className="text-xs font-medium text-foreground">{t('Alert threshold per client')}</p>
+              <p className="text-xs text-muted-foreground">{t('Fire a desktop notification when accumulated billable earnings exceed this amount.')}</p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-sm font-medium text-muted-foreground">$</span>
+              <span className="text-sm font-medium text-muted-foreground">{usePrefs.getState().currency}</span>
               <input
                 type="number"
                 min={1}
@@ -599,8 +580,8 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
           {/* Client milestone list */}
           {milestones.length > 0 ? (
             <div className="flex flex-col gap-2">
-              <p className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-                Billable Earnings — last 365 days
+              <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+                {t('Billable Earnings — last 365 days')}
               </p>
               {milestones.map((m) => {
                 const pct = Math.min(100, (m.earned_cents / milestoneTargetCents) * 100);
@@ -616,8 +597,8 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                       <div className="flex items-center gap-2">
                         <p className="truncate text-sm font-medium text-foreground">{m.project}</p>
                         {exceeded && (
-                          <span className="shrink-0 rounded-full bg-green-500/15 px-1.5 py-0.5 text-[10px] font-medium text-green-500">
-                            MILESTONE
+                          <span className="shrink-0 rounded-full bg-green-500/15 px-1.5 py-0.5 text-xs font-medium text-green-700 dark:text-green-400">
+                            {t('MILESTONE')}
                           </span>
                         )}
                       </div>
@@ -632,9 +613,9 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="text-sm font-semibold tabular-nums text-foreground">
-                        ${(m.earned_cents / 100).toFixed(0)}
+                        {formatMoney(m.earned_cents)}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">{m.entry_count} entries</p>
+                      <p className="text-xs text-muted-foreground">{t('{{count}} entries', { count: m.entry_count })}</p>
                     </div>
                   </div>
                 );
@@ -642,8 +623,8 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
             </div>
           ) : (
             <div className="flex flex-1 items-center justify-center py-16 text-center text-sm text-muted-foreground">
-              No billable data yet.<br />
-              Mark time entries as billable and set an hourly rate to track milestones.
+              {t('No billable data yet.')}<br />
+              {t('Mark time entries as billable and set an hourly rate to track milestones.')}
             </div>
           )}
         </TabsContent>

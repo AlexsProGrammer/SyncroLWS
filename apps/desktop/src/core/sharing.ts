@@ -10,6 +10,7 @@
  *
  * Personal-mode profiles never invoke this module.
  */
+import { t } from '@/i18n';
 import { getDB, getProfileSetting, setProfileSetting } from '@/core/db';
 import { syncEngine } from '@/core/sync';
 import { useSyncStore } from '@/store/syncStore';
@@ -57,8 +58,8 @@ function trpcUrl(serverUrl: string, route: string): string {
 
 async function call<T>(route: string, input: unknown, method: 'query' | 'mutation'): Promise<T> {
   const { syncUrl, userToken } = useSyncStore.getState();
-  if (!syncUrl) throw new Error('Server URL not configured.');
-  if (!userToken) throw new Error('Not signed in.');
+  if (!syncUrl) throw new Error(t('Server URL not configured.'));
+  if (!userToken) throw new Error(t('Not signed in.'));
 
   const url = method === 'query'
     ? `${trpcUrl(syncUrl, route)}?input=${encodeURIComponent(JSON.stringify(input))}`
@@ -76,7 +77,7 @@ async function call<T>(route: string, input: unknown, method: 'query' | 'mutatio
 
   if (res.status === 401) {
     eventBus.emit('auth:expired', { reason: 'rejected' });
-    throw new Error('Authentication expired.');
+    throw new Error(t('Authentication expired.'));
   }
   if (!res.ok) {
     let message = `HTTP ${res.status}`;

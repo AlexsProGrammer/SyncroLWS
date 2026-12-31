@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { HabitAspectData } from '@syncrohws/shared-types';
@@ -32,19 +33,19 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
     <div className="flex flex-col gap-3 p-4">
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Frequency</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Frequency')}</label>
           <Select value={data.frequency ?? 'daily'} onValueChange={(v) => onChange({ frequency: v })}>
             <SelectTrigger className="h-9">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="daily">Daily</SelectItem>
-              <SelectItem value="weekly">Weekly</SelectItem>
+              <SelectItem value="daily">{t('Daily')}</SelectItem>
+              <SelectItem value="weekly">{t('Weekly')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Target / period</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Target / period')}</label>
           <Input
             type="number"
             min={1}
@@ -57,23 +58,23 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
 
       <div className="rounded-md border border-border p-3 flex items-center justify-between">
         <div>
-          <div className="text-sm font-medium">{frequency === 'daily' ? 'Today' : 'This week'}</div>
+          <div className="text-sm font-medium">{frequency === 'daily' ? t('Today') : t('This week')}</div>
           <div className="text-xs text-muted-foreground">{completedToday} / {target}</div>
         </div>
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" onClick={() => bumpToday(-1)} disabled={completedToday === 0}>−</Button>
-          <Button size="sm" onClick={() => bumpToday(1)}>+</Button>
+          <Button variant="outline" size="sm" onClick={() => bumpToday(-1)} disabled={completedToday === 0} aria-label={t('One less')} title={t('One less')}>−</Button>
+          <Button size="sm" onClick={() => bumpToday(1)} aria-label={t('One more')} title={t('One more')}>+</Button>
         </div>
       </div>
 
       <div className="flex items-center justify-between">
-        <label className="text-sm font-medium">Archived</label>
+        <label className="text-sm font-medium">{t('Archived')}</label>
         <Switch checked={data.archived ?? false} onCheckedChange={(v) => onChange({ archived: v })} />
       </div>
 
       <div className="pt-2 border-t border-border">
         <Button variant="destructive" size="sm" onClick={onRemove}>
-          Remove habit aspect
+          {t('Remove habit aspect')}
         </Button>
       </div>
     </div>

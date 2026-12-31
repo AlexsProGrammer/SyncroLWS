@@ -11,7 +11,9 @@ import { dropFiles } from './fileDrop';
 import { ActionItems } from './ActionItems';
 import { eventBus } from '@/core/events';
 import { getAllAspectPlugins } from '@/registry/ToolRegistry';
-import { softDeleteEntity } from '@/core/entityStore';
+import { deleteWithUndo } from '@/core/trash';
+import { t } from '@/i18n';
+import { aspectLabel } from '@/i18n/labels';
 import type { AspectType } from '@syncrohws/shared-types';
 
 // ── Props ────────────────────────────────────────────────────────────────────
@@ -80,9 +82,7 @@ export function EntityRowContextMenu({
       eventBus.emit('project:confirm-delete', { id: entityId });
       return;
     }
-    const ok = window.confirm('Delete this entity everywhere? This cannot be undone.');
-    if (!ok) return;
-    await softDeleteEntity(entityId);
+    await deleteWithUndo(entityId, existingTypes[0]);
   }
 
   return (
@@ -91,20 +91,20 @@ export function EntityRowContextMenu({
         {React.isValidElement(children) ? React.cloneElement(children, dropFiles(entityId)) : children}
       </ContextMenuTrigger>
       <ContextMenuContent className="min-w-[14rem]">
-        <ContextMenuItem onSelect={openDetails}>Open details…</ContextMenuItem>
+        <ContextMenuItem onSelect={openDetails}>{t('Open details…')}</ContextMenuItem>
         <ActionItems entityId={entityId} item={ContextMenuItem} />
         {missing.length > 0 && (
           <>
             <ContextMenuSeparator />
             <ContextMenuLabel className="text-xs text-muted-foreground">
-              Promote to…
+              {t('Add to…')}
             </ContextMenuLabel>
             {missing.map((p) => {
               const Icon = p.icon;
               return (
                 <ContextMenuItem key={p.type} onSelect={() => addAspect(p.type)}>
                   <Icon className="mr-2 h-4 w-4" />
-                  Add {p.label}
+                  {t('Add {{kind}}', { kind: aspectLabel(p.type) })}
                 </ContextMenuItem>
               );
             })}
@@ -117,7 +117,7 @@ export function EntityRowContextMenu({
               onSelect={() => void handleDelete()}
               className="text-destructive focus:text-destructive"
             >
-              Delete entity
+              {t('Delete')}
             </ContextMenuItem>
           </>
         )}

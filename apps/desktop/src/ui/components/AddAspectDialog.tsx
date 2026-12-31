@@ -1,3 +1,6 @@
+import { aspectLabel } from '@/i18n/labels';
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import {
   Dialog,
@@ -146,7 +149,7 @@ export function AddAspectDialog({
       onAdded?.(aspect);
       onOpenChange(false);
     } catch (err) {
-      console.error('[AddAspectDialog] attach failed:', err);
+      reportError(t('The entry was not extended'), err);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
@@ -157,11 +160,11 @@ export function AddAspectDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{plugin ? `Add ${plugin.label}` : 'Add aspect'}</DialogTitle>
+          <DialogTitle>{plugin ? t('Also use as {{kind}}', { kind: aspectLabel(plugin.type) }) : t('Add to…')}</DialogTitle>
           <DialogDescription>
             {plugin
-              ? 'This entity will gain another personality. The original aspects are kept.'
-              : 'Pick a personality to add to this entity.'}
+              ? t('The entry gets one more use. What it already is stays.')
+              : t('Choose what else this entry should be.')}
           </DialogDescription>
         </DialogHeader>
 
@@ -170,7 +173,7 @@ export function AddAspectDialog({
           <div className="grid grid-cols-2 gap-2 py-4">
             {availablePlugins.length === 0 && (
               <p className="col-span-2 text-sm text-muted-foreground">
-                This entity already has every available aspect.
+                {t('This entry is already used everywhere it can be.')}
               </p>
             )}
             {availablePlugins.map((p) => (
@@ -184,7 +187,7 @@ export function AddAspectDialog({
           <div className="space-y-3 py-2">
             {instances.length > 0 && (
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Existing</p>
+                <p className="text-xs text-muted-foreground">{t('Existing')}</p>
                 <div className="grid gap-1">
                   {instances.map((inst) => (
                     <button
@@ -207,9 +210,9 @@ export function AddAspectDialog({
               </div>
             )}
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">Or create new</p>
+              <p className="text-xs text-muted-foreground">{t('Or create new')}</p>
               <Input
-                placeholder={`New ${plugin.label.toLowerCase()}…`}
+                placeholder={t('New {{kind}}…', { kind: aspectLabel(plugin.type) })}
                 value={newInstanceName}
                 onChange={(e) => {
                   setNewInstanceName(e.target.value);
@@ -225,15 +228,15 @@ export function AddAspectDialog({
         <DialogFooter>
           {plugin && !initialType && (
             <Button variant="ghost" onClick={() => setSelectedType(null)} disabled={busy}>
-              Back
+              {t('Back')}
             </Button>
           )}
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </Button>
           {plugin && (
             <Button onClick={handleAttach} disabled={busy}>
-              {busy ? 'Adding…' : `Add ${plugin.label}`}
+              {busy ? t('Adding…') : t('Add {{kind}}', { kind: aspectLabel(plugin.type) })}
             </Button>
           )}
         </DialogFooter>
@@ -259,9 +262,9 @@ function PluginPickButton({
       className="flex flex-col items-start gap-1 rounded-md border border-border p-3 text-left transition hover:bg-muted"
     >
       <Icon className="h-5 w-5 text-foreground" />
-      <span className="text-sm font-medium">{plugin.label}</span>
+      <span className="text-sm font-medium">{aspectLabel(plugin.type)}</span>
       <span className="text-xs text-muted-foreground">
-        {plugin.requiresToolInstance ? 'Pick a target' : 'Workspace-wide'}
+        {plugin.requiresToolInstance ? t('Pick a target') : t('Workspace-wide')}
       </span>
     </button>
   );

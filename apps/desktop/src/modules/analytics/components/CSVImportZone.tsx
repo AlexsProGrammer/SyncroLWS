@@ -1,3 +1,7 @@
+import { formatNumber } from '@/i18n/format';
+import { LoaderCircle, Upload } from 'lucide-react';
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import React, { useState, useCallback } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
@@ -7,6 +11,7 @@ import { cn } from '@/lib/utils';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface CSVImportZoneProps {
+  importRef?: React.MutableRefObject<(() => void) | null>;
   /** Called after a successful import so the parent can refresh the dataset list. */
   onComplete: () => void;
 }
@@ -29,7 +34,7 @@ type ImportState =
  *
  * All processing is strictly local — no data leaves the device (DSGVO).
  */
-export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactElement {
+export function CSVImportZone({ onComplete, importRef }: CSVImportZoneProps): React.ReactElement {
   const [state, setState] = useState<ImportState>({ status: 'idle' });
 
   const handleImport = useCallback(async () => {
@@ -38,7 +43,7 @@ export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactEl
       multiple: false,
       filters: [
         {
-          name: 'Tabular Data',
+          name: t('Tabular Data'),
           extensions: ['csv', 'tsv', 'tab', 'xlsx', 'xls', 'xlsm', 'ods'],
         },
       ],
@@ -59,7 +64,7 @@ export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactEl
     if (!profileId || !workspaceId) {
       setState({
         status: 'error',
-        message: 'No active workspace. Open a workspace first.',
+        message: t('No active workspace. Open a workspace first.'),
       });
       return;
     }
@@ -84,10 +89,13 @@ export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactEl
       onComplete();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error('[analytics] import failed:', err);
+      reportError(t('The file was not imported'), err);
       setState({ status: 'error', message });
     }
   }, [onComplete]);
+
+  // The toolbar's main action starts the same import.
+  if (importRef) importRef.current = () => void handleImport();
 
   return (
     <div className="flex flex-col gap-2">
@@ -105,13 +113,13 @@ export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactEl
       >
         {state.status === 'importing' ? (
           <>
-            <SpinnerIcon className="w-3 h-3 animate-spin" />
-            Importing…
+            <LoaderCircle className="w-3 h-3 animate-spin" aria-hidden />
+            {t('Importing…')}
           </>
         ) : (
           <>
-            <UploadIcon className="w-3 h-3" />
-            Import File
+            <Upload className="w-3 h-3" />
+            {t('Import File')}
           </>
         )}
       </button>
@@ -124,7 +132,7 @@ export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactEl
 
       {state.status === 'done' && (
         <p className="text-xs text-emerald-600 dark:text-emerald-400 px-1">
-          ✓ {state.rowCount.toLocaleString()} rows imported
+          ✓ {formatNumber(state.rowCount)}{' '}{t('rows imported')}
         </p>
       )}
 
@@ -132,41 +140,5 @@ export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactEl
         <p className="text-xs text-destructive px-1 break-words">{state.message}</p>
       )}
     </div>
-  );
-}
-
-// ── Inline SVG icons (no external CDN — DSGVO compliant) ─────────────────────
-
-function UploadIcon({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <polyline points="17 8 12 3 7 8" />
-      <line x1="12" y1="3" x2="12" y2="15" />
-    </svg>
-  );
-}
-
-function SpinnerIcon({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-    </svg>
   );
 }

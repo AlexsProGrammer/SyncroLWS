@@ -47,3 +47,11 @@ export const capabilities: ToolCapabilities = {
 An error in one tool is logged and hides only what that tool offers.
 
 Every write goes through `core/entityStore.ts`.
+
+## Texts
+
+Every text the user sees goes through `t()` (`i18n/index.ts`); the English text is the key and
+`i18n/de.json` holds the German one (a test checks this). Do not call `t()` when a module is
+loaded, because the language is not there yet: use a getter (`get label() { return t('…'); }`).
+Dates, numbers and money are formatted with `i18n/format.ts`. A button that shows only an icon
+needs a tooltip (`ui/components/IconButton.tsx`).

@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';
@@ -13,7 +14,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
     <div className="flex flex-col gap-3 p-4">
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="text-xs font-medium text-muted-foreground">Start</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Start')}</label>
           <Input
             type="datetime-local"
             value={data.start ? toLocalInput(data.start) : ''}
@@ -22,7 +23,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           />
         </div>
         <div>
-          <label className="text-xs font-medium text-muted-foreground">End</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('End')}</label>
           <Input
             type="datetime-local"
             value={data.end ? toLocalInput(data.end) : ''}
@@ -33,7 +34,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Project</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Project')}</label>
         <Input
           value={data.project ?? ''}
           onChange={(e) => onChange({ project: e.target.value })}
@@ -42,7 +43,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Window title</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Window title')}</label>
         <Input
           value={data.window_title ?? ''}
           onChange={(e) => onChange({ window_title: e.target.value })}
@@ -51,7 +52,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div className="flex items-center justify-between">
-        <label className="text-sm font-medium">Billable</label>
+        <label className="text-sm font-medium">{t('Billable')}</label>
         <Switch
           checked={data.billable ?? false}
           onCheckedChange={(v) => onChange({ billable: v })}
@@ -59,7 +60,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div>
-        <label className="text-xs font-medium text-muted-foreground">Hourly rate (cents)</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('Hourly rate (cents)')}</label>
         <Input
           type="number"
           min={0}
@@ -71,7 +72,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
 
       <div className="pt-2 border-t border-border">
         <Button variant="destructive" size="sm" onClick={onRemove}>
-          Remove time-log aspect
+          {t('Remove time-log aspect')}
         </Button>
       </div>
     </div>

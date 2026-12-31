@@ -13,15 +13,25 @@ import {
 } from '@dnd-kit/core';
 import {
   SortableContext,
+  sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { eventBus } from '@/core/events';
 import { useEntityList } from '@/ui/hooks/useEntityList';
 import {
   createEntity,
-  softDeleteEntity,
   updateAspect,
 } from '@/core/entityStore';
+import { deleteWithUndo } from '@/core/trash';
+import { run, reportError } from '@/core/feedback';
+import { applyFilters, useFilters } from '@/core/filters';
+import { useCurrentList } from '@/store/detailStore';
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { EmptyState } from '@/ui/components/EmptyState';
+import { IconButton } from '@/ui/components/IconButton';
+import { promptText } from '@/ui/components/ConfirmDialog';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { t } from '@/i18n';
 import { useCardFacts } from './useCardFacts';
 import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
@@ -29,11 +39,6 @@ import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import { cn } from '@/lib/utils';
 import type { TaskAspectData, TaskLabel } from '@syncrohws/shared-types';
 import { KanbanCard, SortableKanbanCard, type CardFacts, type KanbanTaskItem } from './KanbanCard';
-import {
-  KanbanFilters,
-  type KanbanFilterState,
-  DEFAULT_FILTERS,
-} from './KanbanFilters';
 import {
   DEFAULT_COLUMNS,
   loadColumns,
@@ -56,7 +61,21 @@ import {
 export type { KanbanColumn };
 
 /** Holds tasks whose column no longer exists, so that none is ever hidden. */
-const WITHOUT_COLUMN: KanbanColumn = { id: '__none__', name: 'Without column', color: 'border-red-500/40' };
+const WITHOUT_COLUMN: KanbanColumn = { id: '__none__', get name() { return t('Without column'); }, color: 'border-red-500/40' };
+
+/** The default columns are shown in the language of the app; renamed ones as typed. */
+export function columnName(column: KanbanColumn): string {
+  const names: Record<string, string> = {
+    'To Do': t('To Do'),
+    'In Progress': t('In Progress'),
+    Done: t('Done'),
+    'Without column': t('Without column'),
+  };
+  return names[column.name] ?? column.name;
+}
+
+const priorityName = (priority: string): string =>
+  ({ low: t('Low'), medium: t('Medium'), high: t('High'), urgent: t('Urgent') })[priority] ?? priority;
 
 function dataOf(item: KanbanTaskItem): Partial<TaskAspectData> {
   return item.aspect.data as Partial<TaskAspectData>;
@@ -68,15 +87,21 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
   const { items: tasks } = useEntityList({ type: 'task', instance: toolInstanceId ?? null });
   const [columns, setColumns] = useState<KanbanColumn[]>(DEFAULT_COLUMNS);
   const [activeTask, setActiveTask] = useState<KanbanTaskItem | null>(null);
-  const [newTaskTitle, setNewTaskTitle] = useState('');
-  const [filters, setFilters] = useState<KanbanFilterState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useFilters(toolInstanceId ?? 'tasks');
+  const [priority, setPriority] = useState('');
+  const [assignee, setAssignee] = useState('');
+  const [labelId, setLabelId] = useState('');
   const [newColName, setNewColName] = useState('');
   /** The column being deleted, and where its tasks go. */
   const [deleting, setDeleting] = useState<{ id: string; target: string } | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor),
+    // Space picks up and drops a card, Enter opens it.
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] },
+    }),
   );
 
   const facts = useCardFacts(tasks);
@@ -102,36 +127,30 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     return [...set].sort();
   }, [tasks]);
 
-  const filteredTasks = useMemo(() => {
-    let result = tasks;
-    if (filters.search) {
-      const q = filters.search.toLowerCase();
-      result = result.filter(
-        (t) =>
-          t.core.title.toLowerCase().includes(q) ||
-          t.core.description.toLowerCase().includes(q),
-      );
-    }
-    if (filters.priority) {
-      result = result.filter((t) => dataOf(t).priority === filters.priority);
-    }
-    if (filters.assignee) {
-      result = result.filter((t) => dataOf(t).assigned_to === filters.assignee);
-    }
-    if (filters.labelId) {
-      result = result.filter((t) =>
-        (dataOf(t).labels ?? []).some((l) => l.id === filters.labelId),
-      );
-    }
-    return result;
-  }, [tasks, filters]);
+  const filteredTasks = useMemo(
+    () =>
+      applyFilters(tasks, filters, (task) => ({
+        text: `${task.core.title} ${task.core.description}`,
+        tags: task.core.tags,
+        project: task.core.parent_id,
+        status: dataOf(task).column_id ?? 'todo',
+        date: dataOf(task).due_date,
+      })).filter(
+        (task) =>
+          (!priority || dataOf(task).priority === priority) &&
+          (!assignee || dataOf(task).assigned_to === assignee) &&
+          (!labelId || (dataOf(task).labels ?? []).some((l) => l.id === labelId)),
+      ),
+    [tasks, filters, priority, assignee, labelId],
+  );
+  useCurrentList(columns.flatMap((c) => filteredTasks.filter((task) => (dataOf(task).column_id ?? 'todo') === c.id).map((task) => task.core.id)));
 
   // ── Load ──────────────────────────────────────────────────────────────────
 
   const reloadColumns = useCallback(() => {
     void loadColumns(toolInstanceId)
       .then(setColumns)
-      .catch((err) => console.error('[tasks] columns load failed:', err));
+      .catch((err) => reportError(t("The columns couldn't be loaded. Please try again."), err));
   }, [toolInstanceId]);
 
   useEffect(() => {
@@ -160,41 +179,30 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
 
   const createTask = useCallback(
     async (columnId?: string) => {
-      const title = newTaskTitle.trim();
-      if (!title) return;
+      const title = await promptText({ title: t('New task'), confirm: t('Create') });
+      if (!title?.trim()) return;
       const colId = columnId ?? columns[0]?.id ?? 'todo';
-      try {
-        await createEntity({
-          core: { title },
-          aspects: [
-            {
-              aspect_type: 'task',
-              data: {
-                status: 'todo',
-                priority: 'medium',
-                column_id: colId,
+      await run(
+        () =>
+          createEntity({
+            core: { title: title.trim() },
+            aspects: [
+              {
+                aspect_type: 'task',
+                data: { status: 'todo', priority: 'medium', column_id: colId },
+                tool_instance_id: toolInstanceId ?? null,
               },
-              tool_instance_id: toolInstanceId ?? null,
-            },
-          ],
-        });
-        setNewTaskTitle('');
-      } catch (err) {
-        console.error('[tasks] create failed:', err);
-      }
+            ],
+          }),
+        { error: t("The task couldn't be created. Please try again.") },
+      );
     },
-    [newTaskTitle, columns, toolInstanceId],
+    [columns, toolInstanceId],
   );
 
   // ── Delete ────────────────────────────────────────────────────────────────
 
-  const deleteTask = useCallback(async (id: string) => {
-    try {
-      await softDeleteEntity(id);
-    } catch (err) {
-      console.error('[tasks] delete failed:', err);
-    }
-  }, []);
+  const deleteTask = useCallback((id: string) => void deleteWithUndo(id, 'task'), []);
 
   // ── Columns ──────────────────────────────────────────────────────────────
 
@@ -205,7 +213,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
       try {
         await saveColumns(toolInstanceId, next);
       } catch (err) {
-        console.error('[tasks] columns save failed:', err);
+        reportError(t("The columns couldn't be saved. Please try again."), err);
         reloadColumns();
       }
     },
@@ -230,11 +238,11 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     async (colId: string, target: string) => {
       setDeleting(null);
       // Tasks first: if one fails, it stays visible under "Without column".
-      for (const t of tasks.filter((t) => dataOf(t).column_id === colId)) {
+      for (const task of tasks.filter((task) => dataOf(task).column_id === colId)) {
         try {
-          await updateAspect(t.aspect.id, { data: { column_id: target } });
+          await updateAspect(task.aspect.id, { data: { column_id: target } });
         } catch (err) {
-          console.error('[tasks] column reassign failed:', err);
+          reportError(t("A task couldn'task be moved. Please try again."), err);
         }
       }
       await changeColumns(columns.filter((c) => c.id !== colId));
@@ -256,7 +264,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
 
   const onDragStart = useCallback(
     (event: DragStartEvent) => {
-      const task = tasks.find((t) => t.core.id === event.active.id);
+      const task = tasks.find((row) => row.core.id === event.active.id);
       setActiveTask(task ?? null);
     },
     [tasks],
@@ -274,19 +282,19 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
       if (columns.some((c) => c.id === over.id)) {
         newColumnId = over.id as string;
       } else {
-        const overTask = tasks.find((t) => t.core.id === over.id);
+        const overTask = tasks.find((row) => row.core.id === over.id);
         if (overTask) newColumnId = dataOf(overTask).column_id;
       }
       // Only real columns are a target.
       if (!newColumnId || !columns.some((c) => c.id === newColumnId)) return;
 
-      const task = tasks.find((t) => t.core.id === taskId);
+      const task = tasks.find((row) => row.core.id === taskId);
       if (!task || dataOf(task).column_id === newColumnId) return;
 
       const status = columns.find((c) => c.id === newColumnId)?.status;
-      void updateAspect(task.aspect.id, { data: { column_id: newColumnId, ...(status ? { status } : {}) } }).catch((err) =>
-        console.error('[tasks] drag save failed:', err),
-      );
+      const move = () =>
+        updateAspect(task.aspect.id, { data: { column_id: newColumnId, ...(status ? { status } : {}) } });
+      void run(move, { error: t("The task couldn't be moved. Please try again."), retry: true });
     },
     [tasks, columns],
   );
@@ -303,30 +311,35 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     tasksByColumn(WITHOUT_COLUMN.id).length > 0 ? [WITHOUT_COLUMN, ...columns] : columns;
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden p-4">
-      {/* ── Top bar ───────────────────────────────────────────────── */}
-      <div className="mb-4 flex flex-col gap-2">
-        <div className="flex gap-2">
-          <Input
-            value={newTaskTitle}
-            onChange={(e) => setNewTaskTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void createTask();
-            }}
-            placeholder="New task title…"
-            className="flex-1"
-          />
-          <Button onClick={() => void createTask()} disabled={!newTaskTitle.trim()}>
-            Add Task
-          </Button>
-        </div>
-        <KanbanFilters
-          filters={filters}
-          onChange={setFilters}
-          allLabels={allLabels}
-          allAssignees={allAssignees}
+    <div className="flex flex-1 flex-col overflow-hidden">
+      <ToolToolbar
+        instances={{ toolId: 'tasks', instanceId: toolInstanceId }}
+        filters={{
+          value: filters,
+          onChange: setFilters,
+          text: true,
+          tags: [...new Set(tasks.flatMap((task) => task.core.tags))],
+          project: true,
+          status: columns.map((c) => ({ id: c.id, label: columnName(c) })),
+          date: true,
+          extra: [
+            { label: t('All priorities'), value: priority, onChange: setPriority, options: ['low', 'medium', 'high', 'urgent'].map((id) => ({ id, label: priorityName(id) })) },
+            ...(allAssignees.length ? [{ label: t('All assignees'), value: assignee, onChange: setAssignee, options: allAssignees.map((id) => ({ id, label: id })) }] : []),
+            ...(allLabels.length ? [{ label: t('All labels'), value: labelId, onChange: setLabelId, options: allLabels.map((l) => ({ id: l.id, label: l.name })) }] : []),
+          ],
+        }}
+        primaryAction={{ label: t('Task'), onClick: () => void createTask() }}
+      />
+
+      {tasks.length === 0 ? (
+        <EmptyState
+          text={t('A board shows your tasks in columns, from to do to done.')}
+          action={t('Create a task')}
+          onAction={() => void createTask()}
         />
-      </div>
+      ) : (
+        filteredTasks.length === 0 && <p className="px-4 pt-3 text-sm text-muted-foreground">{t('No results for these filters.')}</p>
+      )}
 
       {/* ── Kanban columns ────────────────────────────────────────── */}
       <DndContext
@@ -335,7 +348,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
       >
-        <div className="flex flex-1 gap-4 overflow-x-auto pb-2">
+        <div className={cn('flex flex-1 gap-4 overflow-x-auto p-4', tasks.length === 0 && 'max-h-64')}>
           {shownColumns.map((col) => (
             <KanbanColumnView
               key={col.id}
@@ -357,7 +370,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
               value={newColName}
               onChange={(e) => setNewColName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && addColumn()}
-              placeholder="New column…"
+              placeholder={t('New column…')} aria-label={t('New column')}
               className="h-8 text-xs"
             />
             <Button
@@ -367,7 +380,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
               disabled={!newColName.trim()}
               className="w-full text-xs"
             >
-              + Add Column
+              {t('+ Add Column')}
             </Button>
           </div>
         </div>
@@ -378,10 +391,11 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
       <Dialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Delete column</DialogTitle>
-            <DialogDescription>Where should its tasks go?</DialogDescription>
+            <DialogTitle>{t('Delete column')}</DialogTitle>
+            <DialogDescription>{t('Where should its tasks go?')}</DialogDescription>
           </DialogHeader>
           <select
+            aria-label={t('Target column')}
             className="h-9 rounded-md border border-border bg-background px-2 text-sm"
             value={deleting?.target ?? ''}
             onChange={(e) => setDeleting((d) => d && { ...d, target: e.target.value })}
@@ -390,19 +404,19 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
               .filter((c) => c.id !== deleting?.id)
               .map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name}
+                  {columnName(c)}
                 </option>
               ))}
           </select>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDeleting(null)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button
               variant="destructive"
               onClick={() => deleting && void deleteColumn(deleting.id, deleting.target)}
             >
-              Delete column
+              {t('Delete column')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -460,9 +474,11 @@ function KanbanColumnView({
           <h3
             className="text-sm font-semibold text-foreground"
             onDoubleClick={() => editable && setName(column.name)}
-            title={editable ? 'Double-click to rename' : undefined}
+            title={editable ? t('Double-click to rename') : undefined}
+            tabIndex={editable ? 0 : undefined}
+            onKeyDown={(e) => editable && (e.key === 'Enter' || e.key === 'F2') && setName(column.name)}
           >
-            {column.name}
+            {columnName(column)}
           </h3>
         ) : (
           <Input
@@ -483,31 +499,18 @@ function KanbanColumnView({
           </span>
           {editable && (
             <>
-              <button onClick={() => onMove(-1)} className="px-1 text-muted-foreground hover:text-foreground" title="Move left">
-                ‹
-              </button>
-              <button onClick={() => onMove(1)} className="px-1 text-muted-foreground hover:text-foreground" title="Move right">
-                ›
-              </button>
+              <IconButton label={t('Move column left')} onClick={() => onMove(-1)}>
+                <ChevronLeft className="h-4 w-4" aria-hidden />
+              </IconButton>
+              <IconButton label={t('Move column right')} onClick={() => onMove(1)}>
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              </IconButton>
             </>
           )}
           {editable && canRemove && (
-            <button
-              onClick={onRemove}
-              className="text-muted-foreground hover:text-red-400 transition-colors"
-              title="Remove column"
-            >
-              <svg
-                className="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
+            <IconButton label={t('Remove column')} onClick={onRemove} className="hover:text-destructive">
+              <X className="h-4 w-4" aria-hidden />
+            </IconButton>
           )}
         </div>
       </div>
@@ -524,25 +527,22 @@ function KanbanColumnView({
             >
             <div className="group/card relative">
               <SortableKanbanCard item={task} facts={facts.get(task.core.id)} onClick={() => onOpenTask(task.core.id)} />
-              <button
+              <IconButton
+                label={t('Delete task')}
                 onClick={(e) => {
                   e.stopPropagation();
                   onDeleteTask(task.core.id);
                 }}
-                className="absolute right-1 top-1 hidden rounded p-1 text-muted-foreground hover:bg-red-500/10 hover:text-red-500 group-hover/card:block"
-                title="Delete entity"
+                className="absolute right-1 top-1 h-6 min-w-6 opacity-60 hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
               >
-                <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
+                <X className="h-3 w-3" aria-hidden />
+              </IconButton>
             </div>
             </EntityRowContextMenu>
           ))}
           {tasks.length === 0 && (
             <div className="flex flex-1 items-center justify-center py-8 text-xs text-muted-foreground">
-              Drop tasks here
+              {t('Drop tasks here')}
             </div>
           )}
         </div>

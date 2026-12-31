@@ -1,4 +1,6 @@
 /** Project, tracked time and time block of each card, in a few queries for all. */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { eventBus } from '@/core/events';
 import { listByAspect } from '@/core/entityStore';
@@ -49,7 +51,7 @@ export function useCardFacts(tasks: KanbanTaskItem[]): Map<string, CardFacts> {
           }),
         ),
       );
-    })().catch((err) => console.error('[tasks] card facts failed:', err));
+    })().catch((err) => reportError(t('The card details could not be loaded'), err));
     return () => {
       stale = true;
     };

@@ -3,6 +3,7 @@
  * in a file), not in localStorage. The sync store keeps them in memory; this
  * module loads them at start and saves every change.
  */
+import { t } from '@/i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { useSyncStore } from '@/store/syncStore';
 import { secretMode, setSecretMode, type SecretMode } from './secretMode';
@@ -54,7 +55,7 @@ async function migrate(mode: 'keychain' | 'file'): Promise<void> {
   for (const [key, value] of tokens()) {
     if (!value) continue;
     await write(mode, key, value);
-    if ((await read(mode, key)) !== value) throw new Error(`Could not read back "${key}".`);
+    if ((await read(mode, key)) !== value) throw new Error(t('Could not read back "{{key}}".', { key }));
   }
   setSecretMode(mode);
   persistStore();

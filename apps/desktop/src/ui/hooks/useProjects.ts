@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { eventBus } from '@/core/events';
 import { listProjects, type ProjectRef } from '@/core/projects';
@@ -10,7 +12,7 @@ export function useProjects(): ProjectRef[] {
     const load = (): void =>
       void listProjects()
         .then((list) => !stale && setProjects(list))
-        .catch((err) => console.error('[projects] list failed:', err));
+        .catch((err) => reportError(t('The projects could not be loaded'), err));
     load();
     const events = ['core:created', 'core:updated', 'core:deleted', 'aspect:added', 'aspect:removed', 'sync:applied'] as const;
     for (const e of events) eventBus.on(e, load);

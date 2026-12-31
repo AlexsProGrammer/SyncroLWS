@@ -1,6 +1,14 @@
 import * as React from 'react';
 import { useWorkspaceStore } from '@/store/workspaceStore';
+import { ArrowLeft, ArrowRight, Columns2, Maximize2, MoreHorizontal, PanelRight, X } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from './sheet';
+import { IconButton } from './IconButton';
+import { useDetail, type DetailMode } from '@/store/detailStore';
+import { useSaveStatus, type SaveStatus } from '@/ui/hooks/useSaveStatus';
+import { t } from '@/i18n';
+import { run } from '@/core/feedback';
+import { confirmAction } from './ConfirmDialog';
+import { deleteWithUndo } from '@/core/trash';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './tabs';
 import { Input } from './input';
 import { Button } from './button';
@@ -18,6 +26,8 @@ import { LinksPanel } from './LinksPanel';
 import { openByTitle } from './openByTitle';
 import { dropFiles } from './fileDrop';
 import { RichTextEditor } from './RichTextEditor';
+import { Popover, PopoverContent, PopoverTrigger } from './popover';
+import { MAX_DETAIL_WIDTH, MIN_DETAIL_WIDTH } from '@/store/detailStore';
 import { useDraft } from '@/ui/hooks/useDraft';
 import {
   getEntity,
@@ -28,7 +38,8 @@ import {
   getEntitySyncState,
   type EntitySyncState,
 } from '@/core/entityStore';
-import { getAspectPlugin, getAllAspectPlugins } from '@/registry/ToolRegistry';
+import { getAllAspectPlugins, getAspectPlugin } from '@/registry/ToolRegistry';
+import { aspectLabel } from '@/i18n/labels';
 import { eventBus } from '@/core/events';
 import type { EntityAspect, EntityCore, HybridEntity } from '@syncrohws/shared-types';
 
@@ -88,6 +99,10 @@ export function EntityDetailSheet({
   const [addInitialType, setAddInitialType] = React.useState<string | undefined>();
   const [tagInput, setTagInput] = React.useState('');
   const [syncState, setSyncState] = React.useState<EntitySyncState>('synced');
+  const save = useSaveStatus();
+  const { mode, width, list, setMode, setWidth, open: openEntry } = useDetail();
+  const resetSave = save.reset;
+  React.useEffect(() => resetSave(), [entityId, resetSave]);
 
   /** Only the newest read may update the view; an older one that resolves late
    *  would bring back an outdated text. */
@@ -156,7 +171,7 @@ export function EntityDetailSheet({
   // Takes the id, so a late save cannot reach the entity shown by then.
   function patchCore(id: string, patch: Partial<EntityCore>): void {
     setHybrid((h) => (h?.core.id === id ? { ...h, core: { ...h.core, ...patch } } : h));
-    void updateCore(id, patch);
+    void save.track(`core:${id}:${Object.keys(patch).join()}`, () => updateCore(id, patch));
   }
 
   function patchAspect(aspect: EntityAspect, dataPatch: Record<string, unknown>): void {
@@ -170,15 +185,19 @@ export function EntityDetailSheet({
           }
         : h,
     );
-    void updateAspect(aspect.id, { data: dataPatch });
+    void save.track(`aspect:${aspect.id}:${Object.keys(dataPatch).join()}`, () =>
+      updateAspect(aspect.id, { data: dataPatch }),
+    );
   }
 
   async function handleRemoveAspect(aspect: EntityAspect): Promise<void> {
-    const confirmed = window.confirm(
-      `Remove ${aspect.aspect_type} from this entity? Other aspects are kept.`,
-    );
+    const confirmed = await confirmAction({
+      title: t('Remove “{{kind}}” from this entry?', { kind: aspectLabel(aspect.aspect_type) }),
+      description: t('The entry and its other uses are kept.'),
+      confirm: t('Remove'),
+    });
     if (!confirmed) return;
-    await removeAspect(aspect.id);
+    await run(() => removeAspect(aspect.id), { error: t("It couldn't be removed. Please try again.") });
     setActiveTab('general');
   }
 
@@ -189,11 +208,15 @@ export function EntityDetailSheet({
       onOpenChange(false);
       return;
     }
-    const confirmed = window.confirm('Delete this entity everywhere? This cannot be undone.');
-    if (!confirmed) return;
-    await softDeleteEntity(core.id);
     onOpenChange(false);
+    await deleteWithUndo(core.id, presentTypes[0]);
   }
+
+  const index = list.indexOf(entityId);
+  const step = (by: -1 | 1): void => {
+    const next = list[index + by];
+    if (next) openEntry(next, 'general');
+  };
 
   function addTag(): void {
     if (!core) return;
@@ -214,10 +237,33 @@ export function EntityDetailSheet({
     return getAllAspectPlugins().filter((p) => !presentTypes.includes(p.type));
   })();
 
-  return (
-    <>
-      <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="right" className="flex w-full max-w-xl flex-col gap-0 sm:max-w-xl" {...dropFiles(entityId)}>
+  const Title = mode === 'overlay' ? SheetTitle : 'h2';
+  const panel = (
+        <>
+          <div className="flex items-center gap-1">
+            <IconButton label={t('Previous entry')} disabled={index <= 0} onClick={() => step(-1)}>
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+            </IconButton>
+            <IconButton label={t('Next entry')} disabled={index < 0 || index >= list.length - 1} onClick={() => step(1)}>
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </IconButton>
+            <SaveState status={save.status} onRetry={() => void save.retry()} />
+            <span className="flex-1" />
+            {(
+              [
+                ['overlay', t('Open in front'), PanelRight],
+                ['beside', t('Open beside'), Columns2],
+                ['page', t('Open as page'), Maximize2],
+              ] as [DetailMode, string, typeof PanelRight][]
+            ).map(([value, label, Icon]) => (
+              <IconButton key={value} label={label} aria-pressed={mode === value} onClick={() => setMode(value)} className={mode === value ? 'bg-accent text-foreground' : ''}>
+                <Icon className="h-4 w-4" aria-hidden />
+              </IconButton>
+            ))}
+            <IconButton label={t('Close')} onClick={() => onOpenChange(false)}>
+              <X className="h-4 w-4" aria-hidden />
+            </IconButton>
+          </div>
           <SheetHeader className="border-b border-border pb-3">
             <div className="flex items-start gap-3">
               {/* Color swatch button */}
@@ -232,17 +278,19 @@ export function EntityDetailSheet({
                   disabled={!core}
                   onSave={(title) => core && patchCore(core.id, { title })}
                 />
-                <SheetTitle className="sr-only">{core?.title ?? 'Entity'}</SheetTitle>
+                <Title className="sr-only">{core?.title || t('Entry')}</Title>
               </div>
               <SyncBadge state={syncState} />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm">⋯</Button>
+                  <IconButton label={t('More actions')}>
+                    <MoreHorizontal className="h-4 w-4" aria-hidden />
+                  </IconButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <ActionItems entityId={entityId} item={DropdownMenuItem} />
                   <DropdownMenuItem onSelect={handleDeleteEntity} className="text-destructive">
-                    Delete entity
+                    {t('Delete entry')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -258,7 +306,7 @@ export function EntityDetailSheet({
                   variant="secondary"
                   className="cursor-pointer"
                   onClick={() => removeTag(tag)}
-                  title="Click to remove"
+                  title={t('Click to remove')}
                 >
                   #{tag} ×
                 </Badge>
@@ -272,7 +320,7 @@ export function EntityDetailSheet({
                     addTag();
                   }
                 }}
-                placeholder="add tag…"
+                placeholder={t('add tag…')}
                 className="h-7 w-32 border-0 px-1 text-xs focus-visible:ring-0"
               />
             </div>
@@ -280,7 +328,7 @@ export function EntityDetailSheet({
 
           <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-1 flex-col overflow-hidden">
             <TabsList className="m-3 mb-0 justify-start overflow-x-auto">
-              <TabsTrigger value="general">General</TabsTrigger>
+              <TabsTrigger value="general">{t('General')}</TabsTrigger>
               {aspects.map((a) => {
                 const plugin = getAspectPlugin(a.aspect_type);
                 return (
@@ -289,7 +337,7 @@ export function EntityDetailSheet({
                       className="h-2 w-2 rounded-full"
                       style={{ backgroundColor: core?.color ?? '#6366f1' }}
                     />
-                    {plugin?.label ?? a.aspect_type}
+                    {aspectLabel(a.aspect_type)}
                   </TabsTrigger>
                 );
               })}
@@ -297,7 +345,7 @@ export function EntityDetailSheet({
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="sm" className="ml-1 h-7 px-2 text-xs">
-                      + Add
+                      {t('+ Add')}
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start">
@@ -310,7 +358,7 @@ export function EntityDetailSheet({
                         }}
                       >
                         <p.icon className="mr-2 h-4 w-4" />
-                        {p.label}
+                        {aspectLabel(p.type)}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
@@ -324,7 +372,7 @@ export function EntityDetailSheet({
                 {missingAspectPlugins.length > 0 && (
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">
-                      Quick promote
+                      {t('Add to…')}
                     </label>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       {missingAspectPlugins.map((p) => {
@@ -341,7 +389,7 @@ export function EntityDetailSheet({
                             }}
                           >
                             <Icon className="h-3.5 w-3.5" />
-                            {labelForQuickAction(p.type, p.label)}
+                            {labelForQuickAction(p.type, aspectLabel(p.type))}
                           </Button>
                         );
                       })}
@@ -349,7 +397,7 @@ export function EntityDetailSheet({
                   </div>
                 )}
                 <div className="flex min-h-0 flex-1 flex-col">
-                  <label className="text-xs font-medium text-muted-foreground">Description</label>
+                  <label className="text-xs font-medium text-muted-foreground">{t('Description')}</label>
                   <div className="mt-1 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-input bg-transparent">
                     {core && (
                       <RichTextEditor
@@ -357,7 +405,7 @@ export function EntityDetailSheet({
                         contentJson={core.description_json}
                         contentMd={core.description}
                         readOnly={viewOnly}
-                        placeholder="Describe this entity…"
+                        placeholder={t('Describe this entry…')}
                         minHeight={120}
                         autosaveMs={600}
                         showToolbar
@@ -382,18 +430,18 @@ export function EntityDetailSheet({
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-muted-foreground">Aspects</label>
+                  <label className="text-xs font-medium text-muted-foreground">{t('Also used as')}</label>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {aspects.length === 0 && (
                       <span className="text-xs text-muted-foreground">
-                        This entity has no aspects yet. Use “+ Add” above.
+                        {t('This entry is used as nothing else yet. Use “+ Add” above.')}
                       </span>
                     )}
                     {aspects.map((a) => {
                       const plugin = getAspectPlugin(a.aspect_type);
                       return (
                         <Badge key={a.id} variant="outline" className="gap-1">
-                          {plugin?.label ?? a.aspect_type}
+                          {aspectLabel(a.aspect_type)}
                         </Badge>
                       );
                     })}
@@ -414,7 +462,7 @@ export function EntityDetailSheet({
                 >
                   <fieldset disabled={viewOnly} className="contents">
                   {plugin && core ? (
-                    <React.Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+                    <React.Suspense fallback={<p className="text-sm text-muted-foreground">{t('Loading…')}</p>}>
                       <plugin.editorComponent
                         core={core}
                         aspect={a}
@@ -424,7 +472,7 @@ export function EntityDetailSheet({
                     </React.Suspense>
                   ) : (
                     <div className="text-sm text-muted-foreground">
-                      No editor registered for aspect type “{a.aspect_type}”.
+                      {t('There is no editor for “{{kind}}”.', { kind: a.aspect_type })}
                     </div>
                   )}
                   </fieldset>
@@ -432,8 +480,34 @@ export function EntityDetailSheet({
               );
             })}
           </Tabs>
-        </SheetContent>
-      </Sheet>
+        </>
+  );
+
+  return (
+    <>
+      {mode === 'overlay' ? (
+        <Sheet open={open} onOpenChange={onOpenChange}>
+          <SheetContent
+            side="right"
+            className="flex max-w-[95vw] flex-col gap-0 p-4 sm:max-w-[95vw]"
+            style={{ width }}
+            {...dropFiles(entityId)}
+          >
+            <ResizeHandle width={width} onResize={setWidth} />
+            {panel}
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <Docked
+          page={mode === 'page'}
+          width={width}
+          onResize={setWidth}
+          onClose={() => onOpenChange(false)}
+          dropProps={dropFiles(entityId)}
+        >
+          {panel}
+        </Docked>
+      )}
 
       <AddAspectDialog
         open={addOpen}
@@ -446,6 +520,96 @@ export function EntityDetailSheet({
         initialType={addInitialType}
       />
     </>
+  );
+}
+
+// ── Frame ────────────────────────────────────────────────────────────────────
+
+/** The panel next to the view, or in its place. Not a dialog: the view stays usable. */
+function Docked({
+  page,
+  width,
+  onResize,
+  onClose,
+  dropProps,
+  children,
+}: {
+  page: boolean;
+  width: number;
+  onResize: (width: number) => void;
+  onClose: () => void;
+  dropProps: React.HTMLAttributes<HTMLElement>;
+  children: React.ReactNode;
+}): React.ReactElement {
+  const ref = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    return () => before?.focus?.();
+  }, []);
+  return (
+    <aside
+      ref={ref}
+      tabIndex={-1}
+      aria-label={t('Details')}
+      className={`relative flex min-h-0 flex-col border-l border-border bg-background p-4 ${page ? 'min-w-0 flex-1' : 'shrink-0'}`}
+      style={page ? undefined : { width, maxWidth: '60vw' }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+      }}
+      {...dropProps}
+    >
+      {!page && <ResizeHandle width={width} onResize={onResize} />}
+      {children}
+    </aside>
+  );
+}
+
+/** The left edge: drag it, or use the arrow keys. */
+function ResizeHandle({ width, onResize }: { width: number; onResize: (width: number) => void }): React.ReactElement {
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t('Width of the details')}
+      aria-valuenow={width}
+      aria-valuemin={MIN_DETAIL_WIDTH}
+      aria-valuemax={MAX_DETAIL_WIDTH}
+      tabIndex={0}
+      className="absolute inset-y-0 left-0 w-1.5 cursor-col-resize hover:bg-primary/30"
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') onResize(width + 40);
+        if (e.key === 'ArrowRight') onResize(width - 40);
+      }}
+      onPointerDown={(e) => {
+        const start = e.clientX;
+        const move = (m: PointerEvent): void => onResize(width + start - m.clientX);
+        const up = (): void => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        e.preventDefault();
+      }}
+    />
+  );
+}
+
+function SaveState({ status, onRetry }: { status: SaveStatus; onRetry: () => void }): React.ReactElement {
+  return (
+    <span role="status" className="ml-2 text-xs text-muted-foreground">
+      {status === 'saving' && t('Saving…')}
+      {status === 'saved' && t('Saved')}
+      {status === 'error' && (
+        <span className="text-destructive">
+          {t('Couldn’t save')}{' '}
+          <button type="button" className="underline" onClick={onRetry}>
+            {t('Try again')}
+          </button>
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -468,7 +632,7 @@ function TitleInput({
       onChange={(e) => draft.change(e.target.value)}
       onFocus={draft.focus}
       onBlur={draft.blur}
-      placeholder="Untitled"
+      placeholder={t('Untitled')}
       className="border-0 px-0 text-lg font-semibold focus-visible:ring-0"
     />
   );
@@ -476,18 +640,17 @@ function TitleInput({
 
 // ── Quick-promote labels ─────────────────────────────────────────────────────
 
-const QUICK_LABELS: Record<string, string> = {
-  task: 'Set priority/column',
-  calendar_event: 'Schedule',
-  time_log: 'Track time',
-  bookmark: 'Bookmark this',
-  note: 'Add note',
-  habit: 'Track as habit',
-  pomodoro_session: 'Start pomodoro',
-};
-
-function labelForQuickAction(type: string, fallback: string): string {
-  return QUICK_LABELS[type] ?? `Add ${fallback}`;
+function labelForQuickAction(type: string, label: string): string {
+  const labels: Record<string, string> = {
+    task: t('Set priority/column'),
+    calendar_event: t('Schedule'),
+    time_log: t('Track time'),
+    bookmark: t('Bookmark this'),
+    note: t('Add note'),
+    habit: t('Track as habit'),
+    pomodoro_session: t('Start pomodoro'),
+  };
+  return labels[type] ?? t('Add {{kind}}', { kind: label });
 }
 
 // ── Color picker subcomponent ────────────────────────────────────────────────
@@ -500,60 +663,35 @@ function ColorPicker({
   onChange: (color: string) => void;
 }): React.ReactElement {
   const [open, setOpen] = React.useState(false);
-  const [pos, setPos] = React.useState<{ top: number; left: number }>({ top: 0, left: 0 });
-  const btnRef = React.useRef<HTMLButtonElement>(null);
-  const menuRef = React.useRef<HTMLDivElement>(null);
-
-  const openMenu = (): void => {
-    if (!btnRef.current) return;
-    const rect = btnRef.current.getBoundingClientRect();
-    setPos({ top: rect.bottom + 4, left: rect.left });
-    setOpen(true);
-  };
-
-  React.useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent): void => {
-      if (
-        btnRef.current && !btnRef.current.contains(e.target as Node) &&
-        menuRef.current && !menuRef.current.contains(e.target as Node)
-      ) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, [open]);
-
   return (
-    <>
-      <button
-        ref={btnRef}
-        type="button"
-        onClick={openMenu}
-        className="h-8 w-8 rounded-md border border-border"
-        style={{ backgroundColor: value }}
-        aria-label="Pick color"
-      />
-      {open && (
-        <div
-          ref={menuRef}
-          style={{ position: 'fixed', top: pos.top, left: pos.left, zIndex: 9999 }}
-          className="grid grid-cols-5 gap-1.5 rounded-md border border-border bg-popover p-2 shadow-lg"
-        >
-          {COLOR_SWATCHES.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => {
-                onChange(c);
-                setOpen(false);
-              }}
-              className="h-6 w-6 rounded border border-border hover:scale-110"
-              style={{ backgroundColor: c }}
-            />
-          ))}
-        </div>
-      )}
-    </>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="h-8 w-8 shrink-0 rounded-md border border-border"
+          style={{ backgroundColor: value }}
+          aria-label={t('Pick color')}
+          title={t('Pick color')}
+        />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="z-[60] grid w-auto grid-cols-5 gap-1.5 p-2">
+        {COLOR_SWATCHES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            aria-label={c}
+            title={c}
+            aria-pressed={c === value}
+            onClick={() => {
+              onChange(c);
+              setOpen(false);
+            }}
+            className={`h-6 w-6 rounded border hover:scale-110 ${c === value ? 'border-2 border-foreground' : 'border-border'}`}
+            style={{ backgroundColor: c }}
+          />
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -563,15 +701,15 @@ function SyncBadge({ state }: { state: EntitySyncState }): React.ReactElement {
   if (state === 'synced') {
     return (
       <Badge variant="outline" className="gap-1 text-xs text-muted-foreground">
-        <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-        Synced
+        <span className="h-1.5 w-1.5 rounded-full bg-green-500" aria-hidden />
+        {t('Synced')}
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="gap-1 text-xs text-amber-600">
+    <Badge variant="outline" className="gap-1 text-xs text-amber-700 dark:text-amber-400">
       <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-      Dirty
+      {t('Not synced yet')}
     </Badge>
   );
 }

@@ -1,4 +1,5 @@
 /** Errors after startup: log them and show a short notice; the app keeps running. */
+import { t } from '@/i18n';
 import { eventBus } from './events';
 
 const REPEAT_AFTER_MS = 10_000;
@@ -13,7 +14,7 @@ export function reportError(error: unknown): void {
   const now = Date.now();
   if (now - (lastShown.get(message) ?? -Infinity) < REPEAT_AFTER_MS) return;
   lastShown.set(message, now);
-  eventBus.emit('notification:show', { title: 'Something went wrong', body: message, type: 'error' });
+  eventBus.emit('notification:show', { title: t('Something went wrong'), body: message, type: 'error' });
 }
 
 export function installErrorHandlers(): void {

@@ -6,6 +6,9 @@
  * normal files, so they reach other devices. No external requests: fonts are
  * copied into the app (`vite.config.ts`).
  */
+import { reportError } from '@/core/feedback';
+import { t } from '@/i18n';
+import { usePrefs } from '@/store/prefsStore';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Excalidraw, CaptureUpdateAction } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
@@ -42,7 +45,7 @@ interface Board {
 }
 
 function notify(body: string, type: 'info' | 'error' = 'info'): void {
-  eventBus.emit('notification:show', { title: 'Canvas', body, type });
+  eventBus.emit('notification:show', { title: t('Canvas'), body, type });
 }
 
 async function canvasTitle(ws: WorkspaceHandle, instance: string): Promise<string> {
@@ -56,7 +59,7 @@ async function canvasTitle(ws: WorkspaceHandle, instance: string): Promise<strin
 /** Load a canvas, converting the old drawing the first time. */
 async function openBoard(toolInstanceId: string | undefined): Promise<Board> {
   const workspaceId = getCurrentWorkspaceId();
-  if (!workspaceId) throw new Error('No workspace is open.');
+  if (!workspaceId) throw new Error(t('No workspace is open.'));
   const ws = await openWorkspaceDB(workspaceId);
   const instance = toolInstanceId ?? workspaceId;
   const title = await canvasTitle(ws, instance);
@@ -97,7 +100,7 @@ async function openBoard(toolInstanceId: string | undefined): Promise<Board> {
     removeShapes: true,
   });
   await ws.batch([writeMeta(marker, new Date().toISOString())]);
-  if (useRows) notify('This drawing was rebuilt. Arrows and images may be missing.');
+  if (useRows) notify(t('This drawing was rebuilt. Arrows and images may be missing.'));
   else if (missingImages > 0) notify(`${missingImages} image(s) could not be converted.`, 'error');
   return { ...board, base: data, snapshot };
 }
@@ -143,8 +146,8 @@ function Editor({ board }: { board: Board }): React.ReactElement {
           base: base.current,
         });
       } catch (err) {
-        console.error('[canvas] save failed:', err);
-        notify('The drawing could not be saved.', 'error');
+        reportError(t('The drawing was not saved. Draw something or reopen it to try again.'), err);
+        notify(t("The drawing couldn't be saved. Please try again."), 'error');
       }
     });
   }, [ws, instance, board.title]);
@@ -222,6 +225,7 @@ function Editor({ board }: { board: Board }): React.ReactElement {
 
   return (
     <Excalidraw
+      langCode={usePrefs.getState().language === 'de' ? 'de-DE' : 'en'}
       excalidrawAPI={setApi}
       initialData={{
         elements: board.snapshot.elements,
@@ -252,7 +256,7 @@ export function CanvasBoard({ toolInstanceId }: CanvasViewProps): React.ReactEle
     openBoard(toolInstanceId).then(
       (next) => !cancelled && setBoard(next),
       (err: unknown) => {
-        console.error('[canvas] open failed:', err);
+        reportError(t('The drawing could not be opened'), err);
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       },
     );
@@ -262,7 +266,7 @@ export function CanvasBoard({ toolInstanceId }: CanvasViewProps): React.ReactEle
   }, [toolInstanceId, workspace]);
 
   if (error) return <p className="p-4 text-sm text-destructive">{error}</p>;
-  if (!board) return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
+  if (!board) return <p className="p-4 text-sm text-muted-foreground">{t('Loading…')}</p>;
   return (
     <div className="h-full w-full">
       <Editor key={`${board.ws.workspaceId}:${board.instance}`} board={board} />
