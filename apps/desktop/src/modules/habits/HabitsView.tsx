@@ -2,6 +2,7 @@
  * HabitsView — Hybrid-entity edition.
  * core.title=name, core.icon, core.color; habit aspect holds frequency/target/completions/archived.
  */
+import { formatDate } from '@/i18n/format';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { eventBus } from '@/core/events';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
@@ -61,8 +62,8 @@ export function graphCells(frequency: Frequency): { key: string; label: string }
   const [count, step] = frequency === 'daily' ? [90, 1] : [13, 7];
   return Array.from({ length: count }, (_, i) => {
     const key = periodKey(frequency, addDays(new Date(), -(count - 1 - i) * step));
-    const day = parseDateKey(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    return { key, label: frequency === 'daily' ? day : `Week of ${day}` };
+    const day = formatDate(parseDateKey(key), { month: 'short', day: 'numeric' });
+    return { key, label: frequency === 'daily' ? day : t('Week of {{day}}', { day }) };
   });
 }
 

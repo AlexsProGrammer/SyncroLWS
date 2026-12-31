@@ -5,6 +5,7 @@
  * `useAppLockStore.locked === true`. The user must type the app password
  * to unlock. Wrong attempts trigger an incremental backoff (1s/2s/5s/...).
  */
+import { t } from '@/i18n';
 import { Lock as LockIcon } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Input } from '@/ui/components/input';
@@ -47,7 +48,7 @@ export function LockScreen(): React.ReactElement {
         const next = failedAttempts + 1;
         const wait = unlockBackoffMs(next);
         if (wait > 0) setCooldownEnd(Date.now() + wait);
-        setError('Incorrect password.');
+        setError(t('Incorrect password.'));
         setPassword('');
       }
     } catch (err) {
@@ -64,9 +65,9 @@ export function LockScreen(): React.ReactElement {
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
             <LockIcon className="h-6 w-6" aria-hidden />
           </div>
-          <h1 className="text-lg font-semibold text-foreground">SyncroLWS is locked</h1>
+          <h1 className="text-lg font-semibold text-foreground">{t('SyncroLWS is locked')}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Enter your app password to continue.
+            {t('Enter your app password to continue.')}
           </p>
         </div>
 
@@ -77,7 +78,7 @@ export function LockScreen(): React.ReactElement {
           <Input
             ref={inputRef}
             type="password"
-            placeholder="App password"
+            placeholder={t('App password')}
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -88,7 +89,7 @@ export function LockScreen(): React.ReactElement {
           )}
           {remainingCooldown > 0 && (
             <p className="text-xs text-muted-foreground">
-              Too many attempts. Try again in {Math.ceil(remainingCooldown / 1000)}s.
+              {t('Too many attempts. Try again in')}{' '}{Math.ceil(remainingCooldown / 1000)}s.
             </p>
           )}
           <Button
@@ -96,7 +97,7 @@ export function LockScreen(): React.ReactElement {
             className="w-full"
             disabled={busy || remainingCooldown > 0 || !password}
           >
-            {busy ? 'Checking…' : 'Unlock'}
+            {busy ? t('Checking…') : t('Unlock')}
           </Button>
         </form>
       </div>

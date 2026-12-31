@@ -2,6 +2,7 @@
  * The checklist of a task as rows. Enter adds a row below, Backspace in an empty
  * row removes it.
  */
+import { t } from '@/i18n';
 import * as React from 'react';
 import type { ChecklistItem } from '@syncrohws/shared-types';
 import { useDraft } from '@/ui/hooks/useDraft';
@@ -67,7 +68,7 @@ export function ChecklistEditor({
         <div key={row.id} className="flex items-center gap-2">
           <input
             type="checkbox"
-            aria-label="Done"
+            aria-label={t('Done')}
             checked={row.checked}
             onChange={(e) => apply(patch(i, { checked: e.target.checked }))}
           />
@@ -76,7 +77,7 @@ export function ChecklistEditor({
               if (el) inputs.current.set(row.id, el);
               else inputs.current.delete(row.id);
             }}
-            aria-label="Checklist item"
+            aria-label={t('Checklist item')}
             value={row.text}
             onChange={(e) => draft.change(patch(i, { text: e.target.value }))}
             onKeyDown={(e) => {
@@ -90,19 +91,19 @@ export function ChecklistEditor({
             }}
             className="h-8 flex-1 text-sm"
           />
-          <button type="button" title="Move up" className="px-1 text-muted-foreground" onClick={() => move(i, -1)}>
+          <button type="button" title={t('Move up')} className="px-1 text-muted-foreground" onClick={() => move(i, -1)}>
             ↑
           </button>
-          <button type="button" title="Move down" className="px-1 text-muted-foreground" onClick={() => move(i, 1)}>
+          <button type="button" title={t('Move down')} className="px-1 text-muted-foreground" onClick={() => move(i, 1)}>
             ↓
           </button>
-          <button type="button" title="Remove" className="px-1 text-muted-foreground" onClick={() => remove(i)}>
+          <button type="button" title={t('Remove')} className="px-1 text-muted-foreground" onClick={() => remove(i)}>
             ×
           </button>
         </div>
       ))}
       <Button type="button" variant="outline" size="sm" className="self-start text-xs" onClick={() => insert(rows.length)}>
-        + Add item
+        {t('+ Add item')}
       </Button>
     </div>
   );

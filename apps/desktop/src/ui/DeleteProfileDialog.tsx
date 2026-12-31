@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import { useProfileStore, type Profile } from '@/store/profileStore';
 import { Button } from './components/button';
@@ -32,22 +33,22 @@ export function DeleteProfileDialog({
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Delete profile “{profile.name}”</DialogTitle>
+          <DialogTitle>{t('Delete profile “{{name}}”', { name: profile.name })}</DialogTitle>
           <DialogDescription>
-            All its workspaces and files are removed from this device. Data on a server stays there.
+            {t('All its workspaces and files are removed from this device. Data on a server stays there.')}
           </DialogDescription>
         </DialogHeader>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={backup} onChange={(e) => setBackup(e.target.checked)} />
-          Create a backup first (kept in the backups folder)
+          {t('Create a backup first (kept in the backups folder)')}
         </label>
         <label className="flex flex-col gap-1.5 text-sm">
-          Type the profile name to confirm
+          {t('Type the profile name to confirm')}
           <Input value={typed} onChange={(e) => setTyped(e.target.value)} />
         </label>
         {error && <p className="text-xs text-destructive">{error}</p>}
         <Button variant="destructive" disabled={busy || typed !== profile.name} onClick={() => void remove()}>
-          {busy ? 'Deleting…' : 'Delete profile'}
+          {busy ? t('Deleting…') : t('Delete profile')}
         </Button>
       </DialogContent>
     </Dialog>

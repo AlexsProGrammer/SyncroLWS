@@ -10,6 +10,7 @@
  * prepending [ProjectName] to the current text). The input itself is never
  * auto-replaced so the user retains full control.
  */
+import { t } from '@/i18n';
 import React from 'react';
 import { Input } from '@/ui/components/input';
 import { Badge } from '@/ui/components/badge';
@@ -70,7 +71,7 @@ export function ForecastPredictor({
       </div>
 
       {!disabled && suggestions.length > 0 && (
-        <div className="flex flex-col gap-1" role="listbox" aria-label="History suggestions">
+        <div className="flex flex-col gap-1" role="listbox" aria-label={t('History suggestions')}>
           {suggestions.map((s, i) => (
             <button
               key={`${s.project}-${i}`}

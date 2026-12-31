@@ -64,7 +64,7 @@ export function LinkSuggestions({
       .chain()
       .focus()
       .insertContentAt({ from: to - trigger.length, to }, [
-        { type: 'entityLink', attrs: { id: entity.core.id, label: entity.core.title || 'Untitled' } },
+        { type: 'entityLink', attrs: { id: entity.core.id, label: entity.core.title || t('Untitled') } },
         { type: 'text', text: ' ' },
       ])
       .run();
@@ -85,7 +85,7 @@ export function LinkSuggestions({
 
   if (!open) return null;
   return (
-    <ul role="listbox" aria-label="Link to" className="mt-1 max-h-48 overflow-y-auto rounded-md border border-border bg-popover text-sm shadow-lg">
+    <ul role="listbox" aria-label={t('Link to')} className="mt-1 max-h-48 overflow-y-auto rounded-md border border-border bg-popover text-sm shadow-lg">
       {items.map((entity, i) => (
         <li key={entity.core.id} role="option" aria-selected={i === active}>
           <button
@@ -97,7 +97,7 @@ export function LinkSuggestions({
             }}
             className={`flex w-full justify-between gap-2 px-3 py-1.5 text-left ${i === active ? 'bg-accent' : ''}`}
           >
-            <span className="truncate">{entity.core.title || 'Untitled'}</span>
+            <span className="truncate">{entity.core.title || t('Untitled')}</span>
             <span className="text-xs text-muted-foreground">{entity.aspects[0]?.aspect_type}</span>
           </button>
         </li>

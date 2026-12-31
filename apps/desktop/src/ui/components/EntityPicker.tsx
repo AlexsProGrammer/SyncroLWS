@@ -50,7 +50,7 @@ export function EntityPicker({
       pick(await make(title));
     } catch (err) {
       eventBus.emit('notification:show', {
-        title: 'It could not be created',
+        title: t('It could not be created'),
         body: err instanceof Error ? err.message : String(err),
         type: 'error',
       });
@@ -61,17 +61,17 @@ export function EntityPicker({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Link to…</DialogTitle>
+          <DialogTitle>{t('Link to…')}</DialogTitle>
         </DialogHeader>
         <div className="flex gap-2">
-          <Input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search…" />
+          <Input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search…')} />
           <select
-            aria-label="Type"
+            aria-label={t('Type')}
             value={type}
             onChange={(e) => setType(e.target.value as AspectType | '')}
             className="rounded-md border border-border bg-background px-2 text-xs"
           >
-            <option value="">All types</option>
+            <option value="">{t('All types')}</option>
             {getAllAspectPlugins().map((p) => (
               <option key={p.type} value={p.type}>
                 {p.label}
@@ -79,14 +79,14 @@ export function EntityPicker({
             ))}
           </select>
         </div>
-        <p className="text-xs text-muted-foreground">{title ? 'Results' : 'Latest entries'}</p>
+        <p className="text-xs text-muted-foreground">{title ? t('Results') : t('Latest entries')}</p>
         <ul className="max-h-64 overflow-y-auto">
           {items
             .filter((e) => e.core.id !== exclude)
             .map((entity) => (
               <li key={entity.core.id}>
                 <button type="button" onClick={() => pick(entity.core.id)} className="flex w-full justify-between gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent">
-                  <span className="truncate">{entity.core.title || 'Untitled'}</span>
+                  <span className="truncate">{entity.core.title || t('Untitled')}</span>
                   <span className="text-xs text-muted-foreground">{entity.aspects[0]?.aspect_type}</span>
                 </button>
               </li>
@@ -98,7 +98,7 @@ export function EntityPicker({
               .filter((c) => c.aspectType === 'note' || c.aspectType === 'task')
               .map((c) => (
                 <button key={c.toolId} type="button" onClick={() => void create((text) => c.create(text, {}))} className="rounded border border-border px-2 py-1 text-xs hover:bg-accent">
-                  Create new {c.label.toLowerCase()} “{title}”
+                  {t('Create new')}{' '}{c.label.toLowerCase()} “{title}”
                 </button>
               ))}
           </div>

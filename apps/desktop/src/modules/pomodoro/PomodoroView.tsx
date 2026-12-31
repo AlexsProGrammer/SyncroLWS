@@ -133,7 +133,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
       // Tauri's CSP (default-src 'self') and open silently without any JS error.
       const pipUrl = `${window.location.origin}/?pip=pomodoro`;
       const pip = new WebviewWindow('pomodoro-pip', {
-        title: 'Pomodoro Timer',
+        title: t('Pomodoro Timer'),
         width: 220, height: 240,
         resizable: false, alwaysOnTop: true, decorations: true,
         center: false, x: 100, y: 100,

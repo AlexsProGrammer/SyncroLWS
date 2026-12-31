@@ -1,6 +1,7 @@
 /**
  * ManualEntryForm — Hybrid-entity edition. Creates a new entity with a time_log aspect.
  */
+import { formatDate } from '@/i18n/format';
 import { reportError } from '@/core/feedback';
 import { formatMoney } from '@/i18n/format';
 import { usePrefs } from '@/store/prefsStore';
@@ -109,27 +110,27 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
 
   return (
     <div className="mx-auto max-w-lg">
-      <h2 className="mb-4 text-base font-semibold text-foreground">Add Manual Time Entry</h2>
+      <h2 className="mb-4 text-base font-semibold text-foreground">{t('Add Manual Time Entry')}</h2>
 
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-muted-foreground">Description *</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Description *')}</label>
           <input
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="What did you work on?"
+            placeholder={t('What did you work on?')}
             className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-muted-foreground">Project / Client</label>
+          <label className="text-xs font-medium text-muted-foreground">{t('Project / Client')}</label>
           <input
             type="text"
             value={project}
             onChange={(e) => setProject(e.target.value)}
-            placeholder="e.g. ClientX Website Redesign"
+            placeholder={t('e.g. ClientX Website Redesign')}
             list="time-log-projects"
             className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
@@ -144,7 +145,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
 
         <div className="grid grid-cols-3 gap-3">
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Date</label>
+            <label className="text-xs font-medium text-muted-foreground">{t('Date')}</label>
             <input
               type="date"
               value={date}
@@ -153,7 +154,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Start time</label>
+            <label className="text-xs font-medium text-muted-foreground">{t('Start time')}</label>
             <input
               type="time"
               value={startTime}
@@ -162,7 +163,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground">End time</label>
+            <label className="text-xs font-medium text-muted-foreground">{t('End time')}</label>
             <input
               type="time"
               value={endTime}
@@ -174,17 +175,17 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
 
         <div className="flex items-center gap-4 rounded-lg border border-border bg-muted/50 px-4 py-2.5">
           <div className="flex-1">
-            <p className="text-xs text-muted-foreground">Duration</p>
+            <p className="text-xs text-muted-foreground">{t('Duration')}</p>
             <p className="font-mono text-lg font-semibold text-foreground">{previewDuration}</p>
             {preview?.nextDay && (
               <p className="text-xs text-amber-700 dark:text-amber-400">
-                Ends the next day, {preview.end.toLocaleDateString()}
+                {t('Ends the next day,')}{' '}{formatDate(preview.end)}
               </p>
             )}
           </div>
           {previewCost !== null && (
             <div className="text-right">
-              <p className="text-xs text-muted-foreground">Estimated cost</p>
+              <p className="text-xs text-muted-foreground">{t('Estimated cost')}</p>
               <p className="font-mono text-lg font-semibold text-green-700 dark:text-green-400">{formatMoney(Number(previewCost) * 100)}</p>
             </div>
           )}
@@ -192,8 +193,8 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
 
         <div className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3">
           <div className="flex flex-col gap-0.5">
-            <p className="text-sm font-medium text-foreground">Billable</p>
-            <p className="text-xs text-muted-foreground">Mark this entry as billable time</p>
+            <p className="text-sm font-medium text-foreground">{t('Billable')}</p>
+            <p className="text-xs text-muted-foreground">{t('Mark this entry as billable time')}</p>
           </div>
           <Switch checked={billable} onCheckedChange={setBillable} />
         </div>
@@ -217,10 +218,10 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
 
         <div className="flex items-center gap-3 pt-2">
           <Button onClick={() => void handleSave()} disabled={saving || !description.trim()}>
-            {saving ? 'Saving…' : 'Add Entry'}
+            {saving ? t('Saving…') : t('Add Entry')}
           </Button>
-          <Button variant="outline" onClick={reset}>Reset</Button>
-          {success && <span className="text-sm text-green-700 dark:text-green-400">✓ Entry added</span>}
+          <Button variant="outline" onClick={reset}>{t('Reset')}</Button>
+          {success && <span className="text-sm text-green-700 dark:text-green-400">{t('✓ Entry added')}</span>}
         </div>
       </div>
     </div>

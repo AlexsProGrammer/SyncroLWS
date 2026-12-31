@@ -1,4 +1,5 @@
 /** Asked once if the system has no keychain (some Linux installations). */
+import { t } from '@/i18n';
 import * as React from 'react';
 import { chooseFallback } from '@/core/secrets';
 import { Button } from './components/button';
@@ -21,14 +22,14 @@ export function SecretsPrompt({ needed }: { needed: boolean }): React.ReactEleme
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>No keychain found</DialogTitle>
+          <DialogTitle>{t('No keychain found')}</DialogTitle>
           <DialogDescription>
-            SyncroLWS keeps you signed in with a token. This system has no keychain to protect it.
+            {t('SyncroLWS keeps you signed in with a token. This system has no keychain to protect it.')}
           </DialogDescription>
         </DialogHeader>
-        <Button onClick={() => void choose('file')}>Store it in a file only my user can read</Button>
+        <Button onClick={() => void choose('file')}>{t('Store it in a file only my user can read')}</Button>
         <Button variant="outline" onClick={() => void choose('memory')}>
-          Don't store it; I sign in or connect again after each start
+          {t('Don\'t store it; I sign in or connect again after each start')}
         </Button>
         {error && <p className="text-xs text-destructive">{error}</p>}
       </DialogContent>

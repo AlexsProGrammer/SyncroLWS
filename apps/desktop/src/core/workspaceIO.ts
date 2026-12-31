@@ -13,6 +13,7 @@
  * `tombstones`, `sync_state`) — those are workspace-private and re-derive on
  * the next sync cycle.
  */
+import { t } from '@/i18n';
 import Database from '@tauri-apps/plugin-sql';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentProfileId, getCurrentWorkspaceId, getWorkspaceDB } from './db';
@@ -47,8 +48,8 @@ export interface ImportResult {
 export async function exportWorkspace(): Promise<WorkspaceExportBundle> {
   const profileId = getCurrentProfileId();
   const workspaceId = getCurrentWorkspaceId();
-  if (!profileId) throw new Error('No active profile.');
-  if (!workspaceId) throw new Error('No active workspace.');
+  if (!profileId) throw new Error(t('No active profile.'));
+  if (!workspaceId) throw new Error(t('No active workspace.'));
   const db = getWorkspaceDB();
 
   const [base_entities, entity_aspects, entity_relations, local_files, workspace_tools] = await Promise.all([
@@ -75,13 +76,13 @@ export async function exportWorkspace(): Promise<WorkspaceExportBundle> {
 // ── Import ──────────────────────────────────────────────────────────────────
 
 function ensureBundle(raw: unknown): WorkspaceExportBundle {
-  if (!raw || typeof raw !== 'object') throw new Error('Invalid bundle: not an object.');
+  if (!raw || typeof raw !== 'object') throw new Error(t('Invalid bundle: not an object.'));
   const b = raw as Partial<WorkspaceExportBundle>;
   if (b.version !== EXPORT_BUNDLE_VERSION) {
-    throw new Error(`Unsupported bundle version: ${String(b.version)}`);
+    throw new Error(t('Unsupported bundle version: {{value}}', { value: String(b.version) }));
   }
   if (!Array.isArray(b.base_entities) || !Array.isArray(b.entity_aspects)) {
-    throw new Error('Invalid bundle: missing core arrays.');
+    throw new Error(t('Invalid bundle: missing core arrays.'));
   }
   return b as WorkspaceExportBundle;
 }
@@ -161,7 +162,7 @@ export async function importWorkspace(
 
   // Bus events make every list view reload.
   eventBus.emit('notification:show', {
-    title: 'Import complete',
+    title: t('Import complete'),
     body: `${result.inserted} rows imported, ${result.skipped} skipped${result.errors.length ? `, ${result.errors.length} errors` : ''}. Reload the app to see changes.`,
     type: result.errors.length ? 'warning' : 'info',
   });
@@ -238,7 +239,7 @@ export async function transferWorkspaceToProfile(params: TransferParams): Promis
       .membership.find((m) => m.workspace_id === sourceWorkspaceId)?.role;
     // Moving deletes the source, which for a shared workspace means for everyone.
     if (role && role !== 'removed') {
-      throw new Error('A shared workspace can only be copied, not moved.');
+      throw new Error(t('A shared workspace can only be copied, not moved.'));
     }
   }
 
@@ -287,7 +288,7 @@ export async function transferWorkspaceToProfile(params: TransferParams): Promis
   }
 
   eventBus.emit('notification:show', {
-    title: mode === 'copy' ? 'Workspace copied' : 'Workspace moved',
+    title: mode === 'copy' ? t('Workspace copied') : t('Workspace moved'),
     body: `"${workspaceMeta.name}" was ${mode === 'copy' ? 'copied to' : 'moved to'} the selected profile.`,
     type: 'info',
   });

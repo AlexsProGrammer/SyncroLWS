@@ -173,7 +173,7 @@ export function AddAspectDialog({
           <div className="grid grid-cols-2 gap-2 py-4">
             {availablePlugins.length === 0 && (
               <p className="col-span-2 text-sm text-muted-foreground">
-                This entry is already used everywhere it can be.
+                {t('This entry is already used everywhere it can be.')}
               </p>
             )}
             {availablePlugins.map((p) => (
@@ -187,7 +187,7 @@ export function AddAspectDialog({
           <div className="space-y-3 py-2">
             {instances.length > 0 && (
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Existing</p>
+                <p className="text-xs text-muted-foreground">{t('Existing')}</p>
                 <div className="grid gap-1">
                   {instances.map((inst) => (
                     <button
@@ -210,7 +210,7 @@ export function AddAspectDialog({
               </div>
             )}
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">Or create new</p>
+              <p className="text-xs text-muted-foreground">{t('Or create new')}</p>
               <Input
                 placeholder={t('New {{kind}}…', { kind: aspectLabel(plugin.type) })}
                 value={newInstanceName}
@@ -228,11 +228,11 @@ export function AddAspectDialog({
         <DialogFooter>
           {plugin && !initialType && (
             <Button variant="ghost" onClick={() => setSelectedType(null)} disabled={busy}>
-              Back
+              {t('Back')}
             </Button>
           )}
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </Button>
           {plugin && (
             <Button onClick={handleAttach} disabled={busy}>
@@ -264,7 +264,7 @@ function PluginPickButton({
       <Icon className="h-5 w-5 text-foreground" />
       <span className="text-sm font-medium">{aspectLabel(plugin.type)}</span>
       <span className="text-xs text-muted-foreground">
-        {plugin.requiresToolInstance ? 'Pick a target' : 'Workspace-wide'}
+        {plugin.requiresToolInstance ? t('Pick a target') : t('Workspace-wide')}
       </span>
     </button>
   );

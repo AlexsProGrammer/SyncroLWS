@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { eventBus } from '@/core/events';
 import type { HybridEntity } from '@syncrohws/shared-types';
 
@@ -33,7 +34,7 @@ export function init(): void {
         ? `Focus session complete! Time for a break.${label ? ` (${label})` : ''}`
         : `Break is over — time to focus!`;
 
-    eventBus.emit('notification:show', { title: 'Focus Timer', body: msg, type: 'info' });
+    eventBus.emit('notification:show', { title: t('Focus Timer'), body: msg, type: 'info' });
   });
 
   console.log('[module:pomodoro] initialised');

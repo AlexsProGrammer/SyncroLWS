@@ -61,7 +61,7 @@ import {
 export type { KanbanColumn };
 
 /** Holds tasks whose column no longer exists, so that none is ever hidden. */
-const WITHOUT_COLUMN: KanbanColumn = { id: '__none__', name: 'Without column', color: 'border-red-500/40' };
+const WITHOUT_COLUMN: KanbanColumn = { id: '__none__', get name() { return t('Without column'); }, color: 'border-red-500/40' };
 
 /** The default columns are shown in the language of the app; renamed ones as typed. */
 export function columnName(column: KanbanColumn): string {

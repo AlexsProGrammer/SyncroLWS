@@ -5,6 +5,7 @@
  * A row with unsent changes is never overwritten: if the server has a newer,
  * different version, it is kept in `sync_conflicts` until the user decides.
  */
+import { t } from '@/i18n';
 import type { SyncAspect, SyncPullResult, SyncTool, Tombstone, TombstoneKind } from '@syncrohws/shared-types';
 import type { Statement } from '../db';
 import { eventBus } from '../events';
@@ -228,7 +229,7 @@ async function writePage(ctx: SyncContext, page: SyncPullResult, cursor: number)
 
   if (changes.portal.length > 0) {
     eventBus.emit('notification:show', {
-      title: 'Received through the portal',
+      title: t('Received through the portal'),
       body: changes.portal.slice(0, 5).join(', '),
       type: 'info',
     });

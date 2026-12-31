@@ -4,6 +4,8 @@
  * Lists users, lets admins create / disable / re-enable / change role /
  * reset password. Backed by `auth.users.*` (Phase P).
  */
+import { formatDate } from '@/i18n/format';
+import { t } from '@/i18n';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
@@ -33,13 +35,6 @@ import {
 } from '@/core/admin';
 import { MIN_PASSWORD_LENGTH } from '@/core/auth';
 import { useSyncStore } from '@/store/syncStore';
-
-function formatDate(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString();
-}
 
 export function UsersPanel(): React.ReactElement {
   const callerUserId = useSyncStore((s) => s.userId);
@@ -77,7 +72,7 @@ export function UsersPanel(): React.ReactElement {
 
   const handleCreate = async (): Promise<void> => {
     if (!newEmail.trim() || !newDisplayName.trim() || newDefaultPw.length < MIN_PASSWORD_LENGTH) {
-      toast({ title: 'Missing fields', description: `Email, name, and a password of at least ${MIN_PASSWORD_LENGTH} characters are required.`, variant: 'destructive' });
+      toast({ title: t('Missing fields'), description: t('Email, name, and a password of at least {{MIN_PASSWORD_LENGTH}} characters are required.', { MIN_PASSWORD_LENGTH }), variant: 'destructive' });
       return;
     }
     setCreating(true);
@@ -88,7 +83,7 @@ export function UsersPanel(): React.ReactElement {
         org_role: newRole,
         default_password: newDefaultPw,
       });
-      toast({ title: 'User created', description: `${newEmail} must change password on first login.` });
+      toast({ title: t('User created'), description: `${newEmail} must change password on first login.` });
       setCreateOpen(false);
       setNewEmail('');
       setNewDisplayName('');
@@ -96,7 +91,7 @@ export function UsersPanel(): React.ReactElement {
       setNewDefaultPw('');
       void refresh();
     } catch (e) {
-      toast({ title: 'Create failed', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: t('Create failed'), description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
     } finally {
       setCreating(false);
     }
@@ -106,10 +101,10 @@ export function UsersPanel(): React.ReactElement {
     if (user.org_role === role) return;
     try {
       await updateUser({ id: user.id, org_role: role });
-      toast({ title: 'Role updated', description: `${user.email} → ${role}` });
+      toast({ title: t('Role updated'), description: `${user.email} → ${role}` });
       void refresh();
     } catch (e) {
-      toast({ title: 'Update failed', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: t('Update failed'), description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
     }
   };
 
@@ -117,27 +112,27 @@ export function UsersPanel(): React.ReactElement {
     const disable = !user.disabled_at;
     try {
       await setUserDisabled(user.id, disable);
-      toast({ title: disable ? 'User disabled' : 'User re-enabled', description: user.email });
+      toast({ title: disable ? t('User disabled') : t('User re-enabled'), description: user.email });
       void refresh();
     } catch (e) {
-      toast({ title: 'Action failed', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: t('Action failed'), description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
     }
   };
 
   const handleResetSubmit = async (): Promise<void> => {
     if (!resetTarget) return;
     if (resetPw.length < MIN_PASSWORD_LENGTH) {
-      toast({ title: 'Password too short', description: `Minimum ${MIN_PASSWORD_LENGTH} characters.`, variant: 'destructive' });
+      toast({ title: t('Password too short'), description: t('Minimum {{MIN_PASSWORD_LENGTH}} characters.', { MIN_PASSWORD_LENGTH }), variant: 'destructive' });
       return;
     }
     setResetting(true);
     try {
       await resetUserPassword(resetTarget.id, resetPw);
-      toast({ title: 'Password reset', description: `${resetTarget.email} must change password on next login.` });
+      toast({ title: t('Password reset'), description: `${resetTarget.email} must change password on next login.` });
       setResetTarget(null);
       setResetPw('');
     } catch (e) {
-      toast({ title: 'Reset failed', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: t('Reset failed'), description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
     } finally {
       setResetting(false);
     }
@@ -147,14 +142,14 @@ export function UsersPanel(): React.ReactElement {
     <section className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-base font-semibold">Users</h3>
-          <p className="text-sm text-muted-foreground">Manage organization members and their roles.</p>
+          <h3 className="text-base font-semibold">{t('Users')}</h3>
+          <p className="text-sm text-muted-foreground">{t('Manage organization members and their roles.')}</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
-            {loading ? 'Loading…' : 'Refresh'}
+            {loading ? t('Loading…') : t('Refresh')}
           </Button>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>New user</Button>
+          <Button size="sm" onClick={() => setCreateOpen(true)}>{t('New user')}</Button>
         </div>
       </div>
 
@@ -168,16 +163,16 @@ export function UsersPanel(): React.ReactElement {
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
-              <th className="p-2">User</th>
-              <th className="p-2">Role</th>
-              <th className="p-2">Status</th>
-              <th className="p-2">Created</th>
-              <th className="p-2 text-right">Actions</th>
+              <th className="p-2">{t('User')}</th>
+              <th className="p-2">{t('Role')}</th>
+              <th className="p-2">{t('Status')}</th>
+              <th className="p-2">{t('Created')}</th>
+              <th className="p-2 text-right">{t('Actions')}</th>
             </tr>
           </thead>
           <tbody>
             {users.length === 0 && !loading ? (
-              <tr><td colSpan={5} className="p-4 text-center text-muted-foreground">No users.</td></tr>
+              <tr><td colSpan={5} className="p-4 text-center text-muted-foreground">{t('No users.')}</td></tr>
             ) : null}
             {users.map((u) => {
               const isSelf = u.id === callerUserId;
@@ -188,7 +183,7 @@ export function UsersPanel(): React.ReactElement {
                     <div className="font-medium">{u.display_name}</div>
                     <div className="text-xs text-muted-foreground">{u.email}</div>
                     {u.must_change_password ? (
-                      <div className="mt-0.5 text-xs uppercase tracking-wide text-amber-700 dark:text-amber-400">Must change pw</div>
+                      <div className="mt-0.5 text-xs uppercase tracking-wide text-amber-700 dark:text-amber-400">{t('Must change pw')}</div>
                     ) : null}
                   </td>
                   <td className="p-2">
@@ -199,19 +194,19 @@ export function UsersPanel(): React.ReactElement {
                     >
                       <SelectTrigger className="h-8 w-[110px]"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="admin">admin</SelectItem>
-                        <SelectItem value="member">member</SelectItem>
+                        <SelectItem value="admin">{t('admin')}</SelectItem>
+                        <SelectItem value="member">{t('member')}</SelectItem>
                       </SelectContent>
                     </Select>
                   </td>
                   <td className="p-2">
                     {disabled ? (
-                      <span className="rounded bg-muted px-2 py-0.5 text-xs">Disabled</span>
+                      <span className="rounded bg-muted px-2 py-0.5 text-xs">{t('Disabled')}</span>
                     ) : (
-                      <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-400">Active</span>
+                      <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-400">{t('Active')}</span>
                     )}
                   </td>
-                  <td className="p-2 text-xs text-muted-foreground">{formatDate(u.created_at)}</td>
+                  <td className="p-2 text-xs text-muted-foreground">{(u.created_at ? formatDate(u.created_at) : '—')}</td>
                   <td className="p-2">
                     <div className="flex justify-end gap-1">
                       <Button
@@ -220,7 +215,7 @@ export function UsersPanel(): React.ReactElement {
                         onClick={() => { setResetTarget(u); setResetPw(''); }}
                         disabled={isSelf}
                       >
-                        Reset pw
+                        {t('Reset pw')}
                       </Button>
                       <Button
                         variant={disabled ? 'outline' : 'ghost'}
@@ -228,7 +223,7 @@ export function UsersPanel(): React.ReactElement {
                         onClick={() => void handleToggleDisabled(u)}
                         disabled={isSelf}
                       >
-                        {disabled ? 'Re-enable' : 'Disable'}
+                        {disabled ? t('Re-enable') : t('Disable')}
                       </Button>
                     </div>
                   </td>
@@ -243,32 +238,32 @@ export function UsersPanel(): React.ReactElement {
       <Dialog open={createOpen} onOpenChange={(o) => { if (!o) setCreateOpen(false); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>New user</DialogTitle>
+            <DialogTitle>{t('New user')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <Input placeholder="Email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
-            <Input placeholder="Display name" value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)} />
+            <Input placeholder={t('Email')} type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
+            <Input placeholder={t('Display name')} value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)} />
             <Select value={newRole} onValueChange={(v) => setNewRole(v as OrgRole)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="member">member</SelectItem>
-                <SelectItem value="admin">admin</SelectItem>
+                <SelectItem value="member">{t('member')}</SelectItem>
+                <SelectItem value="admin">{t('admin')}</SelectItem>
               </SelectContent>
             </Select>
             <Input
-              placeholder="Default password (8+ chars)"
+              placeholder={t('Default password (8+ chars)')}
               type="text"
               value={newDefaultPw}
               onChange={(e) => setNewDefaultPw(e.target.value)}
             />
             <p className="text-xs text-muted-foreground">
-              The user will be required to change this password on first login.
+              {t('The user will be required to change this password on first login.')}
             </p>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>Cancel</Button>
+            <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>{t('Cancel')}</Button>
             <Button onClick={() => void handleCreate()} disabled={creating}>
-              {creating ? 'Creating…' : 'Create'}
+              {creating ? t('Creating…') : t('Create')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -278,16 +273,15 @@ export function UsersPanel(): React.ReactElement {
       <Dialog open={!!resetTarget} onOpenChange={(o) => { if (!o) setResetTarget(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Reset password</DialogTitle>
+            <DialogTitle>{t('Reset password')}</DialogTitle>
           </DialogHeader>
           {resetTarget ? (
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                Set a new default password for <strong>{resetTarget.email}</strong>. They will be required to change
-                it on next login.
+                {t('Set a new default password for')}{' '}<strong>{resetTarget.email}</strong>{t('. They will be required to change it on next login.')}
               </p>
               <Input
-                placeholder="New default password (8+ chars)"
+                placeholder={t('New default password (8+ chars)')}
                 type="text"
                 value={resetPw}
                 onChange={(e) => setResetPw(e.target.value)}
@@ -296,9 +290,9 @@ export function UsersPanel(): React.ReactElement {
             </div>
           ) : null}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setResetTarget(null)} disabled={resetting}>Cancel</Button>
+            <Button variant="outline" onClick={() => setResetTarget(null)} disabled={resetting}>{t('Cancel')}</Button>
             <Button onClick={() => void handleResetSubmit()} disabled={resetting}>
-              {resetting ? 'Saving…' : 'Reset'}
+              {resetting ? t('Saving…') : t('Reset')}
             </Button>
           </DialogFooter>
         </DialogContent>

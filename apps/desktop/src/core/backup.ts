@@ -2,6 +2,7 @@
  * Backups. The copying, checking and restoring happens in Rust
  * (`src-tauri/src/backup.rs`); this module decides when and tells the user.
  */
+import { t } from '@/i18n';
 import { invoke } from '@tauri-apps/api/core';
 import {
   getCurrentProfileId,
@@ -82,7 +83,7 @@ function timestampName(date: Date): string {
 /** Back up the active profile with all its workspaces and files. */
 export async function runBackupNow(): Promise<RunResult> {
   const profileId = getCurrentProfileId();
-  if (!profileId) return { ok: false, error: 'No active profile.' };
+  if (!profileId) return { ok: false, error: t('No active profile.') };
 
   const now = new Date();
   try {
@@ -97,8 +98,8 @@ export async function runBackupNow(): Promise<RunResult> {
     await setProfileSetting('backup.lastRunAt', now.toISOString());
     await setProfileSetting('backup.lastError', '');
     eventBus.emit('notification:show', {
-      title: 'Backup complete',
-      body: 'Workspaces and files are saved.',
+      title: t('Backup complete'),
+      body: t('Workspaces and files are saved.'),
       type: 'info',
     });
     return { ok: true };
@@ -106,7 +107,7 @@ export async function runBackupNow(): Promise<RunResult> {
     const message = errorMessage(err);
     console.error('[backup] Failed to create backup:', err);
     await setProfileSetting('backup.lastError', message).catch(() => undefined);
-    eventBus.emit('notification:show', { title: 'Backup failed', body: message, type: 'error' });
+    eventBus.emit('notification:show', { title: t('Backup failed'), body: message, type: 'error' });
     return { ok: false, error: message };
   }
 }
@@ -137,7 +138,7 @@ export function restoreBlockedReason(): string | null {
 /** Check the backup, then restart the app, which restores it while starting. */
 export async function restoreFromBackup(name: string): Promise<RunResult> {
   const profileId = getCurrentProfileId();
-  if (!profileId) return { ok: false, error: 'No active profile.' };
+  if (!profileId) return { ok: false, error: t('No active profile.') };
   const blocked = restoreBlockedReason();
   if (blocked) return { ok: false, error: blocked };
   try {
@@ -152,7 +153,7 @@ export async function restoreFromBackup(name: string): Promise<RunResult> {
   } catch (err) {
     const message = errorMessage(err);
     console.error('[backup] Failed to restore backup:', err);
-    eventBus.emit('notification:show', { title: 'Restore failed', body: message, type: 'error' });
+    eventBus.emit('notification:show', { title: t('Restore failed'), body: message, type: 'error' });
     return { ok: false, error: message };
   }
 }
@@ -162,7 +163,7 @@ export async function announceRestoreResult(): Promise<void> {
   const result = await invoke<{ ok: boolean; message: string } | null>('take_restore_result');
   if (!result) return;
   eventBus.emit('notification:show', {
-    title: result.ok ? 'Restore complete' : 'Restore failed',
+    title: result.ok ? t('Restore complete') : t('Restore failed'),
     body: result.message,
     type: result.ok ? 'info' : 'error',
   });

@@ -3,6 +3,7 @@
  * synced like any entry; this store only finds it again. There is one per
  * profile: its workspace is remembered, so that it can be stopped from anywhere.
  */
+import { t } from '@/i18n';
 import { create } from 'zustand';
 import {
   getCurrentWorkspaceId,
@@ -150,7 +151,7 @@ async function stopNow(): Promise<void> {
 async function startNow(input: StartTimer): Promise<EntityAspect> {
   await stopNow();
   const workspaceId = getCurrentWorkspaceId();
-  if (!workspaceId) throw new Error('Open a workspace to track time.');
+  if (!workspaceId) throw new Error(t('Open a workspace to track time.'));
 
   const source = input.sourceId ? await getEntity(input.sourceId) : null;
   const raw = input.title?.trim() || source?.core.title || (input.windowTitle ? `Working on: ${input.windowTitle}` : 'Time log');

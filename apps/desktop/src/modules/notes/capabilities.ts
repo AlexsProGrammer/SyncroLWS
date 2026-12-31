@@ -25,7 +25,7 @@ export const capabilities: ToolCapabilities = {
         id: `note-${row.core.id}`,
         section: t('Latest notes'),
         order: 50,
-        title: row.core.title || 'Untitled Note',
+        title: row.core.title || t('Untitled Note'),
         entityId: row.core.id,
         aspectType: 'note',
       })),

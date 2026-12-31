@@ -2,6 +2,7 @@
  * Connecting a device in personal mode: sign in once, pick or create a profile
  * on the server, and get a device token for it. The password is not stored.
  */
+import { t } from '@/i18n';
 import { MIN_PASSWORD_LENGTH } from './auth';
 import { getServerUrlError } from './serverUrl';
 import { trimSlash, trpcMutation, trpcQuery } from './sync/http';
@@ -34,9 +35,9 @@ export async function testServer(serverUrl: string): Promise<void> {
     const body = (await res.json()) as { result?: { data?: { status?: string } } };
     ok = body.result?.data?.status === 'ok';
   } catch {
-    throw new Error('No answer from this address. Check it and your network.');
+    throw new Error(t('No answer from this address. Check it and your network.'));
   }
-  if (!ok) throw new Error('This address does not belong to a SyncroLWS server.');
+  if (!ok) throw new Error(t('This address does not belong to a SyncroLWS server.'));
 }
 
 async function post<T>(serverUrl: string, procedure: string, input: unknown): Promise<T> {
@@ -72,7 +73,7 @@ export async function setFirstPassword(
   newPassword: string,
 ): Promise<string> {
   if (newPassword.length < MIN_PASSWORD_LENGTH) {
-    throw new Error(`New password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+    throw new Error(t('New password must be at least {{MIN_PASSWORD_LENGTH}} characters.', { MIN_PASSWORD_LENGTH }));
   }
   const data = await trpcMutation<{ token: string }>(serverUrl, token, 'auth.changePassword', {
     currentPassword,

@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { Plus as PlusIcon, X as XIcon } from 'lucide-react';
 import React from 'react';
 import { Input } from '@/ui/components/input';
@@ -110,7 +111,7 @@ export function CategoryMappingEditor({
     <div className="mt-1.5 rounded-md border border-border bg-background p-2.5 flex flex-col gap-2 shadow-sm">
       {/* Header */}
       <span className="text-xs font-medium text-foreground">
-        Category encoder — <span className="text-primary">{header}</span>
+        {t('Category encoder —')}{' '}<span className="text-primary">{header}</span>
       </span>
 
       {/* Entry list */}
@@ -118,8 +119,8 @@ export function CategoryMappingEditor({
         <div className="flex flex-col gap-1">
           {/* Column labels */}
           <div className="flex gap-1 items-center">
-            <span className="flex-1 text-xs text-muted-foreground">String key</span>
-            <span className="w-20 text-xs text-muted-foreground">Numeric weight</span>
+            <span className="flex-1 text-xs text-muted-foreground">{t('String key')}</span>
+            <span className="w-20 text-xs text-muted-foreground">{t('Numeric weight')}</span>
             {/* spacer for remove button */}
             <span className="w-6" />
           </div>
@@ -153,7 +154,7 @@ export function CategoryMappingEditor({
               <button
                 type="button"
                 onClick={() => handleRemove(row.id)}
-                title="Remove mapping entry"
+                title={t('Remove mapping entry')}
                 className={
                   'shrink-0 flex items-center justify-center w-6 h-6 rounded border ' +
                   'border-border bg-muted/50 text-muted-foreground transition-colors ' +
@@ -179,7 +180,7 @@ export function CategoryMappingEditor({
         }
       >
         <PlusIcon className="w-3 h-3" aria-hidden />
-        Add Dynamic Key Value Pair
+        {t('Add Dynamic Key Value Pair')}
       </button>
     </div>
   );

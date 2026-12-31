@@ -302,7 +302,7 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
             </div>
             <div>
               <label className="mb-1 block text-xs text-muted-foreground">{t('Tags (separated by commas)')}</label>
-              <Input value={newTags} onChange={(e) => setNewTags(e.target.value)} placeholder="dev, docs, tools" aria-label={t('Tags')} />
+              <Input value={newTags} onChange={(e) => setNewTags(e.target.value)} placeholder={t('dev, docs, tools')} aria-label={t('Tags')} />
             </div>
 
             <div>

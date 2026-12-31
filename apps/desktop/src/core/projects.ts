@@ -2,6 +2,7 @@
  * Projects. An entry belongs to one project through `parent_id`; subtasks hang
  * below their task, so the project of an entry is found by going up the chain.
  */
+import { t } from '@/i18n';
 import { getCurrentWorkspaceId, getProfileSetting, getWorkspaceDB, setProfileSetting, type WorkspaceHandle } from './db';
 import {
   createEntity,
@@ -134,9 +135,9 @@ export async function setProject(entityId: string, projectId: string | null): Pr
   assertCanMutate();
   const tree = await loadTree();
   if (projectId) {
-    if (!tree.get(projectId)?.isProject) throw new Error('That entry is not a project.');
+    if (!tree.get(projectId)?.isProject) throw new Error(t('That entry is not a project.'));
     if (chainOf(tree, projectId).includes(entityId)) {
-      throw new Error('A project cannot be put inside itself.');
+      throw new Error(t('A project cannot be put inside itself.'));
     }
   }
   const node = tree.get(entityId);

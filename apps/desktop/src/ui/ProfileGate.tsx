@@ -9,6 +9,7 @@
  *   enterprise + no token + hash  → email display + password form (offline verify)
  *   enterprise + no token + none  → full login form (serverUrl + email + pw)
  */
+import { t } from '@/i18n';
 import React, { useState, useCallback, useRef } from 'react';
 import { useProfileStore, type Profile } from '@/store/profileStore';
 import { useSyncStore } from '@/store/syncStore';
@@ -69,7 +70,7 @@ function ProfileCard({ profile, selected, onClick }: ProfileCardProps): React.Re
             : 'bg-muted text-muted-foreground',
         ].join(' ')}
       >
-        {profile.mode === 'enterprise' ? 'Enterprise' : 'Personal'}
+        {profile.mode === 'enterprise' ? t('Enterprise') : t('Personal')}
       </span>
     </button>
   );
@@ -95,11 +96,11 @@ function AddProfileForm({ onCreated, onCancel }: AddProfileFormProps): React.Rea
   const { createProfile } = useProfileStore.getState();
 
   const handleSubmit = async (): Promise<void> => {
-    if (!name.trim()) { setError('Profile name is required.'); return; }
+    if (!name.trim()) { setError(t('Profile name is required.')); return; }
     if (mode === 'enterprise') {
-      if (!serverUrl.trim()) { setError('Server URL is required.'); return; }
-      if (!email.trim()) { setError('Email is required.'); return; }
-      if (!password) { setError('Password is required.'); return; }
+      if (!serverUrl.trim()) { setError(t('Server URL is required.')); return; }
+      if (!email.trim()) { setError(t('Email is required.')); return; }
+      if (!password) { setError(t('Password is required.')); return; }
     }
     setError('');
     setBusy(true);
@@ -118,22 +119,22 @@ function AddProfileForm({ onCreated, onCancel }: AddProfileFormProps): React.Rea
 
   return (
     <div className="flex w-full max-w-sm flex-col gap-4">
-      <h3 className="text-base font-semibold text-foreground">New profile</h3>
+      <h3 className="text-base font-semibold text-foreground">{t('New profile')}</h3>
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="pg-new-name">Name</label>
+        <label htmlFor="pg-new-name">{t('Name')}</label>
         <Input
           id="pg-new-name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="My Profile"
+          placeholder={t('My Profile')}
           autoFocus
         />
       </div>
 
       {/* Color picker */}
       <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-medium text-foreground">Colour</label>
+        <label className="text-sm font-medium text-foreground">{t('Colour')}</label>
         <div className="flex gap-2 flex-wrap">
           {PALETTE.map((c) => (
             <button
@@ -153,7 +154,7 @@ function AddProfileForm({ onCreated, onCancel }: AddProfileFormProps): React.Rea
 
       {/* Mode toggle */}
       <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-medium text-foreground">Mode</label>
+        <label className="text-sm font-medium text-foreground">{t('Mode')}</label>
         <div className="flex gap-2">
           {(['personal', 'enterprise'] as const).map((m) => (
             <button
@@ -177,7 +178,7 @@ function AddProfileForm({ onCreated, onCancel }: AddProfileFormProps): React.Rea
       {mode === 'enterprise' && (
         <>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="pg-new-url">Server URL</label>
+            <label htmlFor="pg-new-url">{t('Server URL')}</label>
             <Input
               id="pg-new-url"
               type="url"
@@ -187,7 +188,7 @@ function AddProfileForm({ onCreated, onCancel }: AddProfileFormProps): React.Rea
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="pg-new-email">Email</label>
+            <label htmlFor="pg-new-email">{t('Email')}</label>
             <Input
               id="pg-new-email"
               type="email"
@@ -197,7 +198,7 @@ function AddProfileForm({ onCreated, onCancel }: AddProfileFormProps): React.Rea
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="pg-new-pw">Password</label>
+            <label htmlFor="pg-new-pw">{t('Password')}</label>
             <Input
               id="pg-new-pw"
               type="password"
@@ -212,10 +213,10 @@ function AddProfileForm({ onCreated, onCancel }: AddProfileFormProps): React.Rea
 
       <div className="flex gap-2">
         <Button onClick={handleSubmit} disabled={busy} className="flex-1">
-          {busy ? 'Creating…' : 'Create profile'}
+          {busy ? t('Creating…') : t('Create profile')}
         </Button>
         <Button variant="outline" onClick={onCancel} disabled={busy}>
-          Cancel
+          {t('Cancel')}
         </Button>
       </div>
     </div>
@@ -324,7 +325,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
       const ok = await verifyForStorage(password, profile.localPwHash, profile.localPwSalt);
       if (!ok) {
         setAttempts((a) => a + 1);
-        setError('Incorrect password.');
+        setError(t('Incorrect password.'));
         setPassword('');
         return;
       }
@@ -344,7 +345,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
       const ok = await verifyForStorage(password, profile.enterprisePwHash, profile.enterprisePwSalt);
       if (!ok) {
         setAttempts((a) => a + 1);
-        setError('Incorrect password. If the server is reachable, you can sign in online instead.');
+        setError(t('Incorrect password. If the server is reachable, you can sign in online instead.'));
         setPassword('');
         return;
       }
@@ -401,7 +402,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
         <button
           onClick={onBack}
           className="rounded-md p-1 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-          aria-label="Back"
+          aria-label={t('Back')}
         >
           ←
         </button>
@@ -414,7 +415,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
         <div>
           <p className="text-sm font-semibold text-foreground">{profile.name}</p>
           <p className="text-xs text-muted-foreground capitalize">
-            {profile.mode ?? 'personal'} profile
+            {profile.mode === 'enterprise' ? t('Enterprise profile') : t('Personal profile')}
           </p>
         </div>
       </div>
@@ -422,23 +423,23 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
       {/* Auth form */}
       {authState === 'direct' && (
         <Button onClick={handleDirect} disabled={busy} className="w-full">
-          {busy ? 'Opening…' : 'Enter profile'}
+          {busy ? t('Opening…') : t('Enter profile')}
         </Button>
       )}
 
       {authState === 'continue' && (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
-            Signed in as <span className="font-medium text-foreground">{syncSnap.userEmail}</span>
+            {t('Signed in as')}{' '}<span className="font-medium text-foreground">{syncSnap.userEmail}</span>
           </p>
           <Button onClick={handleContinue} disabled={busy} className="w-full">
-            {busy ? 'Loading…' : `Continue as ${syncSnap.userDisplayName || syncSnap.userEmail}`}
+            {busy ? t('Loading…') : t('Continue as {{name}}', { name: syncSnap.userDisplayName || syncSnap.userEmail })}
           </Button>
           <button
             onClick={() => setOtherAccount(true)}
             className="text-xs text-muted-foreground underline-offset-2 hover:underline"
           >
-            Switch account
+            {t('Switch account')}
           </button>
         </div>
       )}
@@ -447,15 +448,15 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
         <div className="flex flex-col gap-3">
           {authState === 'offline-pw' && (
             <p className="text-xs text-muted-foreground">
-              Enter your enterprise password to verify offline.
+              {t('Enter your enterprise password to verify offline.')}
               {syncSnap.userEmail && (
-                <> Signed in as <span className="font-medium text-foreground">{syncSnap.userEmail}</span>.</>
+                <>{' '}{t('Signed in as')}{' '}<span className="font-medium text-foreground">{syncSnap.userEmail}</span>.</>
               )}
             </p>
           )}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="pg-auth-pw">
-              {authState === 'offline-pw' ? 'Enterprise password' : 'Profile password'}
+              {authState === 'offline-pw' ? t('Enterprise password') : t('Profile password')}
             </label>
             <Input
               ref={inputRef}
@@ -477,7 +478,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
             disabled={busy || !password}
             className="w-full"
           >
-            {busy ? 'Verifying…' : 'Unlock'}
+            {busy ? t('Verifying…') : t('Unlock')}
           </Button>
           {/* Offer full online login if server available (enterprise offline-pw only) */}
           {authState === 'offline-pw' && attempts >= 1 && (
@@ -485,7 +486,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
               onClick={() => setOtherAccount(true)}
               className="text-xs text-muted-foreground underline-offset-2 hover:underline"
             >
-              Sign in online instead
+              {t('Sign in online instead')}
             </button>
           )}
         </div>
@@ -494,16 +495,15 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
       {authState === 'reauth' && (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void handleReauth(); }}>
           <p className="text-xs text-muted-foreground">
-            Enter the password of <span className="font-medium text-foreground">{syncSnap.userEmail}</span> on{' '}
-            {syncSnap.syncUrl}. Unsent changes are kept.
+            {t('Enter the password of')}{' '}<span className="font-medium text-foreground">{syncSnap.userEmail}</span>{' '}{t('on {{syncUrl}}. Unsent changes are kept.', { syncUrl: syncSnap.syncUrl })}
           </p>
-          <Input ref={inputRef} type="password" aria-label="Password" value={password}
+          <Input ref={inputRef} type="password" aria-label={t('Password')} value={password}
             onChange={(e) => setPassword(e.target.value)} disabled={busy} />
           {error && <p className="text-xs text-destructive">{error}</p>}
-          <Button type="submit" disabled={busy || !password}>{busy ? 'Signing in…' : 'Sign in'}</Button>
+          <Button type="submit" disabled={busy || !password}>{busy ? t('Signing in…') : t('Sign in')}</Button>
           <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline"
             onClick={() => setOtherAccount(true)}>
-            Use another account or server
+            {t('Use another account or server')}
           </button>
         </form>
       )}
@@ -511,10 +511,10 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
       {authState === 'full-login' && (
         <div className="flex flex-col gap-3">
           <p className="text-xs text-muted-foreground">
-            Enter your enterprise credentials to sign in.
+            {t('Enter your enterprise credentials to sign in.')}
           </p>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="pg-fl-url">Server URL</label>
+            <label htmlFor="pg-fl-url">{t('Server URL')}</label>
             <Input
               id="pg-fl-url"
               type="url"
@@ -524,7 +524,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="pg-fl-email">Email</label>
+            <label htmlFor="pg-fl-email">{t('Email')}</label>
             <Input
               id="pg-fl-email"
               type="email"
@@ -534,7 +534,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="pg-fl-pw">Password</label>
+            <label htmlFor="pg-fl-pw">{t('Password')}</label>
             <Input
               ref={inputRef}
               id="pg-fl-pw"
@@ -551,7 +551,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
             disabled={busy || !serverUrl || !email || !password}
             className="w-full"
           >
-            {busy ? 'Signing in…' : 'Sign in'}
+            {busy ? t('Signing in…') : t('Sign in')}
           </Button>
         </div>
       )}
@@ -610,10 +610,10 @@ export function ProfileGate(): React.ReactElement {
           <h1 className="text-2xl font-bold tracking-tight text-foreground">SyncroLWS</h1>
           <p className="text-sm text-muted-foreground">
             {profiles.length === 0
-              ? 'Create a profile to get started.'
+              ? t('Create a profile to get started.')
               : selected
-                ? 'Authenticate to continue.'
-                : 'Select a profile to continue.'}
+                ? t('Authenticate to continue.')
+                : t('Select a profile to continue.')}
           </p>
         </div>
 
@@ -665,11 +665,11 @@ export function ProfileGate(): React.ReactElement {
                 <span className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-dashed border-muted-foreground/40 text-2xl text-muted-foreground">
                   +
                 </span>
-                <span className="text-sm text-muted-foreground">Add profile</span>
+                <span className="text-sm text-muted-foreground">{t('Add profile')}</span>
               </button>
             </div>
             <Button variant="link" onClick={() => setJoining(true)}>
-              I already use SyncroLWS on another device
+              {t('I already use SyncroLWS on another device')}
             </Button>
           </div>
         )}

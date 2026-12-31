@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import React from 'react';
 import {
   AlarmClock, Bookmark, Calendar, BarChart3, Clock, FileText, Folder, FolderKanban, Grid3x3, Image,
@@ -198,7 +199,7 @@ function lazyExport<P extends object>(load: Loader, pick: (key: string) => boole
   return React.lazy(async () => {
     const module = await load();
     const found = Object.entries(module).find(([key]) => pick(key));
-    if (!found) throw new Error('The module has no matching component.');
+    if (!found) throw new Error(t('The module has no matching component.'));
     return { default: found[1] as React.FC<P> };
   }) as unknown as React.FC<P>;
 }

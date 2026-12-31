@@ -50,17 +50,17 @@ export function ProjectSelect({
   return (
     <div>
       <select
-        aria-label="Project"
+        aria-label={t('Project')}
         autoFocus={autoFocus}
         onBlur={onBlur}
         className={cn('h-8 max-w-full rounded-md border border-border bg-background px-2 text-xs', className)}
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value || null)}
       >
-        <option value="">No project</option>
+        <option value="">{t('No project')}</option>
         {projects.map((p) => (
           <option key={p.id} value={p.id}>
-            {p.title || 'Untitled Project'}
+            {p.title || t('Untitled Project')}
           </option>
         ))}
       </select>
@@ -93,7 +93,7 @@ export function useProjectOf(entityId: string): string | null {
 function save(entityId: string, projectId: string | null): void {
   void setProject(entityId, projectId).catch((err) =>
     eventBus.emit('notification:show', {
-      title: 'The project could not be set',
+      title: t('The project could not be set'),
       body: err instanceof Error ? err.message : String(err),
       type: 'error',
     }),
@@ -138,9 +138,9 @@ export function ProjectChip({
           type="button"
           onClick={() => setEditing(true)}
           className="max-w-full truncate rounded border border-dashed border-border px-1.5 text-xs text-muted-foreground hover:bg-accent"
-          title="Change project"
+          title={t('Change project')}
         >
-          {projectId ? (name ?? 'Project') : '+ project'}
+          {projectId ? (name ?? t('Project')) : t('+ project')}
         </button>
       )}
     </span>

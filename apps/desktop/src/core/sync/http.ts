@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 /** tRPC over plain `fetch`. */
 
 interface TRPCEnvelope<T> {
@@ -21,7 +22,7 @@ async function unwrap<T>(res: Response): Promise<T> {
   if (!res.ok || json.error) {
     throw new Error(json.error?.message ?? `HTTP ${res.status}`);
   }
-  if (!json.result) throw new Error('Malformed tRPC response (no result)');
+  if (!json.result) throw new Error(t('Malformed tRPC response (no result)'));
   return json.result.data;
 }
 

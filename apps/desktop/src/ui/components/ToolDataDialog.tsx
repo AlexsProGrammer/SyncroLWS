@@ -2,6 +2,7 @@
  * Confirmation for "Reset Data" and "Remove Tool". Says how many entries are
  * affected, and lets a removal move them to another board instead.
  */
+import { t } from '@/i18n';
 import * as React from 'react';
 import { Button } from './button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './dialog';
@@ -70,20 +71,20 @@ export function ToolDataDialog({
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>{mode === 'reset' ? 'Reset Tool Data' : 'Remove Tool'}</DialogTitle>
+          <DialogTitle>{mode === 'reset' ? t('Reset Tool Data') : t('Remove Tool')}</DialogTitle>
         </DialogHeader>
         <div className="mt-2 space-y-3">
           <p className="text-sm text-muted-foreground">
-            {usage ? describeDeletion(usage, tool.name) : 'Counting entries…'}
+            {usage ? describeDeletion(usage, tool.name) : t('Counting entries…')}
           </p>
           <p className="text-sm text-muted-foreground">
-            The tool is removed from this workspace.
+            {t('The tool is removed from this workspace.')}
           </p>
 
           {canMove && (
             <div className="space-y-2 rounded-md border border-border p-2">
               <label className="block text-xs font-medium text-muted-foreground">
-                Or keep the entries and move them to
+                {t('Or keep the entries and move them to')}
                 <select
                   value={target}
                   onChange={(e) => setTarget(e.target.value)}
@@ -97,7 +98,7 @@ export function ToolDataDialog({
                 </select>
               </label>
               <Button onClick={() => onConfirm(target)} className="w-full">
-                Move & Remove
+                {t('Move & Remove')}
               </Button>
             </div>
           )}
@@ -109,10 +110,10 @@ export function ToolDataDialog({
               onClick={() => onConfirm(null)}
               className="flex-1"
             >
-              {mode === 'reset' ? 'Reset & Remove' : removeLabel}
+              {mode === 'reset' ? t('Reset & Remove') : removeLabel}
             </Button>
             <Button variant="outline" onClick={onCancel} className="flex-1">
-              Cancel
+              {t('Cancel')}
             </Button>
           </div>
         </div>

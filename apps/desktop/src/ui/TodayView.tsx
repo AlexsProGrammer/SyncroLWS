@@ -83,9 +83,9 @@ export function TodayView(): React.ReactElement {
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
       <form onSubmit={(e) => void add(e)} className="flex max-w-xl gap-2">
-        <Input aria-label="Quick input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Add something…" />
+        <Input aria-label={t('Quick input')} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Add something…')} />
         <select
-          aria-label="Kind"
+          aria-label={t('Kind')}
           value={toolId}
           onChange={(e) => setToolId(e.target.value)}
           className="rounded-md border border-border bg-background px-2 text-sm"
@@ -97,11 +97,11 @@ export function TodayView(): React.ReactElement {
           ))}
         </select>
         <Button type="submit" size="sm">
-          Add
+          {t('Add')}
         </Button>
       </form>
 
-      {items?.length === 0 && <p className="text-sm text-muted-foreground">Nothing for today.</p>}
+      {items?.length === 0 && <p className="text-sm text-muted-foreground">{t('Nothing for today.')}</p>}
 
       <div className="grid gap-4 md:grid-cols-2">
         {sections.map((section) => (
@@ -118,7 +118,7 @@ export function TodayView(): React.ReactElement {
                       {item.toggle && (
                         <input
                           type="checkbox"
-                          aria-label={`Done: ${item.title}`}
+                          aria-label={t('Done: {{title}}', { title: item.title })}
                           checked={!!item.done}
                           onChange={() => void item.toggle!().catch((err) => fail('It could not be changed', err))}
                         />
@@ -140,8 +140,8 @@ export function TodayView(): React.ReactElement {
                           variant="ghost"
                           size="sm"
                           className="h-6 px-2"
-                          title="Start timer"
-                          aria-label={`Start timer: ${item.title}`}
+                          title={t('Start timer')}
+                          aria-label={t('Start timer: {{title}}', { title: item.title })}
                           onClick={() => void runAction(timer, entity!)}
                         >
                           <timer.icon className="h-3.5 w-3.5" />

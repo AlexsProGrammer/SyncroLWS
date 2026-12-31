@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { ChevronDown as ChevronDownIcon, Plus as PlusIcon, X as XIcon } from 'lucide-react';
 import React from 'react';
 import { Input } from '@/ui/components/input';
@@ -139,7 +140,7 @@ function PreprocessPanel({
     <div className="mt-1.5 rounded-md border border-border bg-background p-2.5 flex flex-col gap-2 shadow-sm">
       {/* Enable toggle */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-foreground">Enable preprocessing</span>
+        <span className="text-xs font-medium text-foreground">{t('Enable preprocessing')}</span>
         <Switch
           checked={config.enabled}
           onCheckedChange={(v) => onChange({ ...config, enabled: v })}
@@ -151,13 +152,13 @@ function PreprocessPanel({
           {/* Regex pattern */}
           <div className="flex flex-col gap-0.5">
             <span className="text-xs text-muted-foreground">
-              Regex pattern — named groups become formula variables
+              {t('Regex pattern — named groups become formula variables')}
             </span>
             <Input
               className="h-7 text-xs font-mono px-2"
               value={config.regexPattern}
               onChange={(e) => onChange({ ...config, regexPattern: e.target.value })}
-              placeholder="(?<hour>\\d+)h\\s*(?<minutes>\\d+)min"
+              placeholder={t('(?<hour>\\\\d+)h\\\\s*(?<minutes>\\\\d+)min')}
               spellCheck={false}
             />
           </div>
@@ -165,13 +166,13 @@ function PreprocessPanel({
           {/* Formula expression */}
           <div className="flex flex-col gap-0.5">
             <span className="text-xs text-muted-foreground">
-              Formula expression — use captured group names, e.g. hour + (minutes / 60)
+              {t('Formula expression — use captured group names, e.g. hour + (minutes / 60)')}
             </span>
             <Input
               className="h-7 text-xs font-mono px-2"
               value={config.formulaExpression}
               onChange={(e) => onChange({ ...config, formulaExpression: e.target.value })}
-              placeholder="hour + (minutes / 60)"
+              placeholder={t('hour + (minutes / 60)')}
               spellCheck={false}
             />
           </div>
@@ -196,7 +197,7 @@ function PreprocessButton({
     <button
       type="button"
       onClick={onToggle}
-      title="Configure data preprocessing"
+      title={t('Configure data preprocessing')}
       className={[
         'shrink-0 text-xs font-medium px-1.5 py-0.5 rounded border transition-colors',
         'focus:outline-none focus:ring-1 focus:ring-ring',
@@ -224,24 +225,24 @@ function DateSortPanel({
   return (
     <div className="mt-1.5 rounded-md border border-border bg-background p-2.5 flex flex-col gap-2 shadow-sm">
       <div className="flex flex-col gap-0.5">
-        <span className="text-xs font-medium text-foreground">Date / timestamp format</span>
+        <span className="text-xs font-medium text-foreground">{t('Date / timestamp format')}</span>
         <span className="text-xs text-muted-foreground">
-          Tokens: DD · MM · YY / YYYY · HH · mm · SS
+          {t('Tokens: DD · MM · YY / YYYY · HH · mm · SS')}
         </span>
         <Input
           className="h-7 text-xs font-mono px-2"
           value={format}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="DD.MM.YY"
+          placeholder={t('DD.MM.YY')}
           spellCheck={false}
         />
         <span className="text-xs text-muted-foreground mt-0.5">
-          e.g. DD.MM.YY · MM/DD/YYYY · YYYY-MM-DD · DD.MM.YYYY HH:mm:SS
+          {t('e.g. DD.MM.YY · MM/DD/YYYY · YYYY-MM-DD · DD.MM.YYYY HH:mm:SS')}
         </span>
       </div>
       {format && (
         <p className="text-xs text-muted-foreground border-t border-border pt-1.5">
-          X values are parsed and sorted chronologically. Clear to sort alphabetically.
+          {t('X values are parsed and sorted chronologically. Clear to sort alphabetically.')}
         </p>
       )}
     </div>
@@ -261,7 +262,7 @@ function DateSortButton({
     <button
       type="button"
       onClick={onToggle}
-      title="Configure date / time axis sorting"
+      title={t('Configure date / time axis sorting')}
       className={[
         'shrink-0 text-xs font-medium px-1.5 py-0.5 rounded border transition-colors',
         'focus:outline-none focus:ring-1 focus:ring-ring',
@@ -280,9 +281,9 @@ function DateSortButton({
 // ── DrawTypeSelect ────────────────────────────────────────────────────────────────────
 
 const DRAW_OPTIONS: Array<{ value: YSeriesItem['drawType']; label: string }> = [
-  { value: 'bar',  label: 'Bar'  },
-  { value: 'line', label: 'Line' },
-  { value: 'area', label: 'Area' },
+  { value: 'bar',  get label() { return t('Bar'); }  },
+  { value: 'line', get label() { return t('Line'); } },
+  { value: 'area', get label() { return t('Area'); } },
 ];
 
 function DrawTypeSelect({
@@ -352,19 +353,19 @@ export function AxisConfigurator({
   return (
     <div className="flex flex-col gap-2 px-6 py-3 border-b border-border bg-muted/30">
       <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-        Axis Configuration
+        {t('Axis Configuration')}
       </p>
 
       {/* X Axis */}
       <div className="flex flex-col gap-1">
-        <span className="text-xs font-medium text-foreground">X Axis</span>
+        <span className="text-xs font-medium text-foreground">{t('X Axis')}</span>
         <div className="flex gap-1 items-center">
           <div className="flex-1 min-w-0">
             <ColSelect
               headers={headers}
               value={value.xCol}
               onChange={(v) => set('xCol', v)}
-              placeholder="Select column…"
+              placeholder={t('Select column…')}
             />
           </div>
           <PreprocessButton
@@ -394,7 +395,7 @@ export function AxisConfigurator({
 
       {/* Y Series */}
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-medium text-foreground">Y Series</span>
+        <span className="text-xs font-medium text-foreground">{t('Y Series')}</span>
 
         {/* Step 3.2 — dynamic list mapped over value.ySeries */}
         {value.ySeries.map((s, i) => (
@@ -407,7 +408,7 @@ export function AxisConfigurator({
                   headers={headers}
                   value={s.colId}
                   onChange={(v) => updateSeries(i, { colId: v })}
-                  placeholder="Select column…"
+                  placeholder={t('Select column…')}
                 />
               </div>
 
@@ -419,10 +420,10 @@ export function AxisConfigurator({
                   onChange={(e) =>
                     updateSeries(i, { mode: e.target.value as 'numeric' | 'categorical' })
                   }
-                  title="Data encoding mode"
+                  title={t('Data encoding mode')}
                 >
-                  <option value="numeric">Numeric Data</option>
-                  <option value="categorical">Categorical Data Encoders</option>
+                  <option value="numeric">{t('Numeric Data')}</option>
+                  <option value="categorical">{t('Categorical Data Encoders')}</option>
                 </select>
                 <ChevronDown />
               </div>
@@ -447,7 +448,7 @@ export function AxisConfigurator({
                   value={s.fillHex}
                   onChange={(e) => updateSeries(i, { fillHex: e.target.value })}
                   className="block w-7 h-[26px] cursor-pointer bg-transparent p-0.5"
-                  title="Series colour"
+                  title={t('Series colour')}
                 />
               </div>
 
@@ -455,7 +456,7 @@ export function AxisConfigurator({
               <button
                 type="button"
                 onClick={() => removeSeries(i)}
-                title="Remove series"
+                title={t('Remove series')}
                 className={
                   'shrink-0 flex items-center justify-center w-6 h-6 rounded border ' +
                   'border-border bg-muted/50 text-muted-foreground transition-colors ' +
@@ -497,7 +498,7 @@ export function AxisConfigurator({
           }
         >
           <PlusIcon className="w-3 h-3" aria-hidden />
-          Add Series Metric
+          {t('Add Series Metric')}
         </button>
       </div>
     </div>

@@ -45,7 +45,7 @@ interface Board {
 }
 
 function notify(body: string, type: 'info' | 'error' = 'info'): void {
-  eventBus.emit('notification:show', { title: 'Canvas', body, type });
+  eventBus.emit('notification:show', { title: t('Canvas'), body, type });
 }
 
 async function canvasTitle(ws: WorkspaceHandle, instance: string): Promise<string> {
@@ -59,7 +59,7 @@ async function canvasTitle(ws: WorkspaceHandle, instance: string): Promise<strin
 /** Load a canvas, converting the old drawing the first time. */
 async function openBoard(toolInstanceId: string | undefined): Promise<Board> {
   const workspaceId = getCurrentWorkspaceId();
-  if (!workspaceId) throw new Error('No workspace is open.');
+  if (!workspaceId) throw new Error(t('No workspace is open.'));
   const ws = await openWorkspaceDB(workspaceId);
   const instance = toolInstanceId ?? workspaceId;
   const title = await canvasTitle(ws, instance);

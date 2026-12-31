@@ -457,7 +457,7 @@ export function buildSidebarTree(
   if (hasShared && sharedOrphans.length > 0) {
     const synthetic: Workspace = {
       id: SHARED_VIRTUAL_PARENT_ID,
-      name: 'Shared with me',
+      name: t('Shared with me'),
       description: '',
       icon: 'folder-group',
       color: '#64748b',

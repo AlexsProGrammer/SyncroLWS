@@ -38,7 +38,7 @@ export function LinksPanel({ entityId }: { entityId: string }): React.ReactEleme
       }
     } catch (err) {
       eventBus.emit('notification:show', {
-        title: 'The link could not be added',
+        title: t('The link could not be added'),
         body: err instanceof Error ? err.message : String(err),
         type: 'error',
       });
@@ -49,7 +49,7 @@ export function LinksPanel({ entityId }: { entityId: string }): React.ReactEleme
     <section>
       <p className="text-xs font-medium text-muted-foreground">{title}</p>
       {items.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Nothing.</p>
+        <p className="text-xs text-muted-foreground">{t('Nothing.')}</p>
       ) : (
         <ul className="mt-1 max-h-32 divide-y divide-border overflow-y-auto rounded-md border border-border">
           {items.map(({ relation, other }) => {
@@ -58,13 +58,13 @@ export function LinksPanel({ entityId }: { entityId: string }): React.ReactEleme
               <li key={relation.id} className="flex items-center gap-2 px-2 py-1 text-sm">
                 {Icon && <Icon className="h-3.5 w-3.5 text-muted-foreground" />}
                 <button type="button" onClick={() => void openEntry(other.core.id)} className="flex-1 truncate text-left hover:text-primary">
-                  {other.core.title || 'Untitled'}
+                  {other.core.title || t('Untitled')}
                 </button>
                 {/* A link in a text is removed by editing the text. */}
                 {relation.kind === 'wiki_link' ? (
-                  <span className="text-xs text-muted-foreground">mentioned</span>
+                  <span className="text-xs text-muted-foreground">{t('mentioned')}</span>
                 ) : (
-                  <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" title="Remove link" onClick={() => void removeRelation(relation.id)}>
+                  <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" title={t('Remove link')} onClick={() => void removeRelation(relation.id)}>
                     ×
                   </Button>
                 )}
@@ -81,7 +81,7 @@ export function LinksPanel({ entityId }: { entityId: string }): React.ReactEleme
       {list('Linked to', links.to)}
       {list('Linked from', links.from)}
       <Button variant="outline" size="sm" className="self-start" onClick={() => setPicking(true)}>
-        + Link
+        {t('+ Link')}
       </Button>
       <EntityPicker open={picking} onOpenChange={setPicking} onPick={(id) => void add(id)} exclude={entityId} />
     </div>

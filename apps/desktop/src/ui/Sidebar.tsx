@@ -249,7 +249,7 @@ function WorkspaceTreeItem({
         {!sidebarCollapsed && isShared && (
           <span
             className="shrink-0 rounded px-1 text-xs font-medium uppercase tracking-wide bg-muted text-muted-foreground"
-            title={role === 'removed' ? 'No longer shared with you' : `Your role: ${role}`}
+            title={role === 'removed' ? t('No longer shared with you') : t('Your role: {{role}}', { role })}
           >
             {role === 'editor' ? 'E' : role === 'viewer' ? 'V' : '!'}
           </span>
@@ -261,8 +261,8 @@ function WorkspaceTreeItem({
             <button
               className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-accent"
               onClick={(e) => e.stopPropagation()}
-              aria-label={`Actions for ${node.name}`}
-              title="Actions"
+              aria-label={t('Actions for {{name}}', { name: node.name })}
+              title={t('Actions')}
             >
               <IconMore className="h-3 w-3" />
             </button>
@@ -271,30 +271,30 @@ function WorkspaceTreeItem({
             {!isFolder && role === 'owner' && (
               <DropdownMenuItem onClick={() => onManageMembers?.(node.id)}>
                 <IconUsers className="mr-2 h-3.5 w-3.5" />
-                Manage members…
+                {t('Manage members…')}
               </DropdownMenuItem>
             )}
             {!isFolder && isShared && (
               <DropdownMenuItem onClick={() => onManageMembers?.(node.id)}>
                 <IconUsers className="mr-2 h-3.5 w-3.5" />
-                Members
+                {t('Members')}
               </DropdownMenuItem>
             )}
             {(role === 'owner' || isShared) && !isFolder && <DropdownMenuSeparator />}
             <DropdownMenuItem onClick={() => onRename?.(node.id, node.name)}>
               <IconEdit className="mr-2 h-3.5 w-3.5" />
-              Rename
+              {t('Rename')}
             </DropdownMenuItem>
             {!isFolder && hasOtherProfiles && (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => onTransfer?.(node.id, node.name, 'copy')}>
                   <IconCopy className="mr-2 h-3.5 w-3.5" />
-                  Copy to profile…
+                  {t('Copy to profile…')}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onTransfer?.(node.id, node.name, 'move')}>
                   <IconArrowRight className="mr-2 h-3.5 w-3.5" />
-                  Move to profile…
+                  {t('Move to profile…')}
                 </DropdownMenuItem>
               </>
             )}
@@ -305,7 +305,7 @@ function WorkspaceTreeItem({
                 onClick={() => onLeave?.(node.id, node.name)}
               >
                 <IconLogOut className="mr-2 h-3.5 w-3.5" />
-                Leave workspace
+                {t('Leave workspace')}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
@@ -313,7 +313,7 @@ function WorkspaceTreeItem({
                 onClick={() => onDelete?.(node.id, node.name, isFolder, hasChildren)}
               >
                 <IconTrash className="mr-2 h-3.5 w-3.5" />
-                {isShared ? 'Remove from this device' : 'Delete'}
+                {isShared ? t('Remove from this device') : t('Delete')}
               </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -361,7 +361,7 @@ function ProfileSwitcher({ collapsed: sidebarCollapsed, onNavigate }: { collapse
           'flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm transition-colors',
           'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
         )}
-        title={sidebarCollapsed ? activeProfile?.name ?? 'Profile' : undefined}
+        title={sidebarCollapsed ? activeProfile?.name ?? t('Profile') : undefined}
       >
         <span
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
@@ -372,7 +372,7 @@ function ProfileSwitcher({ collapsed: sidebarCollapsed, onNavigate }: { collapse
         {!sidebarCollapsed && (
           <>
             <span className="flex-1 truncate text-left font-medium text-foreground">
-              {activeProfile?.name ?? 'Profile'}
+              {activeProfile?.name ?? t('Profile')}
             </span>
             <IconChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} />
           </>
@@ -413,7 +413,7 @@ function ProfileSwitcher({ collapsed: sidebarCollapsed, onNavigate }: { collapse
               className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
             >
               <IconPlus className="h-3.5 w-3.5" />
-              <span>Add Profile</span>
+              <span>{t('Add Profile')}</span>
             </button>
           </div>
         </div>
@@ -439,7 +439,7 @@ function ThemeToggleIcon(): React.ReactElement {
   return (
     <button
       onClick={cycle}
-      title={`Theme: ${label}`}
+      title={t('Theme: {{label}}', { label })}
       className="shrink-0 rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
     >
       {theme === 'dark' ? (
@@ -512,11 +512,11 @@ function AddToolModal({
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-md max-h-[70vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle>Add Tool to Workspace</DialogTitle>
+          <DialogTitle>{t('Add Tool to Workspace')}</DialogTitle>
         </DialogHeader>
 
         <Input
-          placeholder="Search tools…"
+          placeholder={t('Search tools…')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="mb-3"
@@ -525,7 +525,7 @@ function AddToolModal({
 
         <div className="flex-1 space-y-1.5 overflow-auto">
           {filtered.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No tools found</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">{t('No tools found')}</p>
           ) : (
             filtered.map((tool) => {
               const Icon = tool.icon;
@@ -910,7 +910,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           {!collapsed && (
             <>
               <span className="flex-1 text-left truncate">{wt.name}</span>
-              {pinned && <Pin className="h-3 w-3 shrink-0" aria-label="Pinned" />}
+              {pinned && <Pin className="h-3 w-3 shrink-0" aria-label={t('Pinned')} />}
               {keys && (
                 <kbd className="rounded border border-border bg-muted px-1 text-xs font-mono text-muted-foreground">
                   {keys}
@@ -924,15 +924,15 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
             <DropdownMenuTrigger asChild>
               <button
                 className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-accent"
-                aria-label={`Actions for ${wt.name}`}
-                title="Actions"
+                aria-label={t('Actions for {{name}}', { name: wt.name })}
+                title={t('Actions')}
               >
                 <IconMore className="h-3.5 w-3.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
               <DropdownMenuItem onClick={() => arrangement.togglePinned(wt.id)}>
-                {pinned ? 'Remove from favourites' : 'Pin to favourites'}
+                {pinned ? t('Remove from favourites') : t('Pin to favourites')}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() =>
@@ -943,10 +943,10 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                   }).then((name) => name !== null && arrangement.setGroup(wt.id, name))
                 }
               >
-                Move to group…
+                {t('Move to group…')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => arrangement.toggleHidden(wt.id)}>
-                {arrangement.hidden.includes(wt.id) ? 'Show in sidebar' : 'Hide from sidebar'}
+                {arrangement.hidden.includes(wt.id) ? t('Show in sidebar') : t('Hide from sidebar')}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
@@ -956,21 +956,21 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                 }}
               >
                 <IconEdit className="mr-2 h-3.5 w-3.5" />
-                Edit shortcut
+                {t('Edit shortcut')}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={() => setToolDialog({ mode: 'remove', id: wt.id, toolId: wt.tool_id, name: wt.name })}
               >
                 <IconPlus className="mr-2 h-3.5 w-3.5 rotate-45" />
-                Remove tool
+                {t('Remove tool')}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="text-destructive focus:text-destructive"
                 onClick={() => setToolDialog({ mode: 'reset', id: wt.id, toolId: wt.tool_id, name: wt.name })}
               >
                 <IconTrash className="mr-2 h-3.5 w-3.5" />
-                Reset data
+                {t('Reset data')}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -996,7 +996,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
         <div
           role="separator"
           aria-orientation="vertical"
-          aria-label="Sidebar width"
+          aria-label={t('Sidebar width')}
           aria-valuenow={arrangement.width}
           aria-valuemin={MIN_SIDEBAR_WIDTH}
           aria-valuemax={MAX_SIDEBAR_WIDTH}
@@ -1030,7 +1030,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       <div className="px-2 pt-3 pb-1">
         <button
           onClick={() => onNavigate('today')}
-          title="Today"
+          title={t('Today')}
           className={cn(
             'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-sm',
             'transition-colors hover:bg-accent hover:text-accent-foreground',
@@ -1038,11 +1038,11 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           )}
         >
           <Sun className="h-4 w-4 shrink-0" />
-          {!collapsed && <span className="flex-1 text-left">Today</span>}
+          {!collapsed && <span className="flex-1 text-left">{t('Today')}</span>}
         </button>
         <button
           onClick={() => eventBus.emit('nav:open-command-palette', undefined)}
-          title="Search (Ctrl+K)"
+          title={t('Search (Ctrl+K)')}
           className={cn(
             'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground',
             'transition-colors hover:bg-accent hover:text-accent-foreground',
@@ -1051,7 +1051,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           <IconSearch className="h-4 w-4 shrink-0" />
           {!collapsed && (
             <>
-              <span className="flex-1 text-left">Search</span>
+              <span className="flex-1 text-left">{t('Search')}</span>
               <kbd className="rounded border border-border bg-muted px-1 text-xs font-mono text-muted-foreground">
                 {keysOf('palette')}
               </kbd>
@@ -1065,14 +1065,14 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
         <div className="flex items-center justify-between px-2 pb-1">
           {!collapsed && (
             <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Workspaces
+              {t('Workspaces')}
             </span>
           )}
           <div className="flex items-center gap-0.5">
             {!collapsed && (
               <button
                 onClick={() => { setNewWsName(''); setShowCreateFolder(true); }}
-                title="New folder"
+                title={t('New folder')}
                 className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
               >
                 <IconFolderPlus className="h-3.5 w-3.5" />
@@ -1080,7 +1080,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
             )}
             <button
               onClick={() => { setNewWsName(''); setShowCreateWs(true); }}
-              title="New workspace"
+              title={t('New workspace')}
               className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
             >
               <IconPlus className="h-3.5 w-3.5" />
@@ -1154,7 +1154,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
               className="flex items-center gap-2.5 rounded-md px-2 py-2 text-sm text-muted-foreground/60 transition-colors hover:bg-accent hover:text-accent-foreground"
             >
               <IconPlus className="h-4 w-4 shrink-0" />
-              {!collapsed && <span className="flex-1 text-left">Add Tool</span>}
+              {!collapsed && <span className="flex-1 text-left">{t('Add Tool')}</span>}
             </button>}
           </>
         ) : activeWorkspaceId ? (
@@ -1162,7 +1162,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           <div className={cn('flex flex-col items-center gap-2 py-4', collapsed && 'py-2')}>
             {!collapsed && (
               <p className="text-xs text-muted-foreground text-center">
-                No tools added yet
+                {t('No tools added yet')}
               </p>
             )}
             {!viewOnly && <button
@@ -1173,7 +1173,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
               )}
             >
               <IconPlus className="h-4 w-4" />
-              {!collapsed && <span>Add Tool</span>}
+              {!collapsed && <span>{t('Add Tool')}</span>}
             </button>}
           </div>
         ) : (
@@ -1214,7 +1214,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
         <ProfileSwitcher collapsed={collapsed} onNavigate={onNavigate} />
         <button
           onClick={() => onNavigate('search')}
-          title={collapsed ? 'Search & Tags' : undefined}
+          title={collapsed ? t('Search & Tags') : undefined}
           className={cn(
             'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors',
             active === 'search'
@@ -1223,11 +1223,11 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           )}
         >
           <IconSearch className="h-4 w-4 shrink-0" />
-          {!collapsed && <span className="flex-1 text-left">Search &amp; Tags</span>}
+          {!collapsed && <span className="flex-1 text-left">{t('Search & Tags')}</span>}
         </button>
         <button
           onClick={() => onNavigate('trash')}
-          title="Trash"
+          title={t('Trash')}
           className={cn(
             'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors',
             active === 'trash'
@@ -1236,12 +1236,12 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           )}
         >
           <IconTrash className="h-4 w-4 shrink-0" />
-          {!collapsed && <span className="flex-1 text-left">Trash</span>}
+          {!collapsed && <span className="flex-1 text-left">{t('Trash')}</span>}
         </button>
         <div className="flex w-full items-center gap-0.5">
           <button
             onClick={() => onNavigate('settings')}
-            title={collapsed ? 'Settings' : undefined}
+            title={collapsed ? t('Settings') : undefined}
             className={cn(
               'flex flex-1 items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors',
               active === 'settings'
@@ -1250,13 +1250,13 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
             )}
           >
             <IconSettings className="h-4 w-4 shrink-0" />
-            {!collapsed && <span className="flex-1 text-left">Settings</span>}
+            {!collapsed && <span className="flex-1 text-left">{t('Settings')}</span>}
           </button>
           {!collapsed && <ThemeToggleIcon />}
         </div>
         <button
           onClick={() => setCollapsed((c) => !c)}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
           className="flex w-full items-center justify-center rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
         >
           <ChevronLeft className={cn('h-4 w-4 transition-transform', collapsed && 'rotate-180')} />
@@ -1274,18 +1274,18 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       <Dialog open={showCreateWs} onOpenChange={setShowCreateWs}>
         <DialogContent className="max-w-xs">
           <DialogHeader>
-            <DialogTitle>New Workspace</DialogTitle>
+            <DialogTitle>{t('New Workspace')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3 mt-2">
             <Input
-              placeholder="Workspace name"
+              placeholder={t('Workspace name')}
               value={newWsName}
               onChange={(e) => setNewWsName(e.target.value)}
               autoFocus
               onKeyDown={(e) => e.key === 'Enter' && void handleCreateWorkspace()}
             />
             <div className="flex items-center gap-2">
-              <label className="text-xs text-muted-foreground">Color</label>
+              <label className="text-xs text-muted-foreground">{t('Color')}</label>
               <input
                 type="color"
                 value={newWsColor}
@@ -1299,7 +1299,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
               onChange={(id, tools) => setNewWsTemplate({ id, tools })}
             />
             <Button onClick={() => void handleCreateWorkspace()} className="w-full" disabled={!newWsName.trim()}>
-              Create
+              {t('Create')}
             </Button>
           </div>
         </DialogContent>
@@ -1309,18 +1309,18 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       <Dialog open={showCreateFolder} onOpenChange={setShowCreateFolder}>
         <DialogContent className="max-w-xs">
           <DialogHeader>
-            <DialogTitle>New Folder</DialogTitle>
+            <DialogTitle>{t('New Folder')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3 mt-2">
             <Input
-              placeholder="Folder name"
+              placeholder={t('Folder name')}
               value={newWsName}
               onChange={(e) => setNewWsName(e.target.value)}
               autoFocus
               onKeyDown={(e) => e.key === 'Enter' && void handleCreateFolder()}
             />
             <div className="flex items-center gap-2">
-              <label className="text-xs text-muted-foreground">Color</label>
+              <label className="text-xs text-muted-foreground">{t('Color')}</label>
               <input
                 type="color"
                 value={newWsColor}
@@ -1329,7 +1329,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
               />
             </div>
             <Button onClick={() => void handleCreateFolder()} className="w-full" disabled={!newWsName.trim()}>
-              Create Folder
+              {t('Create Folder')}
             </Button>
           </div>
         </DialogContent>
@@ -1339,11 +1339,11 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       <Dialog open={editShortcutToolId !== null} onOpenChange={(v) => !v && setEditShortcutToolId(null)}>
         <DialogContent className="max-w-xs">
           <DialogHeader>
-            <DialogTitle>Edit Shortcut</DialogTitle>
+            <DialogTitle>{t('Edit Shortcut')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3 mt-2">
             <p className="text-sm text-muted-foreground">
-              Enter a number (0–9) for the Ctrl+number shortcut, or leave empty to remove.
+              {t('Enter a number (0–9) for the Ctrl+number shortcut, or leave empty to remove.')}
             </p>
             <Input
               placeholder="e.g. 1"
@@ -1358,7 +1358,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
             />
             <div className="flex gap-2">
               <Button onClick={() => void handleSaveShortcut()} className="flex-1">
-                Save
+                {t('Save')}
               </Button>
               <Button
                 variant="outline"
@@ -1369,10 +1369,10 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                 className="flex-1"
                 disabled={!shortcutInput}
               >
-                Clear
+                {t('Clear')}
               </Button>
               <Button variant="ghost" onClick={() => setEditShortcutToolId(null)} className="flex-1">
-                Cancel
+                {t('Cancel')}
               </Button>
             </div>
           </div>
@@ -1397,22 +1397,22 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       <Dialog open={renameWs !== null} onOpenChange={(v) => !v && setRenameWs(null)}>
         <DialogContent className="max-w-xs">
           <DialogHeader>
-            <DialogTitle>Rename {renameWs?.name}</DialogTitle>
+            <DialogTitle>{t('Rename {{name}}', { name: renameWs?.name })}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3 mt-2">
             <Input
               value={renameInput}
               onChange={(e) => setRenameInput(e.target.value)}
-              placeholder="New name"
+              placeholder={t('New name')}
               autoFocus
               onKeyDown={(e) => e.key === 'Enter' && void handleRenameWorkspace()}
             />
             <div className="flex gap-2">
               <Button onClick={() => void handleRenameWorkspace()} className="flex-1">
-                Rename
+                {t('Rename')}
               </Button>
               <Button variant="outline" onClick={() => setRenameWs(null)} className="flex-1">
-                Cancel
+                {t('Cancel')}
               </Button>
             </div>
           </div>
@@ -1423,14 +1423,14 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       <Dialog open={confirmDeleteWs !== null} onOpenChange={(v) => !v && setConfirmDeleteWs(null)}>
         <DialogContent className="max-w-xs">
           <DialogHeader>
-            <DialogTitle>Delete {confirmDeleteWs?.isFolder ? 'Folder' : 'Workspace'}</DialogTitle>
+            <DialogTitle>{t('Delete')}{' '}{confirmDeleteWs?.isFolder ? t('Folder') : t('Workspace')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3 mt-2">
             <p className="text-sm text-muted-foreground">
               {confirmDeleteWs?.isFolder && confirmDeleteWs.hasChildren ? (
-                <>This will delete the folder <strong>{confirmDeleteWs.name}</strong> and all workspaces inside it. This action cannot be undone.</>
+                <>{t('This will delete the folder')}{' '}<strong>{confirmDeleteWs.name}</strong>{' '}{t('and all workspaces inside it. This action cannot be undone.')}</>
               ) : (
-                <>Are you sure you want to delete <strong>{confirmDeleteWs?.name}</strong>? Its data is removed; a workspace you shared is also removed for its members. This action cannot be undone.</>
+                <>{t('Are you sure you want to delete')}{' '}<strong>{confirmDeleteWs?.name}</strong>{t('? Its data is removed; a workspace you shared is also removed for its members. This action cannot be undone.')}</>
               )}
             </p>
             <div className="flex gap-2">
@@ -1439,10 +1439,10 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                 onClick={() => void handleDeleteWorkspace()}
                 className="flex-1"
               >
-                Delete
+                {t('Delete')}
               </Button>
               <Button variant="outline" onClick={() => setConfirmDeleteWs(null)} className="flex-1">
-                Cancel
+                {t('Cancel')}
               </Button>
             </div>
           </div>
@@ -1454,13 +1454,13 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>
-              {transferWs?.mode === 'copy' ? 'Copy' : 'Move'} workspace to profile
+              {transferWs?.mode === 'copy' ? t('Copy') : t('Move')}{' '}{t('workspace to profile')}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3 mt-2">
             <p className="text-sm text-muted-foreground">
-              Select the destination profile for <strong>{transferWs?.name}</strong>.
-              {transferWs?.mode === 'move' && ' The workspace will be removed from the current profile.'}
+              {t('Select the destination profile for')}{' '}<strong>{transferWs?.name}</strong>.
+              {transferWs?.mode === 'move' && t(' The workspace will be removed from the current profile.')}
             </p>
             <div className="space-y-1 max-h-48 overflow-y-auto">
               {profiles
@@ -1495,10 +1495,10 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                 disabled={!transferTargetProfileId || transferring}
                 className="flex-1"
               >
-                {transferring ? 'Working…' : transferWs?.mode === 'copy' ? 'Copy' : 'Move'}
+                {transferring ? t('Working…') : transferWs?.mode === 'copy' ? t('Copy') : t('Move')}
               </Button>
               <Button variant="outline" onClick={() => setTransferWs(null)} className="flex-1">
-                Cancel
+                {t('Cancel')}
               </Button>
             </div>
           </div>
@@ -1516,13 +1516,13 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       <Dialog open={!!leaveTargetWs} onOpenChange={(v) => { if (!v) setLeaveTargetWs(null); }}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Leave workspace?</DialogTitle>
+            <DialogTitle>{t('Leave workspace?')}</DialogTitle>
           </DialogHeader>
           <p className="mt-2 text-sm text-muted-foreground">
-            You will lose access to <strong>{leaveTargetWs?.name}</strong> until the owner re-invites you.
+            {t('You will lose access to')}{' '}<strong>{leaveTargetWs?.name}</strong>{' '}{t('until the owner re-invites you.')}
           </p>
           <div className="mt-4 flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setLeaveTargetWs(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setLeaveTargetWs(null)}>{t('Cancel')}</Button>
             <Button
               variant="destructive"
               onClick={async () => {
@@ -1538,7 +1538,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                 setLeaveTargetWs(null);
               }}
             >
-              Leave
+              {t('Leave')}
             </Button>
           </div>
         </DialogContent>

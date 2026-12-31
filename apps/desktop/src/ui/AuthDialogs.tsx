@@ -9,6 +9,7 @@
  * `must_change_password`. Cannot be dismissed without a successful
  * change (the close button is hidden in that mode).
  */
+import { t } from '@/i18n';
 import React, { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/components/dialog';
 import { Input } from '@/ui/components/input';
@@ -54,7 +55,7 @@ export function EnterpriseLoginDialog({ open, onClose }: EnterpriseLoginDialogPr
       setPassword('');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign in failed.');
+      setError(err instanceof Error ? err.message : t('Sign in failed.'));
     } finally {
       setBusy(false);
     }
@@ -64,14 +65,14 @@ export function EnterpriseLoginDialog({ open, onClose }: EnterpriseLoginDialogPr
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Sign in to SyncroLWS</DialogTitle>
+          <DialogTitle>{t('Sign in to SyncroLWS')}</DialogTitle>
         </DialogHeader>
         <form
           className="space-y-3 mt-2"
           onSubmit={(e) => { e.preventDefault(); void submit(); }}
         >
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">Server URL</label>
+            <label className="text-sm font-medium text-foreground">{t('Server URL')}</label>
             <Input
               type="url"
               value={serverUrl}
@@ -81,7 +82,7 @@ export function EnterpriseLoginDialog({ open, onClose }: EnterpriseLoginDialogPr
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">Email</label>
+            <label className="text-sm font-medium text-foreground">{t('Email')}</label>
             <Input
               type="email"
               autoComplete="email"
@@ -90,7 +91,7 @@ export function EnterpriseLoginDialog({ open, onClose }: EnterpriseLoginDialogPr
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">Password</label>
+            <label className="text-sm font-medium text-foreground">{t('Password')}</label>
             <Input
               type="password"
               autoComplete="current-password"
@@ -104,7 +105,7 @@ export function EnterpriseLoginDialog({ open, onClose }: EnterpriseLoginDialogPr
             className="w-full"
             disabled={busy || !serverUrl || !email || !password}
           >
-            {busy ? 'Signing in…' : 'Sign in'}
+            {busy ? t('Signing in…') : t('Sign in')}
           </Button>
         </form>
       </DialogContent>
@@ -144,12 +145,12 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
     setError(null);
     try {
       if (newPassword !== confirmPassword) {
-        throw new Error('New passwords do not match.');
+        throw new Error(t('New passwords do not match.'));
       }
       await changePassword(currentPassword, newPassword, signOutOthers);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Password change failed.');
+      setError(err instanceof Error ? err.message : t('Password change failed.'));
     } finally {
       setBusy(false);
     }
@@ -167,12 +168,12 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
       <DialogContent className="max-w-sm" hideClose={forced}>
         <DialogHeader>
           <DialogTitle>
-            {forced ? 'Set a new password' : 'Change password'}
+            {forced ? t('Set a new password') : t('Change password')}
           </DialogTitle>
         </DialogHeader>
         {forced && (
           <p className="text-xs text-muted-foreground -mt-2 mb-1">
-            Your administrator requires a password change before you can use the app.
+            {t('Your administrator requires a password change before you can use the app.')}
           </p>
         )}
         <form
@@ -180,7 +181,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
           onSubmit={(e) => { e.preventDefault(); void submit(); }}
         >
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">Current password</label>
+            <label className="text-sm font-medium text-foreground">{t('Current password')}</label>
             <Input
               type="password"
               autoComplete="current-password"
@@ -190,17 +191,17 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">New password</label>
+            <label className="text-sm font-medium text-foreground">{t('New password')}</label>
             <Input
               type="password"
               autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">At least {MIN_PASSWORD_LENGTH} characters.</p>
+            <p className="text-xs text-muted-foreground">{t('At least {{MIN_PASSWORD_LENGTH}} characters.', { MIN_PASSWORD_LENGTH })}</p>
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">Confirm new password</label>
+            <label className="text-sm font-medium text-foreground">{t('Confirm new password')}</label>
             <Input
               type="password"
               autoComplete="new-password"
@@ -214,7 +215,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
               checked={signOutOthers}
               onChange={(e) => setSignOutOthers(e.target.checked)}
             />
-            Sign out all other devices
+            {t('Sign out all other devices')}
           </label>
           {error && <p className="text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
           <Button
@@ -222,7 +223,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
             className="w-full"
             disabled={busy || !currentPassword || !newPassword || !confirmPassword}
           >
-            {busy ? 'Updating…' : forced ? 'Set password' : 'Change password'}
+            {busy ? t('Updating…') : forced ? t('Set password') : t('Change password')}
           </Button>
           {forced && (
             <Button
@@ -231,7 +232,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
               className="w-full"
               onClick={() => { logout(); onClose(); }}
             >
-              Sign out
+              {t('Sign out')}
             </Button>
           )}
         </form>
@@ -265,7 +266,7 @@ export function FirstRunSetupDialog({ open, onComplete }: FirstRunSetupDialogPro
       await createProfile('Default', '#6366f1', 'personal');
       onComplete();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create profile.');
+      setError(err instanceof Error ? err.message : t('Could not create profile.'));
     } finally {
       setBusy(false);
     }
@@ -278,7 +279,7 @@ export function FirstRunSetupDialog({ open, onComplete }: FirstRunSetupDialogPro
       await createProfile('Default', '#6366f1', 'enterprise');
       setPhase('login');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create profile.');
+      setError(err instanceof Error ? err.message : t('Could not create profile.'));
     } finally {
       setBusy(false);
     }
@@ -292,11 +293,10 @@ export function FirstRunSetupDialog({ open, onComplete }: FirstRunSetupDialogPro
     <Dialog open={open} onOpenChange={() => { /* must complete */ }}>
       <DialogContent className="max-w-md" hideClose>
         <DialogHeader>
-          <DialogTitle>Welcome to SyncroLWS</DialogTitle>
+          <DialogTitle>{t('Welcome to SyncroLWS')}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground mt-1">
-          Choose how you want to use SyncroLWS. You can switch later from the
-          Profiles settings.
+          {t('Choose how you want to use SyncroLWS. You can switch later from the Profiles settings.')}
         </p>
         <div className="mt-4 grid grid-cols-1 gap-3">
           <button
@@ -305,10 +305,9 @@ export function FirstRunSetupDialog({ open, onComplete }: FirstRunSetupDialogPro
             onClick={() => void handlePersonal()}
             className="rounded-lg border border-border p-4 text-left transition hover:border-primary hover:bg-primary/5 disabled:opacity-50"
           >
-            <p className="text-sm font-semibold text-foreground">Personal</p>
+            <p className="text-sm font-semibold text-foreground">{t('Personal')}</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Offline-first. All data stays on this device. You can pair with
-              your own backend later for sync.
+              {t('Offline-first. All data stays on this device. You can pair with your own backend later for sync.')}
             </p>
           </button>
           <button
@@ -317,10 +316,9 @@ export function FirstRunSetupDialog({ open, onComplete }: FirstRunSetupDialogPro
             onClick={() => void handleEnterprise()}
             className="rounded-lg border border-border p-4 text-left transition hover:border-primary hover:bg-primary/5 disabled:opacity-50"
           >
-            <p className="text-sm font-semibold text-foreground">Enterprise</p>
+            <p className="text-sm font-semibold text-foreground">{t('Enterprise')}</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Sign in to your organization&apos;s SyncroLWS server. Workspaces
-              and shared folders sync across all your devices.
+              {t('Sign in to your organization\'s SyncroLWS server. Workspaces and shared folders sync across all your devices.')}
             </p>
           </button>
         </div>

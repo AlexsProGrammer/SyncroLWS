@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import { RichTextEditor } from '@/ui/components/RichTextEditor';
 import type { AspectEditorProps } from '@/registry/ToolRegistry';
@@ -23,12 +24,12 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
     try {
       const settings = await getAISettings();
       if (!settings.enabled) {
-        setAiError('Enable AI in Settings → AI first.');
+        setAiError(t('Enable AI in Settings → AI first.'));
         return;
       }
       const md = editorRef.current?.getText({ blockSeparator: '\n\n' }).trim() ?? '';
       if (md.length < 30) {
-        setAiError('Note is too short to summarize.');
+        setAiError(t('Note is too short to summarize.'));
         return;
       }
       const summary = await ai.summarize(md, { sentences: 3 });
@@ -37,7 +38,7 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
         ?.chain()
         .insertContentAt(0, {
           type: 'blockquote',
-          content: [{ type: 'paragraph', content: [{ type: 'text', text: `AI summary: ${summary}` }] }],
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: t('AI summary: {{summary}}', { summary }) }] }],
         })
         .run();
     } catch (err) {
@@ -54,7 +55,7 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
         editorRef={editorRef}
         contentJson={data.content_json}
         contentMd={data.content_md}
-        placeholder="Start writing…"
+        placeholder={t('Start writing…')}
         minHeight={240}
         autosaveMs={600}
         showToolbar
@@ -78,12 +79,12 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
 
       <div className="border-t border-border px-2 py-2 flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={() => void onSummarize()} disabled={aiBusy}>
-          {aiBusy ? 'Summarizing…' : 'AI summarize'}
+          {aiBusy ? t('Summarizing…') : t('AI summarize')}
         </Button>
         {aiError && <span className="text-xs text-red-700 dark:text-red-400">{aiError}</span>}
         <div className="flex-1" />
         <Button variant="destructive" size="sm" onClick={onRemove}>
-          Remove note aspect
+          {t('Remove note aspect')}
         </Button>
       </div>
     </div>

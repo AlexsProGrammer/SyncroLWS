@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { BookmarkAspectData } from '@syncrohws/shared-types';
@@ -11,7 +12,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
   return (
     <div className="flex flex-col gap-3 p-4">
       <div>
-        <label className="text-xs font-medium text-muted-foreground">URL</label>
+        <label className="text-xs font-medium text-muted-foreground">{t('URL')}</label>
         <Input
           type="url"
           value={data.url ?? ''}
@@ -22,7 +23,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
       </div>
 
       <div className="flex items-center justify-between">
-        <label className="text-sm font-medium">Pinned</label>
+        <label className="text-sm font-medium">{t('Pinned')}</label>
         <Switch
           checked={data.pinned ?? false}
           onCheckedChange={(v) => onChange({ pinned: v })}
@@ -36,13 +37,13 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           rel="noreferrer"
           className="text-xs text-primary underline truncate"
         >
-          Open in browser ↗
+          {t('Open in browser ↗')}
         </a>
       )}
 
       <div className="pt-2 border-t border-border">
         <Button variant="destructive" size="sm" onClick={onRemove}>
-          Remove bookmark aspect
+          {t('Remove bookmark aspect')}
         </Button>
       </div>
     </div>

@@ -3,6 +3,7 @@
  *
  * Uses recharts for charting and jspdf for PDF generation (all local, zero CDN).
  */
+import { formatDate, formatTime } from '@/i18n/format';
 import { Download as DownloadIcon, FileText as FileTextIcon } from 'lucide-react';
 import { t } from '@/i18n';
 import { reportError } from '@/core/feedback';
@@ -66,13 +67,13 @@ function groupByPeriod(logs: TimeLogItem[], period: Period): ChartPoint[] {
 
     switch (period) {
       case 'daily':
-        key = d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+        key = formatDate(d, { month: 'short', day: 'numeric' });
         break;
       case 'weekly':
         key = `W${getWeekNumber(d)} ${d.getFullYear()}`;
         break;
       case 'monthly':
-        key = d.toLocaleDateString([], { month: 'short', year: '2-digit' });
+        key = formatDate(d, { month: 'short', year: '2-digit' });
         break;
     }
 
@@ -171,9 +172,9 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
       const rate = p.hourly_rate_cents / 100;
       const cost = p.billable ? (hours * rate).toFixed(2) : '0.00';
       return [
-        new Date(p.start).toLocaleDateString(),
-        new Date(p.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        p.end ? new Date(p.end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+        formatDate(p.start),
+        formatTime(p.start),
+        p.end ? formatTime(p.end) : '',
         hours.toFixed(2),
         `"${p.description.replace(/"/g, '""')}"`,
         `"${p.project.replace(/"/g, '""')}"`,
@@ -203,7 +204,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
     doc.setFontSize(16);
     doc.text('Time Tracking Report', 14, 20);
     doc.setFontSize(10);
-    doc.text(`Period: ${period} | Generated: ${new Date().toLocaleDateString()}`, 14, 28);
+    doc.text(t('Period: {{period}} | Generated: {{date}}', { period, date: formatDate(new Date()) }), 14, 28);
 
     // Summary
     doc.setFontSize(12);
@@ -239,9 +240,9 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
       const rate = p.hourly_rate_cents / 100;
       const cost = p.billable ? formatMoney((p.duration_seconds ?? 0) / 3600 * rate * 100) : '—';
       const row = [
-        new Date(p.start).toLocaleDateString(),
-        new Date(p.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        p.end ? new Date(p.end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—',
+        formatDate(p.start),
+        formatTime(p.start),
+        p.end ? formatTime(p.end) : '—',
         hours,
         p.description.slice(0, 35),
         p.project.slice(0, 20),
@@ -307,17 +308,17 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
 
       {/* ── Summary cards ──────────────────────────────────────────── */}
       <div className="grid grid-cols-4 gap-3">
-        <StatCard label="Total Time" value={formatDuration(stats.totalSeconds)} />
-        <StatCard label="Billable" value={formatDuration(stats.billableSeconds)} className="text-green-700 dark:text-green-400" />
-        <StatCard label="Earnings" value={formatMoney(stats.totalEarnings * 100)} className="text-green-700 dark:text-green-400" />
-        <StatCard label="Entries" value={String(stats.entryCount)} />
+        <StatCard label={t('Total Time')} value={formatDuration(stats.totalSeconds)} />
+        <StatCard label={t('Billable')} value={formatDuration(stats.billableSeconds)} className="text-green-700 dark:text-green-400" />
+        <StatCard label={t('Earnings')} value={formatMoney(stats.totalEarnings * 100)} className="text-green-700 dark:text-green-400" />
+        <StatCard label={t('Entries')} value={String(stats.entryCount)} />
       </div>
 
       {/* ── Hours bar chart ────────────────────────────────────────── */}
       <section className="rounded-lg border border-border bg-card p-4">
-        <h3 className="mb-3 text-sm font-semibold text-foreground">Hours per {period === 'daily' ? 'Day' : period === 'weekly' ? 'Week' : 'Month'}</h3>
+        <h3 className="mb-3 text-sm font-semibold text-foreground">{t('Hours per')}{' '}{period === 'daily' ? t('Day') : period === 'weekly' ? t('Week') : t('Month')}</h3>
         {chartData.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">No data for this period</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">{t('No data for this period')}</p>
         ) : (
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
@@ -342,9 +343,9 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
 
       {/* ── Project breakdown ──────────────────────────────────────── */}
       <section className="rounded-lg border border-border bg-card p-4">
-        <h3 className="mb-3 text-sm font-semibold text-foreground">By Project</h3>
+        <h3 className="mb-3 text-sm font-semibold text-foreground">{t('By Project')}</h3>
         {projectData.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">No data</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">{t('No data')}</p>
         ) : (
           <div className="flex items-start gap-6">
             <ResponsiveContainer width={180} height={180}>

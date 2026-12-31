@@ -4,6 +4,8 @@
  * Reads `auth.audit.list` (Phase R). Filters by workspace, actor, action,
  * since/until. Exports current view to CSV client-side.
  */
+import { formatDateTime } from '@/i18n/format';
+import { t } from '@/i18n';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
@@ -62,7 +64,7 @@ interface Props {
 function fmt(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString();
+  return formatDateTime(d);
 }
 
 export function AuditLogPanel({
@@ -131,7 +133,7 @@ export function AuditLogPanel({
 
   const handleExport = (): void => {
     if (rows.length === 0) {
-      toast({ title: 'Nothing to export', description: 'Audit list is empty.' });
+      toast({ title: t('Nothing to export'), description: t('Audit list is empty.') });
       return;
     }
     const csv = auditToCsv(rows);
@@ -150,18 +152,18 @@ export function AuditLogPanel({
     <section className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-base font-semibold">Audit log</h3>
+          <h3 className="text-base font-semibold">{t('Audit log')}</h3>
           <p className="text-sm text-muted-foreground">
             {orgRole === 'admin'
-              ? 'All organization activity.'
-              : 'Your activity plus events on workspaces you own.'}
+              ? t('All organization activity.')
+              : t('Your activity plus events on workspaces you own.')}
           </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-            {loading ? 'Loading…' : 'Refresh'}
+            {loading ? t('Loading…') : t('Refresh')}
           </Button>
-          <Button size="sm" onClick={handleExport} disabled={rows.length === 0}>Export CSV</Button>
+          <Button size="sm" onClick={handleExport} disabled={rows.length === 0}>{t('Export CSV')}</Button>
         </div>
       </div>
 
@@ -169,11 +171,11 @@ export function AuditLogPanel({
       <div className="grid grid-cols-1 gap-2 md:grid-cols-3 lg:grid-cols-6">
         {!fixedWorkspaceId ? (
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">Workspace</label>
+            <label className="mb-1 block text-xs text-muted-foreground">{t('Workspace')}</label>
             <Select value={filterWs || '__all__'} onValueChange={(v) => setFilterWs(v === '__all__' ? '' : v)}>
-              <SelectTrigger className="h-8"><SelectValue placeholder="All" /></SelectTrigger>
+              <SelectTrigger className="h-8"><SelectValue placeholder={t('All')} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="__all__">All workspaces</SelectItem>
+                <SelectItem value="__all__">{t('All workspaces')}</SelectItem>
                 {workspaces.filter((w) => w.icon !== 'folder-group').map((w) => (
                   <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
                 ))}
@@ -183,11 +185,11 @@ export function AuditLogPanel({
         ) : null}
         {!hideUserFilter && allowUserFilter && orgRole === 'admin' ? (
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">Actor</label>
+            <label className="mb-1 block text-xs text-muted-foreground">{t('Actor')}</label>
             <Select value={filterUser || '__all__'} onValueChange={(v) => setFilterUser(v === '__all__' ? '' : v)}>
-              <SelectTrigger className="h-8"><SelectValue placeholder="Any" /></SelectTrigger>
+              <SelectTrigger className="h-8"><SelectValue placeholder={t('Any')} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="__all__">Any actor</SelectItem>
+                <SelectItem value="__all__">{t('Any actor')}</SelectItem>
                 {users.map((u) => (
                   <SelectItem key={u.id} value={u.id}>{u.display_name}</SelectItem>
                 ))}
@@ -196,11 +198,11 @@ export function AuditLogPanel({
           </div>
         ) : null}
         <div>
-          <label className="mb-1 block text-xs text-muted-foreground">Action</label>
+          <label className="mb-1 block text-xs text-muted-foreground">{t('Action')}</label>
           <Select value={filterAction || '__all__'} onValueChange={(v) => setFilterAction(v === '__all__' ? '' : v)}>
-            <SelectTrigger className="h-8"><SelectValue placeholder="Any" /></SelectTrigger>
+            <SelectTrigger className="h-8"><SelectValue placeholder={t('Any')} /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="__all__">Any action</SelectItem>
+              <SelectItem value="__all__">{t('Any action')}</SelectItem>
               {ACTION_OPTIONS.filter(Boolean).map((a) => (
                 <SelectItem key={a} value={a}>{a}</SelectItem>
               ))}
@@ -208,15 +210,15 @@ export function AuditLogPanel({
           </Select>
         </div>
         <div>
-          <label className="mb-1 block text-xs text-muted-foreground">Since</label>
+          <label className="mb-1 block text-xs text-muted-foreground">{t('Since')}</label>
           <Input type="datetime-local" className="h-8" value={filterSince} onChange={(e) => setFilterSince(e.target.value)} />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-muted-foreground">Until</label>
+          <label className="mb-1 block text-xs text-muted-foreground">{t('Until')}</label>
           <Input type="datetime-local" className="h-8" value={filterUntil} onChange={(e) => setFilterUntil(e.target.value)} />
         </div>
         <div>
-          <label className="mb-1 block text-xs text-muted-foreground">Limit</label>
+          <label className="mb-1 block text-xs text-muted-foreground">{t('Limit')}</label>
           <Select value={String(limit)} onValueChange={(v) => setLimit(Number(v))}>
             <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -238,17 +240,17 @@ export function AuditLogPanel({
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
-              <th className="p-2">Time</th>
-              <th className="p-2">Actor</th>
-              <th className="p-2">Action</th>
-              <th className="p-2">Workspace</th>
-              <th className="p-2">Target</th>
-              <th className="p-2">Details</th>
+              <th className="p-2">{t('Time')}</th>
+              <th className="p-2">{t('Actor')}</th>
+              <th className="p-2">{t('Action')}</th>
+              <th className="p-2">{t('Workspace')}</th>
+              <th className="p-2">{t('Target')}</th>
+              <th className="p-2">{t('Details')}</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && !loading ? (
-              <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">No events.</td></tr>
+              <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">{t('No events.')}</td></tr>
             ) : null}
             {rows.map((r) => {
               const actor = r.actor_user_id ? userMap.get(r.actor_user_id)?.display_name ?? r.actor_user_id.slice(0, 8) : '—';
@@ -279,7 +281,7 @@ export function AuditLogPanel({
           disabled={loading}
           onClick={() => void load(rows[rows.length - 1]?.id)}
         >
-          Load more
+          {t('Load more')}
         </Button>
       ) : null}
     </section>

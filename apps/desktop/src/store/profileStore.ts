@@ -185,7 +185,7 @@ export const useProfileStore = create<ProfileState & ProfileActions>()(
         } catch (err) {
           reportError(t('The profile could not be opened'), err);
           eventBus.emit('notification:show', {
-            title: 'Profile switch failed',
+            title: t('Profile switch failed'),
             body: err instanceof Error ? err.message : String(err),
             type: 'error',
           });
@@ -226,7 +226,7 @@ export const useProfileStore = create<ProfileState & ProfileActions>()(
 
       removeProfile: async (id, options) => {
         if (id === get().activeProfileId) {
-          throw new Error('Switch to another profile before deleting this one.');
+          throw new Error(t('Switch to another profile before deleting this one.'));
         }
         if (options?.backup) {
           const now = new Date();

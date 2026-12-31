@@ -1,3 +1,5 @@
+import { version } from '../../package.json';
+import { formatDate, formatDateTime } from '@/i18n/format';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { GROUPS, findSections } from './settingsSections';
 import { PreferencesPanel } from './PreferencesPanel';
@@ -229,7 +231,7 @@ export function SettingsView(): React.ReactElement {
   const testConnection = useCallback(async () => {
     if (!syncUrl) {
       setConnectionStatus('error');
-      setConnectionMessage('Please enter a sync URL first.');
+      setConnectionMessage(t('Please enter a sync URL first.'));
       return;
     }
     const urlError = getServerUrlError(syncUrl);
@@ -252,20 +254,20 @@ export function SettingsView(): React.ReactElement {
       });
 
       if (!res.ok) {
-        throw new Error(`Server responded with ${res.status}`);
+        throw new Error(t('Server responded with {{status}}', { status: res.status }));
       }
 
       const data = await res.json();
       if (data?.result?.data?.status === 'ok') {
         setConnectionStatus('success');
-        setConnectionMessage('Connection successful!');
+        setConnectionMessage(t('Connection successful!'));
       } else {
-        throw new Error('Unexpected response format');
+        throw new Error(t('Unexpected response format'));
       }
     } catch (err) {
       setConnectionStatus('error');
       setConnectionMessage(
-        err instanceof Error ? err.message : 'Connection failed',
+        err instanceof Error ? err.message : t('Connection failed'),
       );
     }
   }, [syncUrl, deviceToken]);
@@ -278,9 +280,9 @@ export function SettingsView(): React.ReactElement {
     <div className="flex flex-1 flex-col overflow-y-auto">
       {/* ── Profile info ──────────────────────────────────────────────── */}
       <div className="border-b border-border px-6 pt-6 pb-4">
-        <h2 className="text-lg font-semibold text-foreground">Profile</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('Profile')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {activeProfile ? activeProfile.name : 'No active profile'}{' '}
+          {activeProfile ? activeProfile.name : t('No active profile')}{' '}
           {activeProfileId && (
             <span className="font-mono text-xs text-muted-foreground/60">
               ({activeProfileId.slice(0, 8)})
@@ -296,13 +298,13 @@ export function SettingsView(): React.ReactElement {
         orientation="vertical"
         className="flex flex-1 overflow-hidden"
       >
-        <nav className="w-52 shrink-0 overflow-y-auto border-r border-border p-3" aria-label="Settings sections">
+        <nav className="w-52 shrink-0 overflow-y-auto border-r border-border p-3" aria-label={t('Settings sections')}>
           <Input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search settings…"
-            aria-label="Search settings"
+            placeholder={t('Search settings…')}
+            aria-label={t('Search settings')}
             className="mb-2"
           />
           <TabsList className="flex h-auto w-full flex-col items-stretch bg-transparent p-0">
@@ -323,7 +325,7 @@ export function SettingsView(): React.ReactElement {
             })}
           </TabsList>
           {findSections(query, isAdmin).length === 0 && (
-            <p className="px-2 py-4 text-sm text-muted-foreground">No setting matches.</p>
+            <p className="px-2 py-4 text-sm text-muted-foreground">{t('No setting matches.')}</p>
           )}
         </nav>
 
@@ -332,26 +334,26 @@ export function SettingsView(): React.ReactElement {
           <TabsContent value="general">
             <section className="max-w-lg space-y-6">
               <div>
-                <h2 className="text-lg font-semibold text-foreground">Appearance</h2>
+                <h2 className="text-lg font-semibold text-foreground">{t('Appearance')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Customize the look and feel of the application.
+                  {t('Customize the look and feel of the application.')}
                 </p>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Theme</label>
+                <label className="text-sm font-medium text-foreground">{t('Theme')}</label>
                 <Select value={theme} onValueChange={(v) => setTheme(v as 'light' | 'dark' | 'system')}>
                   <SelectTrigger className="w-[200px]">
-                    <SelectValue placeholder="Select theme" />
+                    <SelectValue placeholder={t('Select theme')} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="light">Light</SelectItem>
-                    <SelectItem value="dark">Dark</SelectItem>
-                    <SelectItem value="system">System</SelectItem>
+                    <SelectItem value="light">{t('Light')}</SelectItem>
+                    <SelectItem value="dark">{t('Dark')}</SelectItem>
+                    <SelectItem value="system">{t('System')}</SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground">
-                  Select your preferred color scheme.
+                  {t('Select your preferred color scheme.')}
                 </p>
               </div>
 
@@ -360,9 +362,9 @@ export function SettingsView(): React.ReactElement {
               <Separator />
 
               <div>
-                <h2 className="text-lg font-semibold text-foreground">About</h2>
+                <h2 className="text-lg font-semibold text-foreground">{t('About')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  SyncroLWS v0.1.0 — Local-first workspace manager.
+                  SyncroLWS v{version} — {t('Local-first workspace manager.')}
                 </p>
               </div>
 
@@ -373,18 +375,17 @@ export function SettingsView(): React.ReactElement {
             <section className="max-w-lg space-y-6">
               {/* ── Danger zone ──────────────────────────────────────── */}
               <div>
-                <h2 className="text-lg font-semibold text-destructive">Danger Zone</h2>
+                <h2 className="text-lg font-semibold text-destructive">{t('Danger Zone')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Irreversible actions that affect all data in this profile.
+                  {t('Irreversible actions that affect all data in this profile.')}
                 </p>
               </div>
 
               <div className="rounded-lg border border-destructive/40 p-4 space-y-3">
                 <div>
-                  <p className="text-sm font-medium text-foreground">Delete and clear all profile data</p>
+                  <p className="text-sm font-medium text-foreground">{t('Delete and clear all profile data')}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Permanently deletes all workspaces, notes, tasks, and other data stored in this profile.
-                    The profile itself is kept but will be completely empty. This cannot be undone.
+                    {t('Permanently deletes all workspaces, notes, tasks, and other data stored in this profile. The profile itself is kept but will be completely empty. This cannot be undone.')}
                   </p>
                 </div>
                 <Button
@@ -393,7 +394,7 @@ export function SettingsView(): React.ReactElement {
                   onClick={() => setClearConfirmOpen(true)}
                   disabled={!activeProfileId}
                 >
-                  Clear all data…
+                  {t('Clear all data…')}
                 </Button>
               </div>
 
@@ -401,16 +402,15 @@ export function SettingsView(): React.ReactElement {
               <Dialog open={clearConfirmOpen} onOpenChange={(v) => { if (!v && !clearBusy) setClearConfirmOpen(false); }}>
                 <DialogContent className="max-w-sm">
                   <DialogHeader>
-                    <DialogTitle className="text-destructive">Clear all profile data?</DialogTitle>
+                    <DialogTitle className="text-destructive">{t('Clear all profile data?')}</DialogTitle>
                   </DialogHeader>
                   <div className="space-y-4 mt-2">
                     <p className="text-sm text-muted-foreground">
-                      This will permanently delete <span className="font-semibold text-foreground">all workspaces,
-                      notes, tasks, bookmarks, habits, and every other item</span> stored in the profile{' '}
+                      {t('This will permanently delete')}{' '}<span className="font-semibold text-foreground">{t('all workspaces, notes, tasks, bookmarks, habits, and every other item')}</span>{' '}{t('stored in the profile')}
                       <span className="font-mono text-foreground">{activeProfile?.name}</span>.
                     </p>
                     <p className="text-sm font-medium text-destructive">
-                      This action cannot be undone. Make sure you have a backup if needed.
+                      {t('This action cannot be undone. Make sure you have a backup if needed.')}
                     </p>
                     <div className="flex gap-2 pt-1">
                       <Button
@@ -419,14 +419,14 @@ export function SettingsView(): React.ReactElement {
                         disabled={clearBusy}
                         className="flex-1"
                       >
-                        {clearBusy ? 'Clearing…' : 'Yes, delete everything'}
+                        {clearBusy ? t('Clearing…') : t('Yes, delete everything')}
                       </Button>
                       <Button
                         variant="outline"
                         onClick={() => setClearConfirmOpen(false)}
                         disabled={clearBusy}
                       >
-                        Cancel
+                        {t('Cancel')}
                       </Button>
                     </div>
                   </div>
@@ -440,14 +440,13 @@ export function SettingsView(): React.ReactElement {
           <section className="max-w-lg space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-semibold text-foreground">Profiles</h2>
+                <h2 className="text-lg font-semibold text-foreground">{t('Profiles')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Manage your profiles. Each profile has its own set of tools,
-                  workspaces, and data.
+                  {t('Manage your profiles. Each profile has its own set of tools, workspaces, and data.')}
                 </p>
               </div>
               <Button onClick={openCreateProfile} size="sm">
-                Add Profile
+                {t('Add Profile')}
               </Button>
             </div>
 
@@ -469,7 +468,7 @@ export function SettingsView(): React.ReactElement {
                       <p className="text-xs text-muted-foreground font-mono">
                         {profile.id.slice(0, 8)}…
                         {profile.id === activeProfileId && (
-                          <span className="ml-1 text-primary font-sans">(active)</span>
+                          <span className="ml-1 text-primary font-sans">{t('(active)')}</span>
                         )}
                       </p>
                     </div>
@@ -480,7 +479,7 @@ export function SettingsView(): React.ReactElement {
                       size="sm"
                       onClick={() => openEditProfile(profile)}
                     >
-                      Edit
+                      {t('Edit')}
                     </Button>
                     {profile.id !== activeProfileId && (
                       <Button
@@ -489,7 +488,7 @@ export function SettingsView(): React.ReactElement {
                         className="text-destructive hover:text-destructive"
                         onClick={() => setDeletingProfile(profile)}
                       >
-                        Delete
+                        {t('Delete')}
                       </Button>
                     )}
                   </div>
@@ -511,13 +510,13 @@ export function SettingsView(): React.ReactElement {
           >
             <DialogContent className="max-w-xs">
               <DialogHeader>
-                <DialogTitle>{isCreatingProfile ? 'New Profile' : 'Edit Profile'}</DialogTitle>
+                <DialogTitle>{isCreatingProfile ? t('New Profile') : t('Edit Profile')}</DialogTitle>
               </DialogHeader>
               <div className="space-y-3 mt-2">
                 <div className="space-y-1.5">
-                  <label className="text-sm font-medium text-foreground">Name</label>
+                  <label className="text-sm font-medium text-foreground">{t('Name')}</label>
                   <Input
-                    placeholder="Profile name"
+                    placeholder={t('Profile name')}
                     value={profileName}
                     onChange={(e) => setProfileName(e.target.value)}
                     autoFocus
@@ -525,7 +524,7 @@ export function SettingsView(): React.ReactElement {
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-sm font-medium text-foreground">Color</label>
+                  <label className="text-sm font-medium text-foreground">{t('Color')}</label>
                   <input
                     type="color"
                     value={profileColor}
@@ -544,7 +543,7 @@ export function SettingsView(): React.ReactElement {
                   className="w-full"
                   disabled={!profileName.trim()}
                 >
-                  {isCreatingProfile ? 'Create' : 'Save'}
+                  {isCreatingProfile ? t('Create') : t('Save')}
                 </Button>
               </div>
             </DialogContent>
@@ -554,10 +553,9 @@ export function SettingsView(): React.ReactElement {
           {/* ── Tools tab ───────────────────────────────────────────── */}
           <TabsContent value="tools">
           <section>
-            <h2 className="text-lg font-semibold text-foreground">Tools</h2>
+            <h2 className="text-lg font-semibold text-foreground">{t('Tools')}</h2>
             <p className="mt-1 mb-4 text-sm text-muted-foreground">
-              Enable or disable tools for this profile. Disabled tools are hidden
-              from the sidebar and their routes become inaccessible.
+              {t('Enable or disable tools for this profile. Disabled tools are hidden from the sidebar and their routes become inaccessible.')}
             </p>
 
             <div className="space-y-3">
@@ -602,19 +600,18 @@ export function SettingsView(): React.ReactElement {
           <TabsContent value="sync">
           <section className="max-w-lg space-y-6">
             <div>
-              <h2 className="text-lg font-semibold text-foreground">Sync Configuration</h2>
+              <h2 className="text-lg font-semibold text-foreground">{t('Sync Configuration')}</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Connect to a SyncroLWS backend to enable cloud synchronisation.
-                All data stays local until you explicitly enable sync.
+                {t('Connect to a SyncroLWS backend to enable cloud synchronisation. All data stays local until you explicitly enable sync.')}
               </p>
             </div>
 
             {/* Enable / disable sync */}
             <div className="flex items-center justify-between rounded-lg border border-border p-3">
               <div>
-                <p className="text-sm font-medium text-foreground">Enable Sync</p>
+                <p className="text-sm font-medium text-foreground">{t('Enable Sync')}</p>
                 <p className="text-xs text-muted-foreground">
-                  When disabled, all data is stored locally only.
+                  {t('When disabled, all data is stored locally only.')}
                 </p>
               </div>
               <Switch
@@ -627,7 +624,7 @@ export function SettingsView(): React.ReactElement {
             {/* Server URL */}
             <div className="space-y-1.5">
               <label htmlFor="sync-url" className="text-sm font-medium text-foreground">
-                Server URL
+                {t('Server URL')}
               </label>
               <Input
                 id="sync-url"
@@ -637,33 +634,32 @@ export function SettingsView(): React.ReactElement {
                 onChange={(e) => setSyncUrl(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                The base URL of your SyncroLWS backend instance.
+                {t('The base URL of your SyncroLWS backend instance.')}
               </p>
             </div>
 
             {/* Pairing */}
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-foreground">Device Pairing</label>
+              <label className="text-sm font-medium text-foreground">{t('Device Pairing')}</label>
               {deviceToken ? (
                 <div className="rounded-lg border border-border p-3 space-y-2">
                   <div>
-                    <p className="text-sm font-medium text-foreground">Paired</p>
+                    <p className="text-sm font-medium text-foreground">{t('Paired')}</p>
                     <p className="text-xs text-muted-foreground">
                       <span className="font-mono">{deviceName || deviceId.slice(0, 8)}</span>
                     </p>
                   </div>
                   <Button variant="outline" size="sm" onClick={unpair}>
-                    Unpair this device
+                    {t('Unpair this device')}
                   </Button>
                 </div>
               ) : (
                 <div className="rounded-lg border border-border p-3 space-y-2">
                   <p className="text-xs text-muted-foreground">
-                    Sign in with your account to sync this profile. Your password is
-                    not stored, only a token for this device.
+                    {t('Sign in with your account to sync this profile. Your password is not stored, only a token for this device.')}
                   </p>
                   <Button size="sm" onClick={() => useConnectDialog.setState({ open: true })} disabled={!activeProfileId}>
-                    Connect this device…
+                    {t('Connect this device…')}
                   </Button>
                 </div>
               )}
@@ -676,7 +672,7 @@ export function SettingsView(): React.ReactElement {
                 disabled={connectionStatus === 'testing' || !syncUrl}
                 variant={connectionStatus === 'success' ? 'outline' : 'default'}
               >
-                {connectionStatus === 'testing' ? 'Testing…' : 'Test Connection'}
+                {connectionStatus === 'testing' ? t('Testing…') : t('Test Connection')}
               </Button>
 
               {connectionStatus === 'success' && (
@@ -697,8 +693,7 @@ export function SettingsView(): React.ReactElement {
             <ConnectedDevices />
 
             <p className="text-xs text-muted-foreground">
-              Data on this device is not encrypted by SyncroLWS. To protect it if the device is
-              lost, turn on disk encryption in your operating system (LUKS, FileVault, BitLocker).
+              {t('Data on this device is not encrypted by SyncroLWS. To protect it if the device is lost, turn on disk encryption in your operating system (LUKS, FileVault, BitLocker).')}
             </p>
           </section>
           </TabsContent>
@@ -743,7 +738,7 @@ function formatRelative(iso: string | null): string {
   if (sec < 60) return `${sec}s ago`;
   if (sec < 3600) return `${Math.round(sec / 60)}m ago`;
   if (sec < 86_400) return `${Math.round(sec / 3600)}h ago`;
-  return new Date(iso).toLocaleString();
+  return formatDateTime(iso);
 }
 
 function SyncStatusPanel(): React.ReactElement | null {
@@ -784,7 +779,7 @@ function SyncStatusPanel(): React.ReactElement | null {
   return (
     <div className="rounded-lg border border-border p-3 space-y-2">
       <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-foreground">Sync status</p>
+        <p className="text-sm font-medium text-foreground">{t('Sync status')}</p>
         <div className="flex items-center gap-2">
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -792,14 +787,14 @@ function SyncStatusPanel(): React.ReactElement | null {
                 ? 'bg-green-500/10 text-green-700 dark:text-green-400'
                 : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
             }`}
-            title={online ? 'Connected' : 'Offline — sync paused'}
+            title={online ? t('Connected') : t('Offline — sync paused')}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
                 online ? 'bg-green-500' : 'bg-amber-500'
               }`}
             />
-            {online ? 'Online' : 'Offline'}
+            {online ? t('Online') : t('Offline')}
           </span>
           <Button
             size="sm"
@@ -807,25 +802,25 @@ function SyncStatusPanel(): React.ReactElement | null {
             onClick={() => void syncEngine.syncNow()}
             disabled={!isSyncActive || inFlight || !online}
           >
-            {inFlight ? 'Syncing…' : 'Sync now'}
+            {inFlight ? t('Syncing…') : t('Sync now')}
           </Button>
         </div>
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <dt>Last pull</dt>
+        <dt>{t('Last pull')}</dt>
         <dd className="font-mono text-foreground">{formatRelative(lastPulledAt)}</dd>
-        <dt>Last push</dt>
+        <dt>{t('Last push')}</dt>
         <dd className="font-mono text-foreground">{formatRelative(lastPushedAt)}</dd>
-        <dt>Pending changes</dt>
+        <dt>{t('Pending changes')}</dt>
         <dd className="font-mono text-foreground">{pendingChanges}</dd>
       </dl>
       {downloaded !== null && (
-        <p className="text-xs text-muted-foreground">Downloading… {downloaded} rows so far</p>
+        <p className="text-xs text-muted-foreground">{t('Downloading… {{downloaded}} rows so far', { downloaded })}</p>
       )}
       {refused.length > 0 && (
         <details className="text-xs text-amber-700 dark:text-amber-400">
           <summary className="cursor-pointer font-medium">
-            {refused.length === 1 ? '1 entry' : `${refused.length} entries`} couldn’t be synced
+            {t('{{count}} entries', { count: refused.length })}{' '}{t('couldn’t be synced')}
           </summary>
           <ul className="mt-1 max-h-40 space-y-0.5 overflow-auto">
             {refused.map((r, i) => (
@@ -834,12 +829,12 @@ function SyncStatusPanel(): React.ReactElement | null {
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-muted-foreground">They are sent again after the next edit.</p>
+          <p className="mt-1 text-muted-foreground">{t('They are sent again after the next edit.')}</p>
         </details>
       )}
       {lastError && (
         <p className="text-xs font-medium text-red-700 dark:text-red-400 break-all">
-          Error: {lastError}
+          {t('Error: {{lastError}}', { lastError })}
         </p>
       )}
       <Button
@@ -848,7 +843,7 @@ function SyncStatusPanel(): React.ReactElement | null {
         onClick={uploadEverything}
         disabled={!isSyncActive || inFlight || !online}
       >
-        Upload everything again
+        {t('Upload everything again')}
       </Button>
     </div>
   );
@@ -921,7 +916,7 @@ function BackupSettingsPanel(): React.ReactElement {
       downloadJsonBundle(bundle);
     } catch (err) {
       eventBus.emit('notification:show', {
-        title: 'Export failed',
+        title: t('Export failed'),
         body: err instanceof Error ? err.message : String(err),
         type: 'error',
       });
@@ -938,7 +933,7 @@ function BackupSettingsPanel(): React.ReactElement {
       await importWorkspace(bundle, importPolicy);
     } catch (err) {
       eventBus.emit('notification:show', {
-        title: 'Import failed',
+        title: t('Import failed'),
         body: err instanceof Error ? err.message : String(err),
         type: 'error',
       });
@@ -952,16 +947,16 @@ function BackupSettingsPanel(): React.ReactElement {
       {/* Schedule */}
       <div className="space-y-4">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">Backup schedule</h2>
+          <h2 className="text-lg font-semibold text-foreground">{t('Backup schedule')}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            A backup holds your profile, all its workspaces and their files.
+            {t('A backup holds your profile, all its workspaces and their files.')}
           </p>
         </div>
 
         <div className="flex items-center justify-between rounded-lg border border-border p-3">
           <div>
-            <p className="text-sm font-medium text-foreground">Automatic backups</p>
-            <p className="text-xs text-muted-foreground">Disable to take snapshots manually only.</p>
+            <p className="text-sm font-medium text-foreground">{t('Automatic backups')}</p>
+            <p className="text-xs text-muted-foreground">{t('Disable to take snapshots manually only.')}</p>
           </div>
           <Switch
             checked={config.enabled}
@@ -970,20 +965,20 @@ function BackupSettingsPanel(): React.ReactElement {
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium text-foreground">Frequency</label>
+          <label className="text-sm font-medium text-foreground">{t('Frequency')}</label>
           <Select value={config.schedule.kind} onValueChange={(v) => void handleScheduleKindChange(v as BackupConfig['schedule']['kind'])}>
             <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="on_open">On app start</SelectItem>
-              <SelectItem value="every_n_hours">Every N hours</SelectItem>
-              <SelectItem value="daily_at">Daily at fixed time</SelectItem>
+              <SelectItem value="on_open">{t('On app start')}</SelectItem>
+              <SelectItem value="every_n_hours">{t('Every N hours')}</SelectItem>
+              <SelectItem value="daily_at">{t('Daily at fixed time')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
 
         {config.schedule.kind === 'every_n_hours' && (
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">Interval (hours)</label>
+            <label className="text-sm font-medium text-foreground">{t('Interval (hours)')}</label>
             <Input
               type="number"
               min={1}
@@ -999,7 +994,7 @@ function BackupSettingsPanel(): React.ReactElement {
 
         {config.schedule.kind === 'daily_at' && (
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">Time of day</label>
+            <label className="text-sm font-medium text-foreground">{t('Time of day')}</label>
             <Input
               type="time"
               value={config.schedule.hhmm}
@@ -1011,7 +1006,7 @@ function BackupSettingsPanel(): React.ReactElement {
         )}
 
         <div className="space-y-1.5">
-          <label className="text-sm font-medium text-foreground">Retention (snapshots to keep)</label>
+          <label className="text-sm font-medium text-foreground">{t('Retention (snapshots to keep)')}</label>
           <Input
             type="number"
             min={0}
@@ -1022,7 +1017,7 @@ function BackupSettingsPanel(): React.ReactElement {
               void updateConfig({ ...config, retentionCount });
             }}
           />
-          <p className="text-xs text-muted-foreground">Set to 0 to disable pruning.</p>
+          <p className="text-xs text-muted-foreground">{t('Set to 0 to disable pruning.')}</p>
         </div>
       </div>
 
@@ -1030,40 +1025,40 @@ function BackupSettingsPanel(): React.ReactElement {
 
       {/* Manual */}
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-foreground">Manual</h3>
+        <h3 className="text-sm font-semibold text-foreground">{t('Manual')}</h3>
         <div className="flex gap-2">
           <Button onClick={() => void onBackupNow()} disabled={busy} variant="default">
-            Backup now
+            {t('Backup now')}
           </Button>
           <Button onClick={() => void refresh()} disabled={busy} variant="outline">
-            Refresh list
+            {t('Refresh list')}
           </Button>
         </div>
 
         {status.lastError && (
           <p role="alert" className="rounded-lg border border-destructive p-3 text-xs text-destructive">
-            The last backup failed: {status.lastError}
+            {t('The last backup failed: {{lastError}}', { lastError: status.lastError })}
           </p>
         )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-          <dt className="text-muted-foreground">Last successful backup</dt>
-          <dd>{status.lastSuccessAt ? new Date(status.lastSuccessAt).toLocaleString() : 'Never'}</dd>
-          <dt className="text-muted-foreground">Folder</dt>
+          <dt className="text-muted-foreground">{t('Last successful backup')}</dt>
+          <dd>{status.lastSuccessAt ? formatDateTime(status.lastSuccessAt) : t('Never')}</dd>
+          <dt className="text-muted-foreground">{t('Folder')}</dt>
           <dd className="break-all font-mono">{list.folder}</dd>
-          <dt className="text-muted-foreground">Size of all backups</dt>
+          <dt className="text-muted-foreground">{t('Size of all backups')}</dt>
           <dd>{formatBytes(list.total_size)}</dd>
         </dl>
         <p className="text-xs text-muted-foreground">
-          This folder is on the same disk as your data. Copy it elsewhere to survive a disk failure.
+          {t('This folder is on the same disk as your data. Copy it elsewhere to survive a disk failure.')}
         </p>
         {restoreBlocked && <p className="text-xs text-amber-700 dark:text-amber-400">{restoreBlocked}</p>}
 
         <div className="rounded-lg border border-border">
           <div className="border-b border-border bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
-            Backups ({list.backups.length})
+            {t('Backups ({{count}})', { count: list.backups.length })}
           </div>
           {list.backups.length === 0 ? (
-            <p className="px-3 py-3 text-xs text-muted-foreground">No backups yet.</p>
+            <p className="px-3 py-3 text-xs text-muted-foreground">{t('No backups yet.')}</p>
           ) : (
             <ul className="max-h-64 divide-y divide-border overflow-y-auto">
               {list.backups.map((b) => (
@@ -1076,7 +1071,7 @@ function BackupSettingsPanel(): React.ReactElement {
                     disabled={busy || restoreBlocked !== null}
                     onClick={() => void onRestore(b.name)}
                   >
-                    Restore…
+                    {t('Restore…')}
                   </Button>
                 </li>
               ))}
@@ -1090,29 +1085,29 @@ function BackupSettingsPanel(): React.ReactElement {
       {/* Export / Import */}
       <div className="space-y-3">
         <div>
-          <h3 className="text-sm font-semibold text-foreground">Export &amp; Import</h3>
+          <h3 className="text-sm font-semibold text-foreground">{t('Export & Import')}</h3>
           <p className="text-xs text-muted-foreground">
-            Export the active workspace as a JSON bundle (entities, aspects, relations, file metadata). Import to merge into the current workspace.
+            {t('Export the active workspace as a JSON bundle (entities, aspects, relations, file metadata). Import to merge into the current workspace.')}
           </p>
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-sm font-medium text-foreground">Import collision policy</label>
+          <label className="text-sm font-medium text-foreground">{t('Import collision policy')}</label>
           <Select value={importPolicy} onValueChange={(v) => setImportPolicy(v as ImportPolicy)}>
             <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="skip">Skip rows whose id already exists</SelectItem>
-              <SelectItem value="overwrite">Overwrite existing rows</SelectItem>
+              <SelectItem value="skip">{t('Skip rows whose id already exists')}</SelectItem>
+              <SelectItem value="overwrite">{t('Overwrite existing rows')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
 
         <div className="flex gap-2">
           <Button onClick={() => void onExport()} disabled={busy} variant="default">
-            Export workspace
+            {t('Export workspace')}
           </Button>
           <Button onClick={() => void onImport()} disabled={busy} variant="outline">
-            Import workspace
+            {t('Import workspace')}
           </Button>
         </div>
       </div>
@@ -1193,7 +1188,7 @@ function ShareLinksPanel(): React.ReactElement {
         body: JSON.stringify({
           profile_id: activeProfileId,
           workspace_id: newWorkspaceId,
-          label: newLabel.trim() || 'Untitled share',
+          label: newLabel.trim() || t('Untitled share'),
           can_upload: newCanUpload,
           can_submit: newCanSubmit,
           expires_in_seconds: expiresInSec,
@@ -1230,11 +1225,11 @@ function ShareLinksPanel(): React.ReactElement {
   if (!authToken) {
     return (
       <section className="max-w-lg space-y-3">
-        <h2 className="text-lg font-semibold text-foreground">Share Links</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('Share Links')}</h2>
         <p className="text-sm text-muted-foreground">
           {activeProfile?.mode === 'enterprise'
-            ? 'Sign in to your enterprise account to manage share links.'
-            : 'Pair this device with the backend (Sync tab) to mint client-portal share links.'}
+            ? t('Sign in to your enterprise account to manage share links.')
+            : t('Pair this device with the backend (Sync tab) to mint client-portal share links.')}
         </p>
       </section>
     );
@@ -1243,29 +1238,27 @@ function ShareLinksPanel(): React.ReactElement {
   return (
     <section className="max-w-2xl space-y-6">
       <div>
-        <h2 className="text-lg font-semibold text-foreground">Share Links</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('Share Links')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Create a portal link for a single workspace. Recipients
-          see read-only data unless you grant uploads or submissions. Zero CDN —
-          all assets are served by your backend.
+          {t('Create a portal link for a single workspace. Recipients see read-only data unless you grant uploads or submissions. Zero CDN — all assets are served by your backend.')}
         </p>
       </div>
 
       <div className="rounded-lg border border-border p-4 space-y-3">
         <div className="space-y-1.5">
-          <label className="text-sm font-medium text-foreground">Label</label>
+          <label className="text-sm font-medium text-foreground">{t('Label')}</label>
           <Input
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
-            placeholder="Client preview — Acme Co."
+            placeholder={t('Client preview — Acme Co.')}
             maxLength={120}
           />
         </div>
         <div className="space-y-1.5">
-          <label className="text-sm font-medium text-foreground">Workspace</label>
+          <label className="text-sm font-medium text-foreground">{t('Workspace')}</label>
           <Select value={newWorkspaceId} onValueChange={setNewWorkspaceId}>
             <SelectTrigger>
-              <SelectValue placeholder="Pick a workspace…" />
+              <SelectValue placeholder={t('Pick a workspace…')} />
             </SelectTrigger>
             <SelectContent>
               {workspaces.map((w) => (
@@ -1276,20 +1269,20 @@ function ShareLinksPanel(): React.ReactElement {
         </div>
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-sm font-medium text-foreground">Allow uploads</p>
-            <p className="text-xs text-muted-foreground">Recipient can attach files.</p>
+            <p className="text-sm font-medium text-foreground">{t('Allow uploads')}</p>
+            <p className="text-xs text-muted-foreground">{t('Recipient can attach files.')}</p>
           </div>
           <Switch checked={newCanUpload} onCheckedChange={setNewCanUpload} />
         </div>
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-sm font-medium text-foreground">Allow submissions</p>
-            <p className="text-xs text-muted-foreground">Recipient can post a note back to you.</p>
+            <p className="text-sm font-medium text-foreground">{t('Allow submissions')}</p>
+            <p className="text-xs text-muted-foreground">{t('Recipient can post a note back to you.')}</p>
           </div>
           <Switch checked={newCanSubmit} onCheckedChange={setNewCanSubmit} />
         </div>
         <div className="space-y-1.5">
-          <label className="text-sm font-medium text-foreground">Expires in (days)</label>
+          <label className="text-sm font-medium text-foreground">{t('Expires in (days)')}</label>
           <Input
             type="number"
             min={1}
@@ -1297,14 +1290,14 @@ function ShareLinksPanel(): React.ReactElement {
             onChange={(e) => setNewExpiryDays(e.target.value)}
             placeholder="30"
           />
-          <p className="text-xs text-muted-foreground">Leave blank for no expiry.</p>
+          <p className="text-xs text-muted-foreground">{t('Leave blank for no expiry.')}</p>
         </div>
         <Button onClick={() => void onCreate()} disabled={creating || !newWorkspaceId}>
-          {creating ? 'Creating…' : 'Create share link'}
+          {creating ? t('Creating…') : t('Create share link')}
         </Button>
         {lastMintedToken && (
           <div className="rounded-md border border-green-500/30 bg-green-500/5 p-3 text-xs">
-            <p className="font-medium text-green-700 dark:text-green-400 mb-1">Link minted — copy it now (it will not be shown again):</p>
+            <p className="font-medium text-green-700 dark:text-green-400 mb-1">{t('Link minted — copy it now (it will not be shown again):')}</p>
             <code className="break-all text-foreground select-all">{portalUrl(lastMintedToken)}</code>
             <Button
               variant="outline"
@@ -1312,7 +1305,7 @@ function ShareLinksPanel(): React.ReactElement {
               className="mt-2"
               onClick={() => { void navigator.clipboard.writeText(portalUrl(lastMintedToken)); }}
             >
-              Copy URL
+              {t('Copy URL')}
             </Button>
           </div>
         )}
@@ -1321,13 +1314,13 @@ function ShareLinksPanel(): React.ReactElement {
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-foreground">Active share links</h3>
+          <h3 className="text-sm font-semibold text-foreground">{t('Active share links')}</h3>
           <Button size="sm" variant="outline" onClick={() => void reload()} disabled={loading}>
-            {loading ? 'Refreshing…' : 'Refresh'}
+            {loading ? t('Refreshing…') : t('Refresh')}
           </Button>
         </div>
         {links.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No active share links.</p>
+          <p className="text-sm text-muted-foreground">{t('No active share links.')}</p>
         ) : (
           <ul className="space-y-2">
             {links.map((l) => {
@@ -1335,15 +1328,15 @@ function ShareLinksPanel(): React.ReactElement {
               return (
                 <li key={l.id} className="rounded-lg border border-border p-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">{l.label || 'Untitled share'}</p>
+                    <p className="text-sm font-medium text-foreground truncate">{l.label || t('Untitled share')}</p>
                     <p className="text-xs text-muted-foreground truncate">
                       {ws?.name ?? l.workspace_id.slice(0, 8)}
-                      {l.can_upload ? ' · uploads' : ''}
-                      {l.can_submit ? ' · submit' : ''}
-                      {l.expires_at ? ` · expires ${new Date(l.expires_at).toLocaleDateString()}` : ' · no expiry'}
+                      {l.can_upload ? t(' · uploads') : ''}
+                      {l.can_submit ? t(' · submit') : ''}
+                      {l.expires_at ? t(' · expires {{value}}', { value: formatDate(l.expires_at) }) : t(' · no expiry')}
                     </p>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => void onRevoke(l.id)}>Revoke</Button>
+                  <Button variant="ghost" size="sm" onClick={() => void onRevoke(l.id)}>{t('Revoke')}</Button>
                 </li>
               );
             })}
@@ -1396,44 +1389,42 @@ function AISettingsPanel(): React.ReactElement {
     }
   };
 
-  if (!loaded) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!loaded) return <p className="text-sm text-muted-foreground">{t('Loading…')}</p>;
 
   return (
     <section className="max-w-lg space-y-6">
       <div>
-        <h2 className="text-lg font-semibold text-foreground">Local AI</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('Local AI')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Optional integration with an OpenAI/Ollama-compatible chat endpoint.
-          Off by default — your notes never leave the machine until you explicitly
-          enable this and point it at an endpoint.
+          {t('Optional integration with an OpenAI/Ollama-compatible chat endpoint. Off by default — your notes never leave the machine until you explicitly enable this and point it at an endpoint.')}
         </p>
       </div>
 
       <div className="flex items-center justify-between rounded-lg border border-border p-3">
         <div>
-          <p className="text-sm font-medium text-foreground">Enable AI features</p>
-          <p className="text-xs text-muted-foreground">Adds &ldquo;Summarize&rdquo; and similar actions.</p>
+          <p className="text-sm font-medium text-foreground">{t('Enable AI features')}</p>
+          <p className="text-xs text-muted-foreground">{t('Adds “Summarize” and similar actions.')}</p>
         </div>
         <Switch checked={enabled} onCheckedChange={setEnabled} />
       </div>
 
       <div className="space-y-1.5">
-        <label className="text-sm font-medium text-foreground">Endpoint URL</label>
+        <label className="text-sm font-medium text-foreground">{t('Endpoint URL')}</label>
         <Input value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="http://localhost:11434/v1/chat/completions" />
-        <p className="text-xs text-muted-foreground">Default: local Ollama. Any OpenAI-compatible URL works.</p>
+        <p className="text-xs text-muted-foreground">{t('Default: local Ollama. Any OpenAI-compatible URL works.')}</p>
       </div>
 
       <div className="space-y-1.5">
-        <label className="text-sm font-medium text-foreground">Model</label>
-        <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="llama3.2" />
+        <label className="text-sm font-medium text-foreground">{t('Model')}</label>
+        <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={t('llama3.2')} />
       </div>
 
       <div className="flex items-center gap-3">
-        <Button onClick={() => void onSave()}>Save</Button>
+        <Button onClick={() => void onSave()}>{t('Save')}</Button>
         <Button variant="outline" onClick={() => void onTest()} disabled={testStatus === 'testing'}>
-          {testStatus === 'testing' ? 'Testing…' : 'Test connection'}
+          {testStatus === 'testing' ? t('Testing…') : t('Test connection')}
         </Button>
-        {savedAt && <span className="text-xs text-muted-foreground">Saved.</span>}
+        {savedAt && <span className="text-xs text-muted-foreground">{t('Saved.')}</span>}
       </div>
       {testStatus === 'ok' && <p className="text-sm font-medium text-green-700 dark:text-green-400">{testMsg}</p>}
       {testStatus === 'err' && <p className="text-sm font-medium text-red-700 dark:text-red-400">{testMsg}</p>}
@@ -1491,16 +1482,13 @@ function AccountPanel(): React.ReactElement {
 
   const handleConvertToEnterprise = async (): Promise<void> => {
     if (!profile) return;
-    if (!(await confirmAction({ title: t('Convert to Enterprise mode?'), description: 'You will be prompted to sign in to a SyncroLWS server. ' +
-      'Use the admin account defined in the backend .env (OWNER_BOOTSTRAP_EMAIL / OWNER_BOOTSTRAP_PASSWORD). ' +
-      'Local data stays on this device — sync becomes server-driven once signed in.', confirm: t('Convert') }))) return;
+    if (!(await confirmAction({ title: t('Convert to Enterprise mode?'), description: t('You will be prompted to sign in to a SyncroLWS server. Use the admin account defined in the backend .env (OWNER_BOOTSTRAP_EMAIL / OWNER_BOOTSTRAP_PASSWORD). Local data stays on this device — sync becomes server-driven once signed in.'), confirm: t('Convert') }))) return;
     updateProfile(profile.id, { mode: 'enterprise' });
   };
 
   const handleConvertToPersonal = async (): Promise<void> => {
     if (!profile) return;
-    if (!(await confirmAction({ title: t('Switch back to Personal mode?'), description: 'This signs you out of the server. ' +
-      'Local data is kept; sync via device pairing remains available.', confirm: t('Switch') }))) return;
+    if (!(await confirmAction({ title: t('Switch back to Personal mode?'), description: t('This signs you out of the server. Local data is kept; sync via device pairing remains available.'), confirm: t('Switch') }))) return;
     clearUserSession(profile.id);
     updateProfile(profile.id, { mode: 'personal' });
   };
@@ -1508,27 +1496,27 @@ function AccountPanel(): React.ReactElement {
   return (
     <section className="max-w-lg space-y-6">
       <div>
-        <h2 className="text-lg font-semibold text-foreground">Account</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('Account')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Manage the user identity used by sync for this profile.
+          {t('Manage the user identity used by sync for this profile.')}
         </p>
       </div>
 
       <div className="rounded-lg border border-border p-3 space-y-1">
-        <p className="text-sm font-medium text-foreground">Profile mode</p>
+        <p className="text-sm font-medium text-foreground">{t('Profile mode')}</p>
         <p className="text-xs text-muted-foreground">
           {mode === 'enterprise'
-            ? 'Enterprise — signed in to a SyncroLWS server.'
-            : 'Personal — offline-first; pair a device to sync with your own backend.'}
+            ? t('Enterprise — signed in to a SyncroLWS server.')
+            : t('Personal — offline-first; pair a device to sync with your own backend.')}
         </p>
         <div className="pt-2">
           {mode === 'personal' ? (
             <Button size="sm" variant="outline" onClick={handleConvertToEnterprise}>
-              Convert to Enterprise
+              {t('Convert to Enterprise')}
             </Button>
           ) : (
             <Button size="sm" variant="outline" onClick={handleConvertToPersonal}>
-              Switch to Personal
+              {t('Switch to Personal')}
             </Button>
           )}
         </div>
@@ -1538,17 +1526,17 @@ function AccountPanel(): React.ReactElement {
         <>
           {/* ── Signed-in state ──────────────────────────────────────── */}
           <div className="rounded-lg border border-border p-3 space-y-1">
-            <p className="text-sm font-medium text-foreground">Signed in as</p>
+            <p className="text-sm font-medium text-foreground">{t('Signed in as')}</p>
             {userToken ? (
               <>
                 <p className="text-sm text-foreground">
                   {userDisplayName || userEmail || '—'}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {userEmail} · {orgRole || 'member'}
+                  {userEmail} · {orgRole === 'admin' ? t('admin') : t('member')}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Server: <span className="font-mono">{syncUrl}</span>
+                  {t('Server:')}{' '}<span className="font-mono">{syncUrl}</span>
                 </p>
                 <div className="pt-2 flex gap-2">
                   <Button
@@ -1556,10 +1544,10 @@ function AccountPanel(): React.ReactElement {
                     variant="outline"
                     onClick={() => eventBus.emit('settings:open-tab', 'change-password')}
                   >
-                    Change password
+                    {t('Change password')}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={handleSignOut}>
-                    Sign out
+                    {t('Sign out')}
                   </Button>
                 </div>
               </>
@@ -1567,12 +1555,10 @@ function AccountPanel(): React.ReactElement {
               /* Inline sign-in form */
               <div className="space-y-3 pt-1">
                 <p className="text-xs text-muted-foreground">
-                  First-time setup: use the <span className="font-mono">OWNER_BOOTSTRAP_EMAIL</span> and{' '}
-                  <span className="font-mono">OWNER_BOOTSTRAP_PASSWORD</span> values from your backend&apos;s{' '}
-                  <span className="font-mono">.env</span> file.
+                  {t('First-time setup: use the values of OWNER_BOOTSTRAP_EMAIL and OWNER_BOOTSTRAP_PASSWORD from the .env file of your server.')}
                 </p>
                 <div className="space-y-1.5">
-                  <label className="text-xs text-muted-foreground">Server URL</label>
+                  <label className="text-xs text-muted-foreground">{t('Server URL')}</label>
                   <Input
                     type="url"
                     value={siUrl}
@@ -1581,7 +1567,7 @@ function AccountPanel(): React.ReactElement {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs text-muted-foreground">Email</label>
+                  <label className="text-xs text-muted-foreground">{t('Email')}</label>
                   <Input
                     type="email"
                     value={siEmail}
@@ -1590,7 +1576,7 @@ function AccountPanel(): React.ReactElement {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs text-muted-foreground">Password</label>
+                  <label className="text-xs text-muted-foreground">{t('Password')}</label>
                   <Input
                     type="password"
                     value={siPw}
@@ -1606,20 +1592,20 @@ function AccountPanel(): React.ReactElement {
                     onClick={handleSignInSubmit}
                     disabled={siBusy || !siUrl || !siEmail || !siPw}
                   >
-                    {siBusy ? 'Signing in…' : 'Sign in'}
+                    {siBusy ? t('Signing in…') : t('Sign in')}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setSigningIn(false)}>
-                    Cancel
+                    {t('Cancel')}
                   </Button>
                 </div>
               </div>
             ) : (
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">
-                  Not signed in. Sign in to connect this profile to a SyncroLWS server.
+                  {t('Not signed in. Sign in to connect this profile to a SyncroLWS server.')}
                 </p>
                 <Button size="sm" onClick={() => setSigningIn(true)}>
-                  Sign in
+                  {t('Sign in')}
                 </Button>
               </div>
             )}
@@ -1639,11 +1625,10 @@ function AccountPanel(): React.ReactElement {
                 />
                 <div>
                   <p className="text-sm font-medium text-foreground leading-none">
-                    Require enterprise password at login
+                    {t('Require enterprise password at login')}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    When enabled, the ProfileGate always asks for your enterprise password
-                    to enter this profile — even when a valid session token is cached.
+                    {t('When enabled, the ProfileGate always asks for your enterprise password to enter this profile — even when a valid session token is cached.')}
                   </p>
                 </div>
               </label>
@@ -1694,7 +1679,7 @@ function SecurityPanel(): React.ReactElement {
   const handleEnable = async (): Promise<void> => {
     setBusy(true);
     try {
-      if (newPw !== confirmPw) throw new Error('Passwords do not match.');
+      if (newPw !== confirmPw) throw new Error(t('Passwords do not match.'));
       await enable(newPw, enableIdle);
       setNewPw(''); setConfirmPw('');
       flash('info', 'App lock enabled.');
@@ -1706,7 +1691,7 @@ function SecurityPanel(): React.ReactElement {
   const handleChange = async (): Promise<void> => {
     setBusy(true);
     try {
-      if (changeNewPw !== changeConfirm) throw new Error('New passwords do not match.');
+      if (changeNewPw !== changeConfirm) throw new Error(t('New passwords do not match.'));
       await changeLockPw(curPw, changeNewPw);
       setCurPw(''); setChangeNewPw(''); setChangeConfirm('');
       flash('info', 'App password changed.');
@@ -1729,11 +1714,9 @@ function SecurityPanel(): React.ReactElement {
   return (
     <section className="max-w-lg space-y-6">
       <div>
-        <h2 className="text-lg font-semibold text-foreground">App lock</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('App lock')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Require a password to open SyncroLWS on this device. The password is
-          stored as a PBKDF2-SHA256 hash in local storage and never leaves
-          this machine.
+          {t('Require a password to open SyncroLWS on this device. The password is stored as a PBKDF2-SHA256 hash in local storage and never leaves this machine.')}
         </p>
       </div>
 
@@ -1742,18 +1725,18 @@ function SecurityPanel(): React.ReactElement {
 
       {!enabled ? (
         <div className="rounded-lg border border-border p-3 space-y-3">
-          <p className="text-sm font-medium text-foreground">Enable app lock</p>
+          <p className="text-sm font-medium text-foreground">{t('Enable app lock')}</p>
           <div className="space-y-1.5">
-            <label className="text-sm text-foreground">New password</label>
+            <label className="text-sm text-foreground">{t('New password')}</label>
             <Input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
-            <p className="text-xs text-muted-foreground">At least 6 characters.</p>
+            <p className="text-xs text-muted-foreground">{t('At least 6 characters.')}</p>
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm text-foreground">Confirm password</label>
+            <label className="text-sm text-foreground">{t('Confirm password')}</label>
             <Input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm text-foreground">Idle lock (minutes, 0 = never)</label>
+            <label className="text-sm text-foreground">{t('Idle lock (minutes, 0 = never)')}</label>
             <Input
               type="number"
               min={0}
@@ -1763,7 +1746,7 @@ function SecurityPanel(): React.ReactElement {
             />
           </div>
           <Button onClick={() => void handleEnable()} disabled={busy || !newPw}>
-            Enable app lock
+            {t('Enable app lock')}
           </Button>
         </div>
       ) : (
@@ -1771,15 +1754,15 @@ function SecurityPanel(): React.ReactElement {
           <div className="rounded-lg border border-border p-3 space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-foreground">App lock is enabled</p>
+                <p className="text-sm font-medium text-foreground">{t('App lock is enabled')}</p>
                 <p className="text-xs text-muted-foreground">
-                  Auto-lock after {idleMinutes === 0 ? 'never' : `${idleMinutes} min`} of inactivity.
+                  {t('Auto-lock after')}{' '}{idleMinutes === 0 ? t('never') : t('{{idleMinutes}} min', { idleMinutes })}{' '}{t('of inactivity.')}
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={lockNow}>Lock now</Button>
+              <Button size="sm" variant="outline" onClick={lockNow}>{t('Lock now')}</Button>
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm text-foreground">Idle lock (minutes, 0 = never)</label>
+              <label className="text-sm text-foreground">{t('Idle lock (minutes, 0 = never)')}</label>
               <Input
                 type="number"
                 min={0}
@@ -1791,35 +1774,34 @@ function SecurityPanel(): React.ReactElement {
           </div>
 
           <div className="rounded-lg border border-border p-3 space-y-3">
-            <p className="text-sm font-medium text-foreground">Change app password</p>
+            <p className="text-sm font-medium text-foreground">{t('Change app password')}</p>
             <div className="space-y-1.5">
-              <label className="text-sm text-foreground">Current password</label>
+              <label className="text-sm text-foreground">{t('Current password')}</label>
               <Input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm text-foreground">New password</label>
+              <label className="text-sm text-foreground">{t('New password')}</label>
               <Input type="password" value={changeNewPw} onChange={(e) => setChangeNewPw(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm text-foreground">Confirm new password</label>
+              <label className="text-sm text-foreground">{t('Confirm new password')}</label>
               <Input type="password" value={changeConfirm} onChange={(e) => setChangeConfirm(e.target.value)} />
             </div>
             <Button
               onClick={() => void handleChange()}
               disabled={busy || !curPw || !changeNewPw || !changeConfirm}
             >
-              Change password
+              {t('Change password')}
             </Button>
           </div>
 
           <div className="rounded-lg border border-destructive/30 p-3 space-y-3">
-            <p className="text-sm font-medium text-foreground">Disable app lock</p>
+            <p className="text-sm font-medium text-foreground">{t('Disable app lock')}</p>
             <p className="text-xs text-muted-foreground">
-              Removes the password requirement entirely. Anyone with access to this
-              device will be able to open the app.
+              {t('Removes the password requirement entirely. Anyone with access to this device will be able to open the app.')}
             </p>
             <div className="space-y-1.5">
-              <label className="text-sm text-foreground">Current password</label>
+              <label className="text-sm text-foreground">{t('Current password')}</label>
               <Input type="password" value={disablePw} onChange={(e) => setDisablePw(e.target.value)} />
             </div>
             <Button
@@ -1828,7 +1810,7 @@ function SecurityPanel(): React.ReactElement {
               onClick={() => void handleDisable()}
               disabled={busy || !disablePw}
             >
-              Disable app lock
+              {t('Disable app lock')}
             </Button>
           </div>
         </>

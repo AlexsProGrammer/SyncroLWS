@@ -24,14 +24,14 @@ const OFFERS: Offer[] = [
   {
     key: 'cleanup.emptyEvents',
     find: findEmptyEvents,
-    title: 'Delete empty events?',
-    text: (count) => `This workspace holds ${count} named “New event” without any content. An earlier error created them.`,
+    get title() { return t('Delete empty events?'); },
+    text: (count) => t('This workspace holds {{count}} named “New event” without any content. An earlier error created them.', { count }),
   },
   {
     key: 'cleanup.breaks',
     find: findBreakEntries,
-    title: 'Delete saved breaks?',
-    text: (count) => `This workspace holds ${count} of focus timer breaks. Breaks are not saved any more.`,
+    get title() { return t('Delete saved breaks?'); },
+    text: (count) => t('This workspace holds {{count}} of focus timer breaks. Breaks are not saved any more.', { count }),
   },
 ];
 
@@ -70,7 +70,7 @@ export function EmptyEventsCleanup(): React.ReactElement | null {
       await setProfileSetting(`${found.offer.key}.${found.workspaceId}`, new Date().toISOString());
     } catch (err) {
       eventBus.emit('notification:show', {
-        title: 'Cleanup failed',
+        title: t('Cleanup failed'),
         body: err instanceof Error ? err.message : String(err),
         type: 'error',
       });
@@ -89,10 +89,10 @@ export function EmptyEventsCleanup(): React.ReactElement | null {
         </p>
         <div className="mt-3 flex gap-2">
           <Button variant="destructive" onClick={() => void finish(true)} className="flex-1">
-            Delete
+            {t('Delete')}
           </Button>
           <Button variant="outline" onClick={() => void finish(false)} className="flex-1">
-            Keep them
+            {t('Keep them')}
           </Button>
         </div>
       </DialogContent>

@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import * as React from 'react';
 import { Button } from './button';
 
@@ -21,12 +22,12 @@ export class ErrorBoundary extends React.Component<
     if (!error) return this.props.children;
     return (
       <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
-        <p className="text-sm font-medium text-foreground">{this.props.name} stopped working.</p>
+        <p className="text-sm font-medium text-foreground">{t('{{name}} stopped working.', { name: this.props.name })}</p>
         <p className="max-w-md break-all text-center text-xs text-muted-foreground">
           {error.message}
         </p>
         <Button size="sm" variant="outline" onClick={() => this.setState({ error: null })}>
-          Try again
+          {t('Try again')}
         </Button>
       </div>
     );

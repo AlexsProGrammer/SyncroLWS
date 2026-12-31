@@ -1,3 +1,4 @@
+import { formatNumber } from '@/i18n/format';
 import { LoaderCircle, Upload } from 'lucide-react';
 import { t } from '@/i18n';
 import { reportError } from '@/core/feedback';
@@ -42,7 +43,7 @@ export function CSVImportZone({ onComplete, importRef }: CSVImportZoneProps): Re
       multiple: false,
       filters: [
         {
-          name: 'Tabular Data',
+          name: t('Tabular Data'),
           extensions: ['csv', 'tsv', 'tab', 'xlsx', 'xls', 'xlsm', 'ods'],
         },
       ],
@@ -63,7 +64,7 @@ export function CSVImportZone({ onComplete, importRef }: CSVImportZoneProps): Re
     if (!profileId || !workspaceId) {
       setState({
         status: 'error',
-        message: 'No active workspace. Open a workspace first.',
+        message: t('No active workspace. Open a workspace first.'),
       });
       return;
     }
@@ -113,12 +114,12 @@ export function CSVImportZone({ onComplete, importRef }: CSVImportZoneProps): Re
         {state.status === 'importing' ? (
           <>
             <LoaderCircle className="w-3 h-3 animate-spin" aria-hidden />
-            Importing…
+            {t('Importing…')}
           </>
         ) : (
           <>
             <Upload className="w-3 h-3" />
-            Import File
+            {t('Import File')}
           </>
         )}
       </button>
@@ -131,7 +132,7 @@ export function CSVImportZone({ onComplete, importRef }: CSVImportZoneProps): Re
 
       {state.status === 'done' && (
         <p className="text-xs text-emerald-600 dark:text-emerald-400 px-1">
-          ✓ {state.rowCount.toLocaleString()} rows imported
+          ✓ {formatNumber(state.rowCount)}{' '}{t('rows imported')}
         </p>
       )}
 

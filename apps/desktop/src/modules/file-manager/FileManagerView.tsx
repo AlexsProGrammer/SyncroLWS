@@ -498,7 +498,7 @@ export function FileManagerView({ toolInstanceId }: { toolInstanceId?: string })
                 <span>·</span>
                 <span>{previewFile.mime_type}</span>
                 <span>·</span>
-                <span>SHA-256: {previewFile.hash.slice(0, 12)}…</span>
+                <span>{t('SHA-256:')}{' '}{previewFile.hash.slice(0, 12)}…</span>
               </div>
             </div>
           )}

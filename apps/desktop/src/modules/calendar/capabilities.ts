@@ -1,3 +1,4 @@
+import { formatTime } from '@/i18n/format';
 import { t } from '@/i18n';
 import { RRule, rrulestr } from 'rrule';
 import type { ToolCapabilities } from '@/registry/capabilities';
@@ -31,7 +32,7 @@ function onDay(data: Partial<CalendarEventAspectData>, day: string): EventTimes 
 }
 
 const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  formatTime(iso);
 
 export const capabilities: ToolCapabilities = {
   quickCreate: {
@@ -96,8 +97,8 @@ export const capabilities: ToolCapabilities = {
           id: `event-${row.aspect.id}`,
           section: t('Events'),
           order: times.all_day ? 10 : 11,
-          title: row.core.title || 'Untitled event',
-          subtitle: times.all_day ? 'All day' : `${clock(times.start)} – ${clock(times.end)}`,
+          title: row.core.title || t('Untitled event'),
+          subtitle: times.all_day ? t('All day') : `${clock(times.start)} – ${clock(times.end)}`,
           entityId: row.core.id,
           aspectType: 'calendar_event' as const,
         },

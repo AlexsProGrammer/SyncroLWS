@@ -3,6 +3,7 @@
  * workspace that is open in the UI, through a handle that cannot change under
  * our feet.
  */
+import { t } from '@/i18n';
 import type { AspectType } from '@syncrohws/shared-types';
 import { getCurrentWorkspaceId, openWorkspaceDB, type Statement, type WorkspaceHandle } from '../db';
 import { eventBus } from '../events';
@@ -83,7 +84,7 @@ export async function listConflicts(): Promise<Conflict[]> {
       id: row.id,
       title:
         (row.kind === 'tool' ? (local?.['name'] as string) : (entry?.['title'] as string)) ||
-        'Untitled',
+        t('Untitled'),
       local: local ? fromLocal(row.kind, local) : null,
       remote: row.remote_json ? (JSON.parse(row.remote_json) as Record<string, unknown>) : null,
       canKeepBoth: row.kind !== 'relation' && !!entry && !!local,

@@ -5,6 +5,7 @@
  * Uploads and downloads go through the `file_transfers` queue, which survives a
  * restart and waits longer after each error. Large files are handled in pieces.
  */
+import { t } from '@/i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { exists, mkdir, open, remove, rename, SeekMode, writeFile } from '@tauri-apps/plugin-fs';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -166,7 +167,7 @@ async function readAt(path: string, position: number, length: number): Promise<U
     let done = 0;
     while (done < length) {
       const read = await file.read(out.subarray(done));
-      if (!read) throw new Error('The file is shorter than expected.');
+      if (!read) throw new Error(t('The file is shorter than expected.'));
       done += read;
     }
     return out;
@@ -185,7 +186,7 @@ function base64(bytes: Uint8Array): string {
 
 async function upload(ws: WorkspaceHandle, server: Server, hash: string): Promise<void> {
   const file = await localFile(ws, hash);
-  if (!file) throw new Error('The file is not on this device.');
+  if (!file) throw new Error(t('The file is not on this device.'));
   const total = file.size_bytes;
   const chunk_count = Math.max(1, Math.ceil(total / CHUNK_SIZE));
   const session = await call<{ exists?: boolean; session_id?: string | null; received?: number[] }>(
@@ -296,7 +297,7 @@ async function download(ws: WorkspaceHandle, server: Server, hash: string): Prom
     });
     // Nothing left after what we have (also: an empty file).
     if (res.status === 416) break;
-    if (res.status === 404) throw new Error('The server does not have this file yet.');
+    if (res.status === 404) throw new Error(t('The server does not have this file yet.'));
     if (res.status !== 206 && res.status !== 200) throw new Error(`HTTP ${res.status}`);
     const piece = new Uint8Array(await res.arrayBuffer());
     // 200: the server sent the whole file.
@@ -308,7 +309,7 @@ async function download(ws: WorkspaceHandle, server: Server, hash: string): Prom
 
   if ((await hashAt(part, at)) !== hash) {
     await remove(part);
-    throw new Error('The downloaded file is damaged.');
+    throw new Error(t('The downloaded file is damaged.'));
   }
   await rename(part, path);
   const file = {
@@ -330,7 +331,7 @@ export async function getFile(
 ): Promise<StoredFile> {
   const local = await localFile(ws, hash);
   if (local) return local;
-  if (!server) throw new Error('This file is only on the server, which is not reachable.');
+  if (!server) throw new Error(t('This file is only on the server, which is not reachable.'));
   const file = await download(ws, server, hash);
   await ws.db.execute(`DELETE FROM file_transfers WHERE hash = ? AND direction = 'down'`, [hash]);
   return file;
