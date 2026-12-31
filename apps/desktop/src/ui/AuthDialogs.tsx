@@ -164,7 +164,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
         if (!v) onClose();
       }}
     >
-      <DialogContent className="max-w-sm">
+      <DialogContent className="max-w-sm" hideClose={forced}>
         <DialogHeader>
           <DialogTitle>
             {forced ? 'Set a new password' : 'Change password'}
@@ -290,7 +290,7 @@ export function FirstRunSetupDialog({ open, onComplete }: FirstRunSetupDialogPro
 
   return (
     <Dialog open={open} onOpenChange={() => { /* must complete */ }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md" hideClose>
         <DialogHeader>
           <DialogTitle>Welcome to SyncroLWS</DialogTitle>
         </DialogHeader>

@@ -1,45 +1,33 @@
 import * as React from 'react';
-import { EntityDetailSheet } from './EntityDetailSheet';
 import { eventBus } from '@/core/events';
+import { useDetail } from '@/store/detailStore';
 
-/**
- * Global mount point for the universal EntityDetailSheet.
- *
- * Modules emit `nav:open-detail-sheet` on the bus and this host opens the
- * sheet — so no module needs to own the sheet directly. Phase C.
- */
-export function EntityDetailSheetHost(): React.ReactElement {
-  const [entityId, setEntityId] = React.useState<string | null>(null);
-  const [open, setOpen] = React.useState(false);
-  const [initialTab, setInitialTab] = React.useState<string | undefined>();
+// The sheet brings the editor with it, so it is loaded when first opened.
+const EntityDetailSheet = React.lazy(() =>
+  import('./EntityDetailSheet').then((m) => ({ default: m.EntityDetailSheet })),
+);
+
+/** Opens the detail view for `nav:open-detail-sheet`, so no module has to own it. */
+export function EntityDetailSheetHost(): React.ReactElement | null {
+  const entityId = useDetail((s) => s.entityId);
+  const tab = useDetail((s) => s.tab);
 
   React.useEffect(() => {
-    const onOpen = ({
-      id,
-      initialAspectType,
-    }: {
-      id: string;
-      initialAspectType?: string;
-    }): void => {
-      setEntityId(id);
-      setInitialTab(initialAspectType ?? 'general');
-      setOpen(true);
-    };
+    const onOpen = ({ id, initialAspectType }: { id: string; initialAspectType?: string }): void =>
+      useDetail.getState().open(id, initialAspectType);
     eventBus.on('nav:open-detail-sheet', onOpen);
-    return () => {
-      eventBus.off('nav:open-detail-sheet', onOpen);
-    };
+    return () => eventBus.off('nav:open-detail-sheet', onOpen);
   }, []);
 
+  if (!entityId) return null;
   return (
-    <EntityDetailSheet
-      entityId={entityId}
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setEntityId(null);
-      }}
-      initialTab={initialTab}
-    />
+    <React.Suspense fallback={null}>
+      <EntityDetailSheet
+        entityId={entityId}
+        open
+        onOpenChange={(open) => !open && useDetail.getState().close()}
+        initialTab={tab}
+      />
+    </React.Suspense>
   );
 }

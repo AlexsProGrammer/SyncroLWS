@@ -11,6 +11,10 @@ interface ToasterToast {
   description?: string;
   variant?: ToastVariant;
   duration?: number;
+  /** Buttons such as “Undo” or “Retry”. */
+  actions?: { label: string; onClick: () => void }[];
+  /** Technical text behind a “Details” line. */
+  details?: string;
 }
 
 type Action =
@@ -23,17 +27,6 @@ interface State {
   toasts: ToasterToast[];
 }
 
-const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
-
-function addToRemoveQueue(toastId: string): void {
-  if (toastTimeouts.has(toastId)) return;
-  const timeout = setTimeout(() => {
-    toastTimeouts.delete(toastId);
-    dispatch({ type: 'REMOVE_TOAST', toastId });
-  }, TOAST_REMOVE_DELAY);
-  toastTimeouts.set(toastId, timeout);
-}
-
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case 'ADD_TOAST':
@@ -43,20 +36,10 @@ function reducer(state: State, action: Action): State {
         ...state,
         toasts: state.toasts.map((t) => (t.id === action.toast.id ? { ...t, ...action.toast } : t)),
       };
-    case 'DISMISS_TOAST': {
-      const { toastId } = action;
-      if (toastId) {
-        addToRemoveQueue(toastId);
-      } else {
-        state.toasts.forEach((t) => addToRemoveQueue(t.id));
-      }
-      return {
-        ...state,
-        toasts: state.toasts.map((t) =>
-          t.id === toastId || toastId === undefined ? { ...t } : t,
-        ),
-      };
-    }
+    case 'DISMISS_TOAST':
+      return action.toastId === undefined
+        ? { ...state, toasts: [] }
+        : { ...state, toasts: state.toasts.filter((t) => t.id !== action.toastId) };
     case 'REMOVE_TOAST':
       if (action.toastId === undefined) return { ...state, toasts: [] };
       return { ...state, toasts: state.toasts.filter((t) => t.id !== action.toastId) };
@@ -82,10 +65,7 @@ function toast(props: Omit<ToasterToast, 'id'>): { id: string; dismiss: () => vo
   const update = (p: Partial<ToasterToast>): void => dispatch({ type: 'UPDATE_TOAST', toast: { ...p, id } });
   const dismiss = (): void => dispatch({ type: 'DISMISS_TOAST', toastId: id });
 
-  dispatch({ type: 'ADD_TOAST', toast: { ...props, id } });
-
-  // Auto-dismiss
-  setTimeout(() => dismiss(), duration);
+  dispatch({ type: 'ADD_TOAST', toast: { ...props, id, duration } });
 
   return { id, dismiss, update };
 }

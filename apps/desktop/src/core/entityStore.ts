@@ -1156,3 +1156,59 @@ export async function getEntitySyncState(id: string): Promise<EntitySyncState> {
   );
   return (rows[0]?.n ?? 0) > 0 ? 'dirty' : 'synced';
 }
+
+// ── Trash ────────────────────────────────────────────────────────────────────
+
+/**
+ * Undo `softDeleteEntity`: the entry and the aspects that went with it. An
+ * aspect that was removed before has another `deleted_at` and stays removed.
+ */
+export async function restoreEntity(id: string): Promise<void> {
+  assertCanMutate();
+  const rows = await getWorkspaceDB().select<{ deleted_at: string | null }[]>(
+    `SELECT deleted_at FROM base_entities WHERE id = ?`,
+    [id],
+  );
+  const deletedAt = rows[0]?.deleted_at;
+  if (!deletedAt) return;
+  const now = nowIso();
+  await executeBatch([
+    {
+      sql: `UPDATE base_entities SET deleted_at = NULL, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1 WHERE id = ?`,
+      params: [now, id],
+    },
+    {
+      sql: `UPDATE entity_aspects SET deleted_at = NULL, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1
+             WHERE entity_id = ? AND deleted_at = ?`,
+      params: [now, id, deletedAt],
+    },
+  ]);
+  const entity = await getEntity(id);
+  if (entity) eventBus.emit('core:created', entity);
+  notifyDirty();
+}
+
+/** Delete an entry that is in the trash for good, here and (by tombstone) everywhere. */
+export async function purgeEntity(id: string): Promise<void> {
+  assertCanMutate();
+  const rows = await getWorkspaceDB().select<{ revision: number | null }[]>(
+    `SELECT revision FROM base_entities WHERE id = ? AND deleted_at IS NOT NULL`,
+    [id],
+  );
+  if (!rows[0]) return;
+  const now = nowIso();
+  const revision = rows[0].revision ?? 0;
+  // The server removes the aspects and links of a deleted entry itself.
+  await executeBatch([
+    { sql: `DELETE FROM entity_relations WHERE from_entity_id = ? OR to_entity_id = ?`, params: [id, id] },
+    { sql: `DELETE FROM entity_aspects WHERE entity_id = ?`, params: [id] },
+    { sql: `DELETE FROM base_entities WHERE id = ?`, params: [id] },
+    {
+      sql: `INSERT INTO sync_tombstones (kind, id, revision, dirty, base_revision, deleted_at)
+            VALUES ('core', ?, 0, 1, ?, ?)
+            ON CONFLICT(kind, id) DO UPDATE SET dirty = 1, base_revision = excluded.base_revision, deleted_at = excluded.deleted_at`,
+      params: [id, revision, now],
+    },
+  ]);
+  notifyDirty();
+}

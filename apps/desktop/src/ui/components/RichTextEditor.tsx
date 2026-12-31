@@ -1,3 +1,5 @@
+import { promptText } from './ConfirmDialog';
+import { t } from '@/i18n';
 import * as React from 'react';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { Extension, type AnyExtension } from '@tiptap/core';
@@ -407,13 +409,13 @@ function Toolbar({ editor, features, rawMode, onToggleRawMode }: ToolbarProps): 
     };
   }, [editor]);
 
-  const insertImage = (): void => {
-    const url = window.prompt('Image URL');
+  const insertImage = async (): Promise<void> => {
+    const url = await promptText({ title: t('Image address'), value: 'https://', confirm: t('Insert') });
     if (url) editor.chain().focus().setImage({ src: url }).run();
   };
-  const setLink = (): void => {
+  const setLink = async (): Promise<void> => {
     const prev = editor.getAttributes('link').href as string | undefined;
-    const url = window.prompt('Link URL', prev ?? 'https://');
+    const url = await promptText({ title: t('Link address'), value: prev ?? 'https://' });
     if (url === null) return;
     if (url === '') editor.chain().focus().unsetLink().run();
     else editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
