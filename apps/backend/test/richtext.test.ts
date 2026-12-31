@@ -9,7 +9,7 @@ describe('portal rich text', () => {
         content: [{ type: 'paragraph', content: [{ type: 'entityLink', attrs: { id: 'secret-id', label: '<Plan>' } }] }],
       }),
     );
-    expect(html).toContain('&lt;Plan&gt;');
+    expect(html).toContain('&#60;Plan&#62;');
     expect(html).not.toContain('secret-id');
   });
 });
