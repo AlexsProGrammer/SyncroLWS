@@ -29,7 +29,7 @@ import {
   getClientMilestones,
   type TimeWindowStats,
   type ClientMilestone,
-} from './utils/metricsCalculator';
+} from '@/core/time/metrics';
 import { LiveRegexTerminal } from './components/LiveRegexTerminal';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

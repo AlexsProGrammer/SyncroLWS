@@ -1,8 +1,6 @@
 import { eventBus } from '@/core/events';
 import type { HybridEntity } from '@syncrohws/shared-types';
 
-export { FileManagerView } from './FileManagerView';
-
 function fileData(entity: HybridEntity): Record<string, unknown> {
   return (entity.aspects.find((a) => a.aspect_type === 'file_attachment')?.data ?? {}) as Record<string, unknown>;
 }

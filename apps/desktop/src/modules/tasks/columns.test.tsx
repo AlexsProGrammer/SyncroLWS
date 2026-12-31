@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import * as db from '@/core/db';
 import * as store from '@/core/entityStore';
 import * as tools from '@/core/toolInstances';
-import { loadColumns, moveColumn, newColumn, saveColumns } from './columns';
+import { loadColumns, moveColumn, newColumn, saveColumns } from '@/core/columns';
 import { TasksView } from './TasksView';
 
 (globalThis as Record<string, unknown>)['IS_REACT_ACT_ENVIRONMENT'] = true;

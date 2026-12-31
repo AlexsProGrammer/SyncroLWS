@@ -243,6 +243,36 @@ export async function getEntity(id: string, ws?: WorkspaceHandle): Promise<Hybri
   return { core, aspects: aspectRows.map(rowToAspect) };
 }
 
+/** Ids per query, well below SQLite's limit on parameters. */
+const CHUNK = 500;
+
+/**
+ * Many entities with one query for the cores and one for the aspects. In the
+ * order of `ids`; missing and deleted ones are left out.
+ */
+export async function getEntities(ids: readonly string[], ws?: WorkspaceHandle): Promise<HybridEntity[]> {
+  const db = dbOf(ws);
+  const found = new Map<string, HybridEntity>();
+  for (let at = 0; at < ids.length; at += CHUNK) {
+    const chunk = ids.slice(at, at + CHUNK);
+    const marks = chunk.map(() => '?').join(', ');
+    const cores = await db.select<CoreRow[]>(
+      `SELECT id, title, description, description_json, color, icon, tags, parent_id, created_at, updated_at, deleted_at
+         FROM base_entities WHERE id IN (${marks}) AND deleted_at IS NULL`,
+      chunk,
+    );
+    for (const row of cores) found.set(row.id, { core: rowToCore(row), aspects: [] });
+    const aspects = await db.select<AspectRow[]>(
+      `SELECT id, entity_id, aspect_type, data, tool_instance_id, sort_order, created_at, updated_at, deleted_at
+         FROM entity_aspects WHERE entity_id IN (${marks}) AND deleted_at IS NULL
+         ORDER BY sort_order ASC, created_at ASC`,
+      chunk,
+    );
+    for (const row of aspects) found.get(row.entity_id)?.aspects.push(rowToAspect(row));
+  }
+  return ids.flatMap((id) => found.get(id) ?? []);
+}
+
 export interface CoreUpdate {
   title?: string;
   description?: string;
@@ -824,6 +854,19 @@ export async function findEmptyEvents(): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
+/** Entries that record nothing but a break. Breaks are not saved any more. */
+export async function findBreakEntries(): Promise<string[]> {
+  const rows = await getWorkspaceDB().select<{ id: string }[]>(
+    `SELECT b.id AS id FROM base_entities b
+       JOIN entity_aspects a ON a.entity_id = b.id AND a.deleted_at IS NULL
+      WHERE b.deleted_at IS NULL AND a.aspect_type = 'pomodoro_session'
+        AND json_extract(a.data, '$.phase') IN ('short_break', 'long_break')
+        AND NOT EXISTS (SELECT 1 FROM entity_aspects o WHERE o.entity_id = b.id
+                         AND o.deleted_at IS NULL AND o.aspect_type <> 'pomodoro_session')`,
+  );
+  return rows.map((r) => r.id);
+}
+
 // ── Canvas documents ─────────────────────────────────────────────────────────
 
 /** A UUID derived from `seed`, so that every device uses the same one. */
@@ -1022,6 +1065,8 @@ export function extractWikiLinkTargets(content_md: string): string[] {
 export async function reconcileWikiLinks(
   from_entity_id: string,
   content_md: string,
+  /** Targets that are stored with their id. */
+  ids: string[] = [],
 ): Promise<{ added: number; removed: number; unresolved: string[] }> {
   const db = getWorkspaceDB();
   const targets = extractWikiLinkTargets(content_md);
@@ -1035,13 +1080,22 @@ export async function reconcileWikiLinks(
         WHERE deleted_at IS NULL AND LOWER(title) IN (${targets.map(() => 'LOWER(?)').join(', ')})`,
       targets,
     );
-    const byName = new Map(rows.map((r) => [r.name, r.id]));
+    const byName = new Map<string, string[]>();
+    for (const r of rows) byName.set(r.name, [...(byName.get(r.name) ?? []), r.id]);
     for (const name of targets) {
       // SQLite's LOWER only changes A–Z.
-      const id = byName.get(name.replace(/[A-Z]/g, (c) => c.toLowerCase()));
-      if (id && id !== from_entity_id) resolved.add(id);
-      else if (!id) unresolved.push(name);
+      const found = byName.get(name.replace(/[A-Z]/g, (c) => c.toLowerCase())) ?? [];
+      // Two entries with the same title: unclear, so no link.
+      if (found.length === 1 && found[0] !== from_entity_id) resolved.add(found[0]!);
+      else if (found.length !== 1) unresolved.push(name);
     }
+  }
+  if (ids.length > 0) {
+    const live = await db.select<{ id: string }[]>(
+      `SELECT id FROM base_entities WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(ids)],
+    );
+    for (const { id } of live) if (id !== from_entity_id) resolved.add(id);
   }
 
   // Existing wiki_link relations originating from this entity.

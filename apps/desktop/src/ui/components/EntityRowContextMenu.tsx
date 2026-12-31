@@ -7,6 +7,8 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from './context-menu';
+import { dropFiles } from './fileDrop';
+import { ActionItems } from './ActionItems';
 import { eventBus } from '@/core/events';
 import { getAllAspectPlugins } from '@/registry/ToolRegistry';
 import { softDeleteEntity } from '@/core/entityStore';
@@ -74,6 +76,10 @@ export function EntityRowContextMenu({
       await onDelete();
       return;
     }
+    if (existingTypes.includes('project')) {
+      eventBus.emit('project:confirm-delete', { id: entityId });
+      return;
+    }
     const ok = window.confirm('Delete this entity everywhere? This cannot be undone.');
     if (!ok) return;
     await softDeleteEntity(entityId);
@@ -81,9 +87,12 @@ export function EntityRowContextMenu({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild>
+        {React.isValidElement(children) ? React.cloneElement(children, dropFiles(entityId)) : children}
+      </ContextMenuTrigger>
       <ContextMenuContent className="min-w-[14rem]">
         <ContextMenuItem onSelect={openDetails}>Open details…</ContextMenuItem>
+        <ActionItems entityId={entityId} item={ContextMenuItem} />
         {missing.length > 0 && (
           <>
             <ContextMenuSeparator />

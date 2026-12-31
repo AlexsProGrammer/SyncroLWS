@@ -24,7 +24,7 @@ import {
 } from '@/ui/components/dialog';
 import type { HabitAspectData } from '@syncrohws/shared-types';
 import { addDays, parseDateKey } from '@/lib/date';
-import { periodKey, type Frequency } from './period';
+import { periodKey, type Frequency } from '@/core/habitPeriod';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

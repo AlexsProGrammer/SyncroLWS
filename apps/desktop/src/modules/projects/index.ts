@@ -1,8 +1,5 @@
 import type { HybridEntity, ProjectAspectData } from '@syncrohws/shared-types';
 
-export { ProjectsView } from './ProjectsView';
-export { AspectEditor } from './AspectEditor';
-
 function projectData(entity: HybridEntity): Partial<ProjectAspectData> {
   return (entity.aspects.find((a) => a.aspect_type === 'project')?.data ?? {}) as Partial<ProjectAspectData>;
 }

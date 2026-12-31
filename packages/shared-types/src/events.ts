@@ -62,6 +62,8 @@ export type AppEvents = {
   'nav:add-aspect': { entityId: string; existingTypes: string[]; initialType?: AspectType };
   'nav:open-command-palette': void;
   'nav:close-command-palette': void;
+  /** Ask what happens to the entries, then delete the project. */
+  'project:confirm-delete': { id: string };
 
   // ── Time Tracker ──────────────────────────────────────────────────────────
   'tracker:window-changed': { window_title: string; timestamp: string };

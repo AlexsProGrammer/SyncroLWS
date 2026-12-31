@@ -4,7 +4,7 @@ import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { NoteAspectData } from '@syncrohws/shared-types';
 import { Button } from '@/ui/components/button';
 import { eventBus } from '@/core/events';
-import { getEntity } from '@/core/entityStore';
+import { openByTitle } from '@/ui/components/openByTitle';
 import type { Editor } from '@tiptap/core';
 import { ai, getAISettings } from '@/core/ai';
 
@@ -71,7 +71,7 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
         // Wiki links are reconciled by the module, once for each save.
         onChange={({ content_md, content_json }) => onChange({ content_md, content_json })}
         onWikiLinkClick={(linkText) => {
-          void resolveAndOpenLink(linkText);
+          void openByTitle(linkText);
         }}
         className="note-editor-content flex-1 overflow-y-auto"
       />
@@ -88,23 +88,4 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
       </div>
     </div>
   );
-}
-
-async function resolveAndOpenLink(linkText: string): Promise<void> {
-  try {
-    const { getWorkspaceDB } = await import('@/core/db');
-    const db = getWorkspaceDB();
-    const rows = await db.select<{ id: string }[]>(
-      `SELECT id FROM base_entities WHERE title = ? AND deleted_at IS NULL LIMIT 1`,
-      [linkText],
-    );
-    if (rows[0]) {
-      const hybrid = await getEntity(rows[0].id);
-      if (hybrid) {
-        eventBus.emit('nav:open-detail-sheet', { id: hybrid.core.id, initialAspectType: 'note' });
-      }
-    }
-  } catch (err) {
-    console.error('[notes/AspectEditor] link resolution failed:', err);
-  }
 }

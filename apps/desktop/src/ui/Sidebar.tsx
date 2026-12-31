@@ -1,3 +1,4 @@
+import { Sun } from 'lucide-react';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { eventBus } from '@/core/events';
@@ -1043,8 +1044,20 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
         )}
       </div>
 
-      {/* Search shortcut */}
+      {/* Start page and search shortcut */}
       <div className="px-2 pt-3 pb-1">
+        <button
+          onClick={() => onNavigate('today')}
+          title="Today"
+          className={cn(
+            'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-sm',
+            'transition-colors hover:bg-accent hover:text-accent-foreground',
+            active === 'today' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground',
+          )}
+        >
+          <Sun className="h-4 w-4 shrink-0" />
+          {!collapsed && <span className="flex-1 text-left">Today</span>}
+        </button>
         <button
           onClick={() => eventBus.emit('nav:open-command-palette', undefined)}
           title="Search (Ctrl+K)"

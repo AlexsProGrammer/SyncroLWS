@@ -4,7 +4,7 @@ import type { HabitAspectData } from '@syncrohws/shared-types';
 import { Input } from '@/ui/components/input';
 import { Switch } from '@/ui/components/switch';
 import { Button } from '@/ui/components/button';
-import { periodKey } from './period';
+import { periodKey } from '@/core/habitPeriod';
 import {
   Select,
   SelectContent,

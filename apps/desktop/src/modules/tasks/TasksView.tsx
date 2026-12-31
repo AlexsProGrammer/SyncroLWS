@@ -16,19 +16,19 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { eventBus } from '@/core/events';
-import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
+import { useEntityList } from '@/ui/hooks/useEntityList';
 import {
   createEntity,
-  listByAspect,
   softDeleteEntity,
   updateAspect,
 } from '@/core/entityStore';
+import { useCardFacts } from './useCardFacts';
 import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
 import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import { cn } from '@/lib/utils';
 import type { TaskAspectData, TaskLabel } from '@syncrohws/shared-types';
-import { KanbanCard, SortableKanbanCard, type KanbanTaskItem } from './KanbanCard';
+import { KanbanCard, SortableKanbanCard, type CardFacts, type KanbanTaskItem } from './KanbanCard';
 import {
   KanbanFilters,
   type KanbanFilterState,
@@ -41,7 +41,7 @@ import {
   newColumn,
   saveColumns,
   type KanbanColumn,
-} from './columns';
+} from '@/core/columns';
 import {
   Dialog,
   DialogContent,
@@ -65,7 +65,7 @@ function dataOf(item: KanbanTaskItem): Partial<TaskAspectData> {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
-  const [tasks, setTasks] = useState<KanbanTaskItem[]>([]);
+  const { items: tasks } = useEntityList({ type: 'task', instance: toolInstanceId ?? null });
   const [columns, setColumns] = useState<KanbanColumn[]>(DEFAULT_COLUMNS);
   const [activeTask, setActiveTask] = useState<KanbanTaskItem | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
@@ -78,6 +78,8 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor),
   );
+
+  const facts = useCardFacts(tasks);
 
   // ── Derived ───────────────────────────────────────────────────────────────
 
@@ -138,21 +140,6 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     return () => eventBus.off('sync:applied', reloadColumns);
   }, [reloadColumns]);
 
-  const loadTasks = useCallback(async () => {
-    try {
-      const items = await listByAspect('task', { tool_instance_id: toolInstanceId ?? null });
-      setTasks(items);
-    } catch (err) {
-      console.error('[tasks] load failed:', err);
-    }
-  }, [toolInstanceId]);
-
-  useEffect(() => {
-    void loadTasks();
-  }, [loadTasks]);
-
-  useEntityEvents(loadTasks, { aspectType: 'task' });
-
   // ── Open detail (shared sheet) ────────────────────────────────────────────
 
   const openDetail = useCallback((id: string) => {
@@ -204,7 +191,6 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
   const deleteTask = useCallback(async (id: string) => {
     try {
       await softDeleteEntity(id);
-      setTasks((prev) => prev.filter((t) => t.core.id !== id));
     } catch (err) {
       console.error('[tasks] delete failed:', err);
     }
@@ -297,15 +283,8 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
       const task = tasks.find((t) => t.core.id === taskId);
       if (!task || dataOf(task).column_id === newColumnId) return;
 
-      // Optimistic update
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.core.id === taskId
-            ? { ...t, aspect: { ...t.aspect, data: { ...t.aspect.data, column_id: newColumnId } } }
-            : t,
-        ),
-      );
-      void updateAspect(task.aspect.id, { data: { column_id: newColumnId } }).catch((err) =>
+      const status = columns.find((c) => c.id === newColumnId)?.status;
+      void updateAspect(task.aspect.id, { data: { column_id: newColumnId, ...(status ? { status } : {}) } }).catch((err) =>
         console.error('[tasks] drag save failed:', err),
       );
     },
@@ -362,6 +341,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
               key={col.id}
               column={col}
               tasks={tasksByColumn(col.id)}
+              facts={facts}
               editable={col.id !== WITHOUT_COLUMN.id}
               canRemove={columns.length > 1}
               onRemove={() => askDelete(col.id)}
@@ -436,6 +416,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
 interface KanbanColumnViewProps {
   column: KanbanColumn;
   tasks: KanbanTaskItem[];
+  facts: Map<string, CardFacts>;
   editable: boolean;
   canRemove: boolean;
   onRemove: () => void;
@@ -448,6 +429,7 @@ interface KanbanColumnViewProps {
 function KanbanColumnView({
   column,
   tasks,
+  facts,
   editable,
   canRemove,
   onRemove,
@@ -541,7 +523,7 @@ function KanbanColumnView({
               onDelete={() => onDeleteTask(task.core.id)}
             >
             <div className="group/card relative">
-              <SortableKanbanCard item={task} onClick={() => onOpenTask(task.core.id)} />
+              <SortableKanbanCard item={task} facts={facts.get(task.core.id)} onClick={() => onOpenTask(task.core.id)} />
               <button
                 onClick={(e) => {
                   e.stopPropagation();

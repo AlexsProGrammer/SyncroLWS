@@ -13,7 +13,7 @@
 import React from 'react';
 import { Input } from '@/ui/components/input';
 import { Badge } from '@/ui/components/badge';
-import { useTimePredictor } from '../hooks/useTimePredictor';
+import { useTimePredictor } from '@/ui/hooks/useTimePredictor';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

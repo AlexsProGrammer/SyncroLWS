@@ -165,7 +165,10 @@ export interface Tool {
   id: string;
   name: string;
   icon: React.FC<{ className?: string }>;
+  /** Loaded on first use; render it inside `Suspense`. */
   component: React.FC<ToolViewProps>;
+  /** Fetch the code of the view ahead of time. */
+  preload?: () => void;
   /** Keyboard shortcut number (Ctrl+N). Omit for no shortcut. */
   shortcut?: string;
   /** Entity types this tool manages (for nav:open-entity mapping). */
@@ -238,11 +241,6 @@ export interface AspectEditorProps {
   onRemove: () => void;
 }
 
-export interface AspectSummaryProps {
-  core: EntityCore;
-  aspect: EntityAspect;
-}
-
 export interface AspectPlugin {
   /** Aspect type id (must match an entry in ASPECT_TYPES). */
   type: string;
@@ -258,8 +256,6 @@ export interface AspectPlugin {
   requiresToolInstance: boolean;
   /** React component rendered inside the corresponding tab of EntityDetailSheet. */
   editorComponent: React.FC<AspectEditorProps>;
-  /** Optional compact summary (used in list-row badges, link previews, …). */
-  summaryComponent?: React.FC<AspectSummaryProps>;
 }
 
 const _aspectPlugins: Map<string, AspectPlugin> = new Map();
@@ -295,25 +291,25 @@ const moduleInits = import.meta.glob<{
   { eager: true },
 );
 
-// Eagerly import all view components — convention: *View.tsx in each module folder
-const moduleViews = import.meta.glob<{ [key: string]: React.FC }>(
-  // Without the tests, which would end up in the app.
-  ['../modules/*/*.tsx', '!../modules/*/*.test.tsx'],
-  { eager: true },
-);
+// Views and aspect editors are loaded when they are first needed. Convention:
+// one `*View.tsx` or `*Dashboard.tsx` per module, and `AspectEditor.tsx`.
+type Loader = () => Promise<Record<string, unknown>>;
 
-// Eagerly import all aspect editors — convention: AspectEditor.tsx in each module folder
-const aspectEditors = import.meta.glob<{
-  default?: React.FC<AspectEditorProps>;
-  AspectEditor?: React.FC<AspectEditorProps>;
-  AspectSummary?: React.FC<AspectSummaryProps>;
-}>(
-  '../modules/*/AspectEditor.tsx',
-  { eager: true },
-);
+const viewLoaders = import.meta.glob<Record<string, unknown>>([
+  '../modules/*/*View.tsx',
+  '../modules/*/*Dashboard.tsx',
+]);
 
-// Also check ui/ModuleViews.tsx for fallback components
-import * as fallbackViews from '@/ui/ModuleViews';
+const editorLoaders = import.meta.glob<Record<string, unknown>>('../modules/*/AspectEditor.tsx');
+
+function lazyExport<P extends object>(load: Loader, pick: (key: string) => boolean): React.FC<P> {
+  return React.lazy(async () => {
+    const module = await load();
+    const found = Object.entries(module).find(([key]) => pick(key));
+    if (!found) throw new Error('The module has no matching component.');
+    return { default: found[1] as React.FC<P> };
+  }) as unknown as React.FC<P>;
+}
 
 /**
  * Discover and register all tools from their manifest.json files.
@@ -339,29 +335,15 @@ export function discoverAndRegisterTools(): void {
     const initModule = moduleInits[`../modules/${folder}/index.ts`];
     const init = initModule?.init;
 
-    // Find view component — look for *View in module .tsx files
-    let component: React.FC | undefined;
-
-    for (const [viewPath, viewModule] of Object.entries(moduleViews)) {
-      if (!viewPath.startsWith(`../modules/${folder}/`)) continue;
-      // Find exported component ending with "View"
-      const viewExport = Object.entries(viewModule).find(([key]) => key.endsWith('View'));
-      if (viewExport) {
-        component = viewExport[1] as React.FC;
-        break;
-      }
-    }
-
-    // Fallback: check ModuleViews.tsx for a component named <Name>View
-    if (!component) {
-      const pascalName = manifest.name.replace(/[^a-zA-Z0-9]/g, '') + 'View';
-      component = (fallbackViews as Record<string, React.FC>)[pascalName];
-    }
-
-    if (!component) {
+    const viewPath = Object.keys(viewLoaders)
+      .filter((path) => path.startsWith(`../modules/${folder}/`))
+      .sort()[0];
+    if (!viewPath) {
       console.warn(`[registry] No view component found for module "${manifest.id}", skipping.`);
       continue;
     }
+    const load = viewLoaders[viewPath]!;
+    const component = lazyExport<ToolViewProps>(load, (key) => /(View|Dashboard)$/.test(key));
 
     // Resolve icon
     const icon = iconMap[manifest.icon] ?? IconNotes;
@@ -371,6 +353,7 @@ export function discoverAndRegisterTools(): void {
       name: manifest.name,
       icon,
       component,
+      preload: () => void load().catch((err) => console.warn('[registry] preload failed:', err)),
       shortcut: manifest.shortcut,
       entityTypes: manifest.entityTypes,
       init,
@@ -383,9 +366,8 @@ export function discoverAndRegisterTools(): void {
     // Phase B — Register aspect plugin if both the manifest declares one
     // AND the module ships an AspectEditor.tsx.
     if (manifest.aspect) {
-      const editorModule = aspectEditors[`../modules/${folder}/AspectEditor.tsx`];
-      const editorComponent = editorModule?.AspectEditor ?? editorModule?.default;
-      if (editorComponent) {
+      const editor = editorLoaders[`../modules/${folder}/AspectEditor.tsx`];
+      if (editor) {
         registerAspectPlugin({
           type: manifest.aspect.type,
           label: manifest.aspect.label,
@@ -393,8 +375,7 @@ export function discoverAndRegisterTools(): void {
           icon,
           defaultData: manifest.aspect.defaultData,
           requiresToolInstance: manifest.aspect.requiresToolInstance,
-          editorComponent,
-          summaryComponent: editorModule?.AspectSummary,
+          editorComponent: lazyExport<AspectEditorProps>(editor, (key) => key === 'AspectEditor' || key === 'default'),
         });
       } else {
         console.warn(

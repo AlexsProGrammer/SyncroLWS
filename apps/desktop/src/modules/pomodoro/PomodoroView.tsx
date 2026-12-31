@@ -6,6 +6,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { eventBus } from '@/core/events';
 import { listByAspect } from '@/core/entityStore';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
+import { useEntityList } from '@/ui/hooks/useEntityList';
+import { isTaskDone } from '@/core/tasks';
 import { phaseLabel, usePomodoroStore, type Phase } from '@/store/pomodoroStore';
 import { localDateKey } from '@/lib/date';
 import { secondsSince, useNow } from '@/lib/useNow';
@@ -67,13 +69,14 @@ function CircularTimer({
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
-  const { config, phase, startedAt, totalSeconds, interval: currentInterval, label } = usePomodoroStore();
-  const { setConfig, setLabel, start, stop, skip } = usePomodoroStore.getState();
+  const { config, phase, startedAt, totalSeconds, interval: currentInterval, label, taskId } = usePomodoroStore();
+  const { setConfig, setLabel, setTask, start, stop, skip } = usePomodoroStore.getState();
   const [completedToday, setCompletedToday] = useState(0);
   const [showConfig, setShowConfig] = useState(false);
   const [pipActive, setPipActive] = useState(false);
   const pipWindowRef = useRef<WebviewWindow | null>(null);
 
+  const tasks = useEntityList({ type: 'task' }).items.filter((t) => t.core.id === taskId || !isTaskDone(t.aspect.data));
   const now = useNow(phase !== 'idle', 500);
   const remaining =
     phase === 'idle' || !startedAt
@@ -197,6 +200,21 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
           className="text-center text-sm"
         />
       </div>
+
+      <select
+        aria-label="Task"
+        className="mt-2 h-8 w-72 rounded-md border border-border bg-background px-2 text-xs"
+        value={taskId ?? ''}
+        onChange={(e) => setTask(e.target.value || null)}
+        disabled={phase !== 'idle'}
+      >
+        <option value="">No task</option>
+        {tasks.map((t) => (
+          <option key={t.core.id} value={t.core.id}>
+            {t.core.title || 'Untitled task'}
+          </option>
+        ))}
+      </select>
 
       <div className="mt-6 flex items-center gap-3">
         {phase === 'idle' ? (

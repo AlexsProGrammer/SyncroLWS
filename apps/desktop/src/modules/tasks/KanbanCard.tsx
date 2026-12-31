@@ -2,6 +2,8 @@ import React from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
+import { formatHours } from '@/lib/duration';
+import { ProjectChip } from '@/ui/components/ProjectPicker';
 import type { EntityCore, EntityAspect, TaskAspectData } from '@syncrohws/shared-types';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -11,10 +13,21 @@ export interface KanbanTaskItem {
   aspect: EntityAspect;
 }
 
+/** What the board knows about a card from other tools. */
+export interface CardFacts {
+  projectId: string | null;
+  projectName?: string;
+  /** Tracked time, with subtasks. */
+  seconds: number;
+  /** Start of the time block in a calendar. */
+  planned?: string;
+}
+
 interface KanbanCardProps {
   item: KanbanTaskItem;
   isOverlay?: boolean;
   onClick?: () => void;
+  facts?: CardFacts;
 }
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -26,7 +39,7 @@ const PRIORITY_COLORS: Record<string, string> = {
 
 // ── Card ──────────────────────────────────────────────────────────────────────
 
-export function KanbanCard({ item, isOverlay, onClick }: KanbanCardProps): React.ReactElement {
+export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps): React.ReactElement {
   const { core } = item;
   const data = item.aspect.data as Partial<TaskAspectData>;
   const checkedCount = data.checklist?.filter((c) => c.checked).length ?? 0;
@@ -87,6 +100,20 @@ export function KanbanCard({ item, isOverlay, onClick }: KanbanCardProps): React
           </span>
         )}
 
+        {facts && !isOverlay && (
+          <ProjectChip entityId={core.id} projectId={facts.projectId} name={facts.projectName} />
+        )}
+        {!!facts?.seconds && (
+          <span className="text-[10px] text-muted-foreground" title="Tracked time">
+            ⏱ {formatHours(facts.seconds)}
+          </span>
+        )}
+        {facts?.planned && (
+          <span className="text-[10px] text-muted-foreground" title="Planned in the calendar">
+            🗓 {new Date(facts.planned).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+          </span>
+        )}
+
         {totalChecklist > 0 && (
           <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
             <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -129,9 +156,10 @@ export function KanbanCard({ item, isOverlay, onClick }: KanbanCardProps): React
 interface SortableKanbanCardProps {
   item: KanbanTaskItem;
   onClick?: () => void;
+  facts?: CardFacts;
 }
 
-export function SortableKanbanCard({ item, onClick }: SortableKanbanCardProps): React.ReactElement {
+export function SortableKanbanCard({ item, onClick, facts }: SortableKanbanCardProps): React.ReactElement {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.core.id,
   });
@@ -142,7 +170,7 @@ export function SortableKanbanCard({ item, onClick }: SortableKanbanCardProps): 
   };
   return (
     <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
-      <KanbanCard item={item} onClick={onClick} />
+      <KanbanCard item={item} onClick={onClick} facts={facts} />
     </div>
   );
 }

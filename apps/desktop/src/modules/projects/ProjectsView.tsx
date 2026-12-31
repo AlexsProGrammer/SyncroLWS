@@ -14,6 +14,7 @@ import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
 import { Badge } from '@/ui/components/badge';
 import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
+import { ProjectPage } from './ProjectPage';
 import type { ProjectAspectData } from '@syncrohws/shared-types';
 
 const STATUS_LABEL: Record<ProjectAspectData['status'], string> = {
@@ -39,6 +40,15 @@ export function ProjectsView(): React.ReactElement {
   const [filter, setFilter] = useState<ProjectAspectData['status'] | 'all'>('all');
   const [newTitle, setNewTitle] = useState('');
   const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOpen = ({ id, type }: { id: string; type: string }): void => {
+      if (type === 'project') setOpenId(id);
+    };
+    eventBus.on('nav:open-entity', onOpen);
+    return () => eventBus.off('nav:open-entity', onOpen);
+  }, []);
 
   const reload = useCallback(async (): Promise<void> => {
     const rows = await listByAspect('project');
@@ -76,8 +86,17 @@ export function ProjectsView(): React.ReactElement {
     }
   }
 
+  // A deleted project has no page.
+  if (openId && items.some((i) => i.core.id === openId)) {
+    return (
+      <div className="flex min-w-0 flex-1 flex-col">
+        <ProjectPage projectId={openId} onBack={() => setOpenId(null)} />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
         <Input
           value={newTitle}
@@ -128,12 +147,7 @@ export function ProjectsView(): React.ReactElement {
                   openInitialAspectType="project"
                 >
                   <button
-                    onClick={() =>
-                      eventBus.emit('nav:open-detail-sheet', {
-                        id: item.core.id,
-                        initialAspectType: 'project',
-                      })
-                    }
+                    onClick={() => setOpenId(item.core.id)}
                     className="flex flex-col gap-2 rounded-md border border-border bg-card p-3 text-left hover:border-primary/40 hover:bg-accent/40"
                   >
                     <div className="flex items-start justify-between gap-2">

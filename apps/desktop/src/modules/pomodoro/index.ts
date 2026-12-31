@@ -1,8 +1,6 @@
 import { eventBus } from '@/core/events';
 import type { HybridEntity } from '@syncrohws/shared-types';
 
-export { PomodoroView } from './PomodoroView';
-
 function pomodoroData(entity: HybridEntity): Record<string, unknown> {
   return (entity.aspects.find((a) => a.aspect_type === 'pomodoro_session')?.data ?? {}) as Record<string, unknown>;
 }

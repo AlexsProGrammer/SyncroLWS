@@ -11,9 +11,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from './dropdown-menu';
+import { ProjectPicker } from './ProjectPicker';
+import { ActionItems } from './ActionItems';
 import { AddAspectDialog } from './AddAspectDialog';
-import { LinkedItemsPanel } from './LinkedItemsPanel';
-import { AttachmentsPanel } from './AttachmentsPanel';
+import { LinksPanel } from './LinksPanel';
+import { openByTitle } from './openByTitle';
+import { dropFiles } from './fileDrop';
 import { RichTextEditor } from './RichTextEditor';
 import { useDraft } from '@/ui/hooks/useDraft';
 import {
@@ -181,6 +184,11 @@ export function EntityDetailSheet({
 
   async function handleDeleteEntity(): Promise<void> {
     if (!core) return;
+    if (presentTypes.includes('project')) {
+      eventBus.emit('project:confirm-delete', { id: core.id });
+      onOpenChange(false);
+      return;
+    }
     const confirmed = window.confirm('Delete this entity everywhere? This cannot be undone.');
     if (!confirmed) return;
     await softDeleteEntity(core.id);
@@ -209,7 +217,7 @@ export function EntityDetailSheet({
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="right" className="flex w-full max-w-xl flex-col gap-0 sm:max-w-xl">
+        <SheetContent side="right" className="flex w-full max-w-xl flex-col gap-0 sm:max-w-xl" {...dropFiles(entityId)}>
           <SheetHeader className="border-b border-border pb-3">
             <div className="flex items-start gap-3">
               {/* Color swatch button */}
@@ -232,12 +240,15 @@ export function EntityDetailSheet({
                   <Button variant="ghost" size="sm">⋯</Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <ActionItems entityId={entityId} item={DropdownMenuItem} />
                   <DropdownMenuItem onSelect={handleDeleteEntity} className="text-destructive">
                     Delete entity
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+
+            {current && !presentTypes.includes('project') && <ProjectPicker entityId={entityId} />}
 
             {/* Tags */}
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -350,8 +361,9 @@ export function EntityDetailSheet({
                         minHeight={120}
                         autosaveMs={600}
                         showToolbar
+                        onWikiLinkClick={(title) => void openByTitle(title)}
                         features={{
-                          wikiLinks: false,
+                          wikiLinks: true,
                           tagHighlight: false,
                           taskList: true,
                           typography: true,
@@ -387,18 +399,7 @@ export function EntityDetailSheet({
                     })}
                   </div>
                 </div>
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground">Linked items</label>
-                  <div className="mt-1">
-                    <LinkedItemsPanel entityId={entityId} />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground">Attachments</label>
-                  <div className="mt-1">
-                    <AttachmentsPanel entityId={entityId} />
-                  </div>
-                </div>
+                <LinksPanel entityId={entityId} />
               </div>
             </TabsContent>
 
@@ -413,12 +414,14 @@ export function EntityDetailSheet({
                 >
                   <fieldset disabled={viewOnly} className="contents">
                   {plugin && core ? (
-                    <plugin.editorComponent
-                      core={core}
-                      aspect={a}
-                      onChange={(data) => patchAspect(a, data)}
-                      onRemove={() => void handleRemoveAspect(a)}
-                    />
+                    <React.Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+                      <plugin.editorComponent
+                        core={core}
+                        aspect={a}
+                        onChange={(data) => patchAspect(a, data)}
+                        onRemove={() => void handleRemoveAspect(a)}
+                      />
+                    </React.Suspense>
                   ) : (
                     <div className="text-sm text-muted-foreground">
                       No editor registered for aspect type “{a.aspect_type}”.

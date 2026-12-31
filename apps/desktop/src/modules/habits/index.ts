@@ -1,7 +1,5 @@
 import type { HybridEntity } from '@syncrohws/shared-types';
 
-export { HabitsView } from './HabitsView';
-
 function habitData(entity: HybridEntity): Record<string, unknown> {
   return (entity.aspects.find((a) => a.aspect_type === 'habit')?.data ?? {}) as Record<string, unknown>;
 }

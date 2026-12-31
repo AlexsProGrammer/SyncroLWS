@@ -11,6 +11,7 @@ import {
   updateAspect,
   updateCore,
 } from '@/core/entityStore';
+import { setProject } from '@/core/projects';
 import { useTimerStore } from '@/store/timerStore';
 import { startOfLocalDay } from '@/lib/date';
 import { secondsSince, useNow } from '@/lib/useNow';
@@ -18,12 +19,15 @@ import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/ui/components/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/ui/components/tooltip';
+import { ProjectChip, ProjectSelect, SharedNotice } from '@/ui/components/ProjectPicker';
+import { useProjects } from '@/ui/hooks/useProjects';
+import { VirtualList } from '@/ui/components/VirtualList';
 import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';
 import { ManualEntryForm } from './ManualEntryForm';
 import { TimeTrackerReports } from './TimeTrackerReports';
 import { formatDuration, toItem, type TimeLogItem, type TimeLogPayload } from './timeLog';
-import { ForecastPredictor } from '../time-intelligence/components/ForecastPredictor';
+import { ForecastPredictor } from '@/ui/components/ForecastPredictor';
 
 export { formatDuration };
 export type { TimeLogItem, TimeLogPayload };
@@ -45,6 +49,13 @@ function formatDate(iso: string): string {
 export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
   const [currentWindow, setCurrentWindow] = useState<string>('—');
   const [activeDesc, setActiveDesc] = useState('');
+  const [activeProject, setActiveProject] = useState<string | null>(null);
+  const projects = useProjects();
+  // `[Na` suggests projects; a complete `[Name]` shows whether it is shared.
+  const typing = /^\[([^\]]*)$/.exec(activeDesc)?.[1]?.toLocaleLowerCase();
+  const suggestions = typing === undefined ? [] : projects.filter((p) => p.title.toLocaleLowerCase().includes(typing)).slice(0, 6);
+  const named = /^\[([^\]]+)\]/.exec(activeDesc)?.[1]?.trim().toLocaleLowerCase();
+  const namedProject = named ? (projects.find((p) => p.title.trim().toLocaleLowerCase() === named)?.id ?? null) : null;
   const [logs, setLogs] = useState<TimeLogItem[]>([]);
   const [shown, setShown] = useState(PAGE);
   const [hasMore, setHasMore] = useState(false);
@@ -90,8 +101,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
   // Reload on entity changes
   useEntityEvents(loadLogs, { aspectType: 'time_log' });
 
-  const onScroll = (e: React.UIEvent<HTMLElement>): void => {
-    const el = e.currentTarget;
+  const onScroll = (el: HTMLElement): void => {
     if (hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
       setHasMore(false); // until the next load says otherwise
       setShown((n) => n + PAGE);
@@ -106,12 +116,13 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
         title: activeDesc,
         windowTitle: currentWindow === '—' ? '' : currentWindow,
         toolInstanceId,
+        projectId: activeProject ?? undefined,
       });
       setActiveDesc('');
     } catch (err) {
       console.error('[time-tracker] start failed:', err);
     }
-  }, [currentWindow, activeDesc, toolInstanceId]);
+  }, [currentWindow, activeDesc, activeProject, toolInstanceId]);
 
   const stopTracking = useCallback(async (): Promise<void> => {
     try {
@@ -192,7 +203,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
         </div>
 
         {/* ── Timer Tab ──────────────────────────────────────────────── */}
-        <TabsContent value="timer" onScroll={onScroll} className="data-[state=active]:flex flex-1 flex-col gap-4 overflow-auto p-4">
+        <TabsContent value="timer" className="data-[state=active]:flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4">
           <section className="rounded-lg border border-border bg-card px-4 py-3">
             <p className="mb-1 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
               Active Window
@@ -215,7 +226,22 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
                   if (e.key === 'Enter' && !isTracking) void startTracking();
                 }}
               />
+              {suggestions.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {suggestions.map((p) => (
+                    <Button key={p.id} variant="outline" size="sm" className="h-6 text-xs" onClick={() => setActiveDesc(`[${p.title}] `)}>
+                      {p.title}
+                    </Button>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center justify-end gap-4">
+                {!isTracking && (
+                  <div className="mr-auto">
+                    <ProjectSelect value={activeProject} onChange={setActiveProject} />
+                    {!activeProject && <SharedNotice projectId={namedProject} />}
+                  </div>
+                )}
                 <div className="min-w-[100px] text-center">
                   <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
                     {formatDuration(elapsed)}
@@ -253,7 +279,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
             )}
           </section>
 
-          <section className="flex flex-col gap-2">
+          <section className="flex min-h-0 flex-1 flex-col gap-2">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
                 Recent Time Logs
@@ -265,10 +291,15 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
                 No time logs yet — start tracking above or add a manual entry
               </p>
             ) : (
-              <div className="flex flex-col gap-1.5">
-                {logs.map((log) => (
+                            <VirtualList
+                items={logs}
+                rowHeight={editingId ? 132 : 64}
+                getKey={(log) => log.aspectId}
+                onScroll={onScroll}
+                className="min-h-0 flex-1"
+              >
+                {(log) => (
                   <TimeLogRow
-                    key={log.id}
                     log={log}
                     isEditing={editingId === log.id}
                     onEdit={() => setEditingId(log.id)}
@@ -277,8 +308,8 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
                     onDelete={deleteLog}
                     onOpen={() => openDetail(log.id)}
                   />
-                ))}
-              </div>
+                )}
+              </VirtualList>
             )}
           </section>
         </TabsContent>
@@ -310,7 +341,6 @@ interface TimeLogRowProps {
 function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, onOpen }: TimeLogRowProps): React.ReactElement {
   const { payload } = log;
   const [desc, setDesc] = useState(payload.description);
-  const [project, setProject] = useState(payload.project);
   const [billable, setBillable] = useState(payload.billable);
 
   if (isEditing) {
@@ -325,13 +355,9 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
             className="rounded border border-border bg-background px-2 py-1.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           />
           <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={project}
-              onChange={(e) => setProject(e.target.value)}
-              placeholder="Project / Client"
-              className="flex-1 rounded border border-border bg-background px-2 py-1.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-            />
+            <div className="flex-1">
+              <ProjectSelect value={log.projectId} onChange={(id) => void setProject(log.id, id)} />
+            </div>
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <input
                 type="checkbox"
@@ -352,7 +378,6 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
               onClick={() =>
                 void onUpdate(log.id, log.aspectId, {
                   description: desc.trim(),
-                  project: project.trim(),
                   billable,
                 })
               }
@@ -392,8 +417,7 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
           )}
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          {payload.project && <span className="truncate">{payload.project}</span>}
-          {payload.project && payload.window_title && <span>·</span>}
+          <ProjectChip entityId={log.id} projectId={log.projectId} name={payload.project} />
           {payload.window_title && <span className="truncate">{payload.window_title}</span>}
         </div>
       </div>

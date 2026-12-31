@@ -1,11 +1,6 @@
 import { eventBus } from '@/core/events';
-import { reconcileWikiLinks } from '@/core/entityStore';
+import { reconcileEntityLinks } from '@/core/links';
 import type { HybridEntity, NoteAspectData } from '@syncrohws/shared-types';
-
-export { NotesView } from './NotesView';
-export { WikiLink } from './WikiLinkExtension';
-export { TagHighlight } from './TagExtension';
-export { AspectEditor } from './AspectEditor';
 
 function noteData(entity: HybridEntity): Partial<NoteAspectData> {
   return (entity.aspects.find((a) => a.aspect_type === 'note')?.data ?? {}) as Partial<NoteAspectData>;
@@ -32,22 +27,20 @@ export function getEntitySubtitle(entity: HybridEntity): string | undefined {
 /**
  * Notes module — registers Event Bus listeners.
  *
- * Wiki-link reconciliation: when a `note` aspect is added or updated, parse
- * its `content_md` for `[[Name]]` references and reconcile the entity's
- * outgoing `wiki_link` relations via `reconcileWikiLinks` (which targets
- * the new `entity_relations` table — no SQL on legacy `payload`).
+ * Links: when a note or a description changes, the `wiki_link` relations of the
+ * entry are written again (`core/links.ts`).
  */
 export function init(): void {
-  const onNoteAspect = ({ aspect }: { aspect: { aspect_type: string; entity_id: string; data: Record<string, unknown> } }): void => {
-    if (aspect.aspect_type !== 'note') return;
-    const md = typeof aspect.data['content_md'] === 'string' ? (aspect.data['content_md'] as string) : '';
-    void reconcileWikiLinks(aspect.entity_id, md).catch((err) => {
-      console.error('[module:notes] wiki-link reconcile failed:', err);
-    });
+  const reconcile = (id: string): void => {
+    void reconcileEntityLinks(id).catch((err) => console.error('[module:notes] link reconcile failed:', err));
+  };
+  const onAspect = ({ aspect }: { aspect: { aspect_type: string; entity_id: string } }): void => {
+    if (aspect.aspect_type === 'note') reconcile(aspect.entity_id);
   };
 
-  eventBus.on('aspect:added', onNoteAspect);
-  eventBus.on('aspect:updated', onNoteAspect);
+  eventBus.on('aspect:added', onAspect);
+  eventBus.on('aspect:updated', onAspect);
+  eventBus.on('core:updated', ({ core }) => reconcile(core.id));
 
   console.log('[module:notes] initialised');
 }

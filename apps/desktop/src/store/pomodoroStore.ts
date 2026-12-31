@@ -4,16 +4,20 @@
  */
 import { create } from 'zustand';
 import { getCurrentProfileId, getCurrentWorkspaceId, getProfileSetting, openWorkspaceDB, setProfileSetting } from '@/core/db';
-import { addRelation, createEntity } from '@/core/entityStore';
+import { addRelation, createEntity, getEntity } from '@/core/entityStore';
+import { getProjectOf } from '@/core/projects';
+import type { WorkspaceHandle } from '@/core/db';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { eventBus } from '@/core/events';
 import { startOfLocalDay } from '@/lib/date';
-import { parseTimeLogDescription } from '@/modules/time-intelligence/utils/logParser';
+import { parseTimeLogDescription } from '@/core/time/logParser';
 import type { PomodoroAspectData, TimeLogAspectData } from '@syncrohws/shared-types';
 
 const SETTING = 'pomodoro';
 /** A phase that ended longer ago than this is logged, but starts no next one. */
 const MAX_LATE_MS = 5 * 60_000;
+/** A stopped session shorter than this is not worth a log. */
+const MIN_PARTIAL_SECONDS = 60;
 
 export type Phase = 'focus' | 'short_break' | 'long_break' | 'idle';
 
@@ -45,6 +49,8 @@ interface Saved {
   totalSeconds: number;
   interval: number;
   label: string;
+  /** The task that focus time counts for. */
+  taskId: string | null;
   /** Where the running phase belongs. */
   workspaceId: string | null;
   toolInstanceId: string | null;
@@ -57,6 +63,7 @@ const INITIAL: Saved = {
   totalSeconds: 25 * 60,
   interval: 1,
   label: '',
+  taskId: null,
   workspaceId: null,
   toolInstanceId: null,
 };
@@ -65,6 +72,7 @@ interface PomodoroState extends Saved {
   load: () => Promise<void>;
   setConfig: (patch: Partial<PomodoroConfig>) => Promise<void>;
   setLabel: (label: string) => void;
+  setTask: (taskId: string | null) => void;
   start: (phase: Phase, toolInstanceId?: string | null) => Promise<void>;
   stop: () => Promise<void>;
   skip: () => Promise<void>;
@@ -87,6 +95,7 @@ async function save(patch: Partial<Saved>): Promise<void> {
     totalSeconds: s.totalSeconds,
     interval: s.interval,
     label: s.label,
+    taskId: s.taskId,
     workspaceId: s.workspaceId,
     toolInstanceId: s.toolInstanceId,
   };
@@ -104,59 +113,83 @@ function keepTicking(): void {
   }
 }
 
+/** The focus time as a log of the time tracker, on the chosen task. */
+async function logFocus(ws: WorkspaceHandle, endedAt: Date, seconds: number): Promise<string> {
+  const s = usePomodoroStore.getState();
+  const task = s.taskId ? await getEntity(s.taskId, ws) : null;
+  const projectId = task ? await getProjectOf(task.core.id, ws) : null;
+  const project = projectId ? await getEntity(projectId, ws) : null;
+  const title = s.label || task?.core.title || 'Focus session';
+  const log: TimeLogAspectData = {
+    start: s.startedAt!,
+    end: endedAt.toISOString(),
+    duration_seconds: seconds,
+    window_title: '',
+    billable: false,
+    hourly_rate_cents: 0,
+    project: project?.core.title ?? '',
+    manual: false,
+  };
+  // The log belongs to the time tracker, or no list would show it.
+  const tracker = await resolveToolInstance('time-tracker', null, ws);
+  const { core } = await createEntity(
+    {
+      core: { title, tags: ['pomodoro', ...parseTimeLogDescription(title).tags], parent_id: projectId },
+      aspects: [{ aspect_type: 'time_log', data: log, tool_instance_id: tracker }],
+    },
+    ws,
+  );
+  if (task) await addRelation(core.id, task.core.id, 'reference', { source: 'timer' }, ws);
+  return core.id;
+}
+
+/** Save what was worked of a focus phase that is being ended early. */
+async function savePartial(): Promise<void> {
+  const s = usePomodoroStore.getState();
+  if (s.phase !== 'focus' || !s.startedAt || !s.workspaceId || getCurrentProfileId() !== profileId) return;
+  const seconds = Math.min(s.totalSeconds, Math.floor((Date.now() - new Date(s.startedAt).getTime()) / 1000));
+  if (seconds < MIN_PARTIAL_SECONDS) return;
+  try {
+    const ws = await openWorkspaceDB(s.workspaceId);
+    await logFocus(ws, new Date(new Date(s.startedAt).getTime() + seconds * 1000), seconds);
+  } catch (err) {
+    console.error('[pomodoro] saving the finished part failed:', err);
+  }
+}
+
 async function complete(endedAt: Date): Promise<void> {
   const s = usePomodoroStore.getState();
   const phase = s.phase as Exclude<Phase, 'idle'>;
   const startedAt = s.startedAt!;
-  const ws = await openWorkspaceDB(s.workspaceId!);
-  const pomodoroInstance = await resolveToolInstance('pomodoro', s.toolInstanceId, ws);
-  const [today] = await ws.db.select<{ n: number }[]>(
-    `SELECT COUNT(*) AS n FROM entity_aspects
-      WHERE aspect_type = 'pomodoro_session' AND deleted_at IS NULL
-        AND json_extract(data, '$.phase') = 'focus'
-        AND json_extract(data, '$.started_at') >= ?`,
-    [startOfLocalDay().toISOString()],
-  );
-  const session: PomodoroAspectData = {
-    focus_minutes: s.config.focusMinutes,
-    short_break_minutes: s.config.shortBreakMinutes,
-    long_break_minutes: s.config.longBreakMinutes,
-    intervals_before_long: s.config.intervalsBeforeLong,
-    current_interval: s.interval,
-    phase,
-    started_at: startedAt,
-    completed_sessions: (today?.n ?? 0) + (phase === 'focus' ? 1 : 0),
-  };
-  const created = await createEntity(
-    {
-      core: { title: s.label || `${phaseLabel(phase)} session`, tags: ['pomodoro'] },
-      aspects: [{ aspect_type: 'pomodoro_session', data: session, tool_instance_id: pomodoroInstance }],
-    },
-    ws,
-  );
-
   if (phase === 'focus') {
-    const log: TimeLogAspectData = {
-      start: startedAt,
-      end: endedAt.toISOString(),
-      duration_seconds: s.totalSeconds,
-      window_title: '',
-      billable: false,
-      hourly_rate_cents: 0,
-      project: '',
-      manual: false,
+    const ws = await openWorkspaceDB(s.workspaceId!);
+    const pomodoroInstance = await resolveToolInstance('pomodoro', s.toolInstanceId, ws);
+    const [today] = await ws.db.select<{ n: number }[]>(
+      `SELECT COUNT(*) AS n FROM entity_aspects
+        WHERE aspect_type = 'pomodoro_session' AND deleted_at IS NULL
+          AND json_extract(data, '$.phase') = 'focus'
+          AND json_extract(data, '$.started_at') >= ?`,
+      [startOfLocalDay().toISOString()],
+    );
+    const session: PomodoroAspectData = {
+      focus_minutes: s.config.focusMinutes,
+      short_break_minutes: s.config.shortBreakMinutes,
+      long_break_minutes: s.config.longBreakMinutes,
+      intervals_before_long: s.config.intervalsBeforeLong,
+      current_interval: s.interval,
+      phase,
+      started_at: startedAt,
+      completed_sessions: (today?.n ?? 0) + (phase === 'focus' ? 1 : 0),
     };
-    // The log belongs to the time tracker, or no list would show it.
-    const tracker = await resolveToolInstance('time-tracker', null, ws);
-    const title = s.label || 'Focus session';
-    const timeLog = await createEntity(
+    const created = await createEntity(
       {
-        core: { title, tags: ['pomodoro', ...parseTimeLogDescription(title).tags] },
-        aspects: [{ aspect_type: 'time_log', data: log, tool_instance_id: tracker }],
+        core: { title: s.label || `${phaseLabel(phase)} session`, tags: ['pomodoro'] },
+        aspects: [{ aspect_type: 'pomodoro_session', data: session, tool_instance_id: pomodoroInstance }],
       },
       ws,
     );
-    await addRelation(created.core.id, timeLog.core.id, 'reference', { source: 'pomodoro' }, ws);
+    const logId = await logFocus(ws, endedAt, s.totalSeconds);
+    await addRelation(created.core.id, logId, 'reference', { source: 'pomodoro' }, ws);
   }
   eventBus.emit('pomodoro:completed', { phase, label: s.label });
 
@@ -192,10 +225,12 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
   },
 
   setLabel: (label) => void save({ label }),
+  setTask: (taskId) => void save({ taskId }),
 
   start: async (phase, toolInstanceId) => {
     const { config } = get();
     if (phase === 'idle') return get().stop();
+    await savePartial();
     eventBus.emit('pomodoro:started', { phase, label: get().label });
     profileId = getCurrentProfileId();
     await save({
@@ -208,6 +243,7 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
   },
 
   stop: async () => {
+    await savePartial();
     eventBus.emit('pomodoro:stopped', undefined as unknown as void);
     await save({ phase: 'idle', startedAt: null, interval: 1, totalSeconds: get().config.focusMinutes * 60 });
   },

@@ -5,7 +5,8 @@
  */
 import { runBackupNow } from './backup';
 import { listByAspect, listMisplacedTimeLogs, moveTimeLogs, updateAspect } from './entityStore';
-import { mergeIntoWeeks } from '@/modules/habits/period';
+import { mergeIntoWeeks } from './habitPeriod';
+import { findOldWikiLinks } from './links';
 import type { HabitAspectData } from '@syncrohws/shared-types';
 import { assertCanMutate } from './permissions';
 import { resolveToolInstance } from './toolInstances';
@@ -19,12 +20,14 @@ export async function runRepairs(): Promise<void> {
   }
   const logs = await listMisplacedTimeLogs();
   const habits = await weeklyHabitsWithDailyKeys();
-  if (logs.length === 0 && habits.length === 0) return;
+  const links = await findOldWikiLinks();
+  if (logs.length === 0 && habits.length === 0 && links.length === 0) return;
   if (!(await runBackupNow()).ok) return;
   if (logs.length > 0) await moveTimeLogs(logs, await resolveToolInstance('time-tracker'));
   for (const { aspectId, completions } of habits) {
     await updateAspect(aspectId, { data: { completions } });
   }
+  for (const convert of links) await convert();
 }
 
 async function weeklyHabitsWithDailyKeys() {

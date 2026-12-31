@@ -1,7 +1,5 @@
 import type { HybridEntity } from '@syncrohws/shared-types';
 
-export { CanvasView } from './CanvasView';
-
 /** Display title: the canvas name. */
 export function getEntityTitle(entity: HybridEntity): string {
   return entity.core.title || 'Canvas';

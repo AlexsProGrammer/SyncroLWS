@@ -4,11 +4,13 @@ import { Sidebar, useEnabledTools, type ActiveView } from './ui/Sidebar';
 import { SettingsView } from './ui/SettingsView';
 import { ConflictsView } from './ui/ConflictsView';
 import { SearchView } from './ui/SearchView';
+import { TodayView } from './ui/TodayView';
 import { Toaster } from './ui/Toaster';
 import { Separator } from './ui/components/separator';
 import { EntityDetailSheetHost } from './ui/components/EntityDetailSheetHost';
 import { AddAspectDialogHost } from './ui/components/AddAspectDialogHost';
 import { TimerHost } from './ui/components/TimerHost';
+import { DeleteProjectDialog, ProjectMigration } from './ui/components/ProjectDialogs';
 import { getTool, getToolByEntityType } from './registry/ToolRegistry';
 import { eventBus } from './core/events';
 import { announceRestoreResult, startBackupScheduler } from './core/backup';
@@ -30,8 +32,8 @@ import { toast } from './ui/hooks/use-toast';
 import type { BaseEntity } from '@syncrohws/shared-types';
 
 export default function App(): React.ReactElement {
-  // activeView is now a workspace tool INSTANCE UUID (or 'settings')
-  const [activeView, setActiveView] = useState<ActiveView>('settings');
+  // activeView is now a workspace tool INSTANCE UUID (or 'today', 'search', 'settings')
+  const [activeView, setActiveView] = useState<ActiveView>('today');
   const { enabledTools } = useEnabledTools();
 
   // Subscribe to workspace tools from the store (instance list)
@@ -48,6 +50,19 @@ export default function App(): React.ReactElement {
       eventBus.off('workspace:tool-removed', handler);
     };
   }, [loadWorkspaceTools]);
+
+  // Load the views of the tools in this workspace while there is nothing else to do.
+  useEffect(() => {
+    const load = (): void => {
+      for (const { tool_id } of workspaceTools) getTool(tool_id)?.preload?.();
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(load);
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = setTimeout(load, 1500);
+    return () => clearTimeout(timer);
+  }, [workspaceTools]);
 
   // Map: instanceId -> toolId (for renderedView resolution)
   const instanceMap = useMemo(() => {
@@ -70,7 +85,7 @@ export default function App(): React.ReactElement {
 
   // If activeView is a legacy tool.id (not an instance UUID), resolve to first matching instance
   useEffect(() => {
-    if (activeView === 'settings' || activeView === 'search') return;
+    if (activeView === 'settings' || activeView === 'search' || activeView === 'today') return;
     if (instanceMap.has(activeView)) return; // already an instance UUID
     // It's a legacy tool.id string — find first matching instance
     const wt = workspaceTools.find((w) => w.tool_id === activeView);
@@ -171,17 +186,14 @@ export default function App(): React.ReactElement {
     // Backup scheduler
     const stopBackup = startBackupScheduler();
 
-    // Profile switch → reset active view to first workspace tool instance
+    // Profile switch → back to the start page
     const onProfileSwitched = (): void => {
-      const wts = workspaceToolsRef.current;
-      setActiveView(wts[0]?.id ?? 'settings');
+      setActiveView('today');
     };
     eventBus.on('profile:switched', onProfileSwitched);
 
-    // New workspace with seeded tools → auto-navigate to first instance UUID
-    const onToolsSeeded = ({ firstInstanceId }: { firstInstanceId: string }): void => {
-      setActiveView(firstInstanceId);
-    };
+    // New workspace with seeded tools → back to the start page
+    const onToolsSeeded = (): void => setActiveView('today');
     eventBus.on('workspace:tools-seeded', onToolsSeeded);
 
     return () => {
@@ -198,12 +210,17 @@ export default function App(): React.ReactElement {
   const renderedView = useMemo(() => {
     if (activeView === 'settings') return <SettingsView />;
     if (activeView === 'search') return <SearchView />;
+    if (activeView === 'today') return <TodayView />;
     // Resolve instance UUID → tool_id → component
     const toolId = instanceMap.get(activeView);
     const tool = toolId ? getTool(toolId) : getTool(activeView); // fallback for legacy strings
     if (tool) {
       const Component = tool.component;
-      return <Component toolInstanceId={activeView} />;
+      return (
+        <React.Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</div>}>
+          <Component toolInstanceId={activeView} />
+        </React.Suspense>
+      );
     }
     return <SettingsView />;
   }, [activeView, instanceMap]);
@@ -212,7 +229,9 @@ export default function App(): React.ReactElement {
   const activeWt = workspaceTools.find((wt) => wt.id === activeView);
   const activeToolId = activeWt ? activeWt.tool_id : activeView;
   const headerTitle =
-    activeView === 'settings'
+    activeView === 'today'
+      ? 'Today'
+      : activeView === 'settings'
       ? 'Settings'
       : activeView === 'search'
         ? 'Search & Tags'
@@ -398,6 +417,8 @@ export default function App(): React.ReactElement {
       <EmptyEventsCleanup />
       <AddAspectDialogHost />
       <TimerHost />
+      <ProjectMigration />
+      <DeleteProjectDialog />
       <ChangePasswordDialog
         open={showForcedChange || showVoluntaryChange}
         forced={showForcedChange}
