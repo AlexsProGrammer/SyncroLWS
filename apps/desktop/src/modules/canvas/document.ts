@@ -26,12 +26,15 @@ export const EMPTY: Snapshot = {
   appState: { viewBackgroundColor: '#ffffff' },
 };
 
-export const documentOf = (snapshot: Snapshot) => ({
+export const documentOf = (snapshot: Snapshot, thumbnail_hash: string | null = null) => ({
   snapshot,
   engine: 'excalidraw',
   schema_version: 1,
-  thumbnail_hash: null,
+  thumbnail_hash,
 });
+
+export const thumbnailOf = (data: string | null): string | null =>
+  data ? ((JSON.parse(data) as { thumbnail_hash?: string | null }).thumbnail_hash ?? null) : null;
 
 export const snapshotOf = (data: string): Snapshot => ({
   ...EMPTY,
