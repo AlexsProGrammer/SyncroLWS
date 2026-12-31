@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import { eq, and, gt, inArray, or, sql, getTableColumns, type SQL } from 'drizzle-orm';
 import { db } from '../db/client';
 import {
@@ -5,12 +6,17 @@ import {
   entityAspects,
   entityRelations,
   tombstones,
+  profileWorkspaces,
+  profiles,
+  workspaceTools,
 } from '../db/schema';
 import {
   PushAspectInputSchema,
   PushCoreInputSchema,
   PushDeleteInputSchema,
   PushRelationInputSchema,
+  PushToolInputSchema,
+  WorkspaceListInputSchema,
   SYNC_PROTOCOL,
   SyncPullInputSchema,
   SyncPushEnvelopeSchema,
@@ -50,7 +56,7 @@ const pullProcedure = protectedProcedure
 
     // One snapshot for all four tables, or a push that commits in between
     // could show its later rows while its earlier ones are missing.
-    const { cores, aspects, relations, tombs } = await db.transaction(
+    const { cores, aspects, relations, tools, tombs } = await db.transaction(
       async (tx) => {
         const cores = await tx
           .select()
@@ -88,6 +94,18 @@ const pullProcedure = protectedProcedure
           .orderBy(entityRelations.revision)
           .limit(limit);
 
+        const tools = await tx
+          .select()
+          .from(workspaceTools)
+          .where(
+            and(
+              scopeFilter(scope, workspaceTools, input.workspace_id),
+              gt(workspaceTools.revision, since),
+            ),
+          )
+          .orderBy(workspaceTools.revision)
+          .limit(limit);
+
         const tombs = await tx
           .select()
           .from(tombstones)
@@ -100,14 +118,14 @@ const pullProcedure = protectedProcedure
           .orderBy(tombstones.revision)
           .limit(limit);
 
-        return { cores, aspects, relations, tombs };
+        return { cores, aspects, relations, tools, tombs };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
 
     // A table that returned `limit` rows may hold more, so the next pull must
     // not start above its last row. Rows of the other tables are sent twice.
-    const tables = [cores, aspects, relations, tombs];
+    const tables = [cores, aspects, relations, tools, tombs];
     const lastRevision = (rows: { revision: number }[]) => rows[rows.length - 1]!.revision;
     const cutOff = tables.filter((rows) => rows.length === limit);
     const has_more = cutOff.length > 0;
@@ -151,6 +169,18 @@ const pullProcedure = protectedProcedure
         created_at: r.created_at.toISOString(),
         revision: r.revision,
       })),
+      tools: tools.map((r) => ({
+        id: r.id,
+        tool_id: r.tool_id,
+        name: r.name,
+        description: r.description,
+        config: (r.config as Record<string, unknown>) ?? {},
+        sort_order: r.sort_order,
+        created_at: r.created_at.toISOString(),
+        updated_at: r.updated_at.toISOString(),
+        deleted_at: r.deleted_at ? r.deleted_at.toISOString() : null,
+        revision: r.revision,
+      })),
       tombstones: tombs.map((r) => ({
         kind: r.kind as 'core' | 'aspect' | 'relation',
         id: r.id,
@@ -164,7 +194,9 @@ const pullProcedure = protectedProcedure
 
 // ── sync.push ─────────────────────────────────────────────────────────────────
 
-type RowKind = 'core' | 'aspect' | 'relation';
+type RowKind = 'core' | 'aspect' | 'relation' | 'tool';
+/** Tool instances are only soft-deleted, so they have no tombstones. */
+type DeletableKind = Exclude<RowKind, 'tool'>;
 type AckKind = RowKind | 'delete';
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -172,11 +204,13 @@ const TABLES = {
   core: baseEntities,
   aspect: entityAspects,
   relation: entityRelations,
+  tool: workspaceTools,
 } as const;
 
 type CoreInput = z.infer<typeof PushCoreInputSchema>;
 type AspectInput = z.infer<typeof PushAspectInputSchema>;
 type RelationInput = z.infer<typeof PushRelationInputSchema>;
+type ToolInput = z.infer<typeof PushToolInputSchema>;
 type DeleteInput = z.infer<typeof PushDeleteInputSchema>;
 
 export interface Ack {
@@ -213,6 +247,7 @@ interface Batch {
   cores: CoreInput[];
   aspects: AspectInput[];
   relations: RelationInput[];
+  tools: ToolInput[];
   deletes: DeleteInput[];
 }
 
@@ -244,6 +279,7 @@ function parseBatch(
     cores: parse('core', PushCoreInputSchema, input.cores),
     aspects: parse('aspect', PushAspectInputSchema, input.aspects),
     relations: parse('relation', PushRelationInputSchema, input.relations),
+    tools: parse('tool', PushToolInputSchema, input.tools),
     deletes: parse('delete', PushDeleteInputSchema, input.deletes),
   };
 }
@@ -271,14 +307,15 @@ async function loadState(tx: Tx, batch: Batch): Promise<State> {
     ]),
     aspect: new Set(batch.aspects.map((r) => r.id)),
     relation: new Set(batch.relations.map((r) => r.id)),
+    tool: new Set(batch.tools.map((r) => r.id)),
   };
   for (const row of batch.deletes) ids[row.kind].add(row.id);
 
   const state: State = {
-    rows: { core: new Map(), aspect: new Map(), relation: new Map() },
+    rows: { core: new Map(), aspect: new Map(), relation: new Map(), tool: new Map() },
     tombs: new Map(),
   };
-  for (const kind of ['core', 'aspect', 'relation'] as const) {
+  for (const kind of ['core', 'aspect', 'relation', 'tool'] as const) {
     const table = TABLES[kind];
     for (const part of chunks([...ids[kind]])) {
       const found = await tx
@@ -371,7 +408,7 @@ interface Writer {
 async function deleteRows(
   tx: Tx,
   writer: Writer,
-  kind: RowKind,
+  kind: DeletableKind,
   ids: string[],
 ): Promise<{ id: string; revision: number }[]> {
   if (ids.length === 0) return [];
@@ -457,7 +494,7 @@ const pushProcedure = protectedProcedure
       const batch = parseBatch(input, rejected);
       const state = await loadState(tx, batch);
       /** Deleted rows that this push brings back. */
-      const revived: { kind: RowKind; id: string }[] = [];
+      const revived: { kind: DeletableKind; id: string }[] = [];
       const revivedCores = new Set<string>();
 
       const foreign = (row: Existing | undefined) =>
@@ -494,7 +531,7 @@ const pushProcedure = protectedProcedure
           conflicts.push({ kind, id: row.id, server_revision: deleted.revision, deleted: true });
           return false;
         }
-        if (tomb) revived.push({ kind, id: row.id });
+        if (tomb && kind !== 'tool') revived.push({ kind, id: row.id });
         return true;
       }
 
@@ -627,6 +664,50 @@ const pushProcedure = protectedProcedure
         rejected,
       );
 
+      // Tool instances
+      await writeRows(
+        tx,
+        'tool',
+        batch.tools.filter((row) => admit('tool', row, [])),
+        (row) => row.id,
+        (sp, rows) =>
+          sp
+            .insert(workspaceTools)
+            .values(
+              rows.map((row) => ({
+                id: row.id,
+                profile_id: profileId,
+                workspace_id: workspaceId,
+                tool_id: row.tool_id,
+                name: row.name,
+                description: row.description,
+                config: row.config,
+                sort_order: row.sort_order,
+                created_at: new Date(row.created_at),
+                updated_at: new Date(row.updated_at),
+                deleted_at: row.deleted_at ? new Date(row.deleted_at) : null,
+                revision: NEXT_REV,
+                last_modified_by_device: deviceId,
+              })),
+            )
+            .onConflictDoUpdate({
+              target: workspaceTools.id,
+              set: fromExcluded(workspaceTools, [
+                'name',
+                'description',
+                'config',
+                'sort_order',
+                'updated_at',
+                'deleted_at',
+                'last_modified_by_device',
+              ]),
+              setWhere: scopeFilter(scope, workspaceTools, workspaceId),
+            })
+            .returning({ id: workspaceTools.id, revision: workspaceTools.revision }),
+        accepted,
+        rejected,
+      );
+
       // A tombstone of a row that exists again would delete it on other devices.
       const stored = new Set(accepted.map((a) => `${a.kind}:${a.id}`));
       for (const kind of ['core', 'aspect', 'relation'] as const) {
@@ -695,9 +776,81 @@ const pushProcedure = protectedProcedure
     return { accepted, conflicts, rejected };
   });
 
+// ── sync.workspaceList ───────────────────────────────────────────────────────
+
+/**
+ * The workspace list of a personal profile. It is small, so it is exchanged as
+ * a whole: the device sends its changes and gets every row back. A change based
+ * on an old version is not written; the device merges and sends it again.
+ */
+const workspaceListProcedure = protectedProcedure
+  .input(WorkspaceListInputSchema)
+  .mutation(async ({ input, ctx }) => {
+    const scope = requireSyncScope(ctx.auth);
+    if (scope.mode !== 'device') {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'A paired device is required.' });
+    }
+    const { profileId, userId, deviceId } = scope;
+
+    return db.transaction(async (tx) => {
+      await lockWorkspace(tx, `profile:${profileId}`);
+      // Devices paired by an older server version have no profile row yet.
+      await tx
+        .insert(profiles)
+        .values({ id: profileId, user_id: userId, name: `Profile ${profileId.slice(0, 8)}` })
+        .onConflictDoNothing();
+
+      const known = new Map(
+        (
+          await tx
+            .select({ id: profileWorkspaces.id, revision: profileWorkspaces.revision })
+            .from(profileWorkspaces)
+            .where(eq(profileWorkspaces.profile_id, profileId))
+        ).map((r) => [r.id, r.revision]),
+      );
+      for (const { base_revision, ...row } of input.workspaces) {
+        const revision = known.get(row.id);
+        if (revision !== undefined && revision > base_revision) continue;
+        const values = {
+          ...row,
+          profile_id: profileId,
+          created_at: new Date(row.created_at),
+          updated_at: new Date(row.updated_at),
+          deleted_at: row.deleted_at ? new Date(row.deleted_at) : null,
+          revision: NEXT_REV,
+          last_modified_by_device: deviceId,
+        };
+        await tx
+          .insert(profileWorkspaces)
+          .values(values)
+          .onConflictDoUpdate({
+            target: [profileWorkspaces.profile_id, profileWorkspaces.id],
+            set: values,
+          });
+      }
+
+      const rows = await tx
+        .select()
+        .from(profileWorkspaces)
+        .where(eq(profileWorkspaces.profile_id, profileId))
+        .orderBy(profileWorkspaces.sort_order);
+      return {
+        workspaces: rows.map(
+          ({ profile_id: _p, last_modified_by_device: _d, ...r }) => ({
+            ...r,
+            created_at: r.created_at.toISOString(),
+            updated_at: r.updated_at.toISOString(),
+            deleted_at: r.deleted_at ? r.deleted_at.toISOString() : null,
+          }),
+        ),
+      };
+    });
+  });
+
 // ── router ───────────────────────────────────────────────────────────────────
 
 export const syncRouter = t.router({
   pull: pullProcedure,
   push: pushProcedure,
+  workspaceList: workspaceListProcedure,
 });

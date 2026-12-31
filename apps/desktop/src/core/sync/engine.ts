@@ -17,6 +17,7 @@ import { AuthRejectedError, trpcMutation } from './http';
 import { startLive } from './live';
 import { pull } from './pull';
 import { push, RESTORE_KEY } from './push';
+import { syncWorkspaceList } from './workspaceList';
 
 /** Polling while the server does not push notices. */
 const FOREGROUND_INTERVAL_MS = 15_000;
@@ -41,14 +42,39 @@ function credentials(): { serverUrl: string; token: string } | null {
   return { serverUrl: state.syncUrl, token };
 }
 
-/** All workspaces of the profile that have a database. */
+function isEnterprise(): boolean {
+  const profiles = useProfileStore.getState();
+  return profiles.profiles.find((p) => p.id === profiles.activeProfileId)?.mode === 'enterprise';
+}
+
+/** The role in a shared workspace; undefined for a workspace that is not shared. */
+async function sharedRole(workspaceId: string): Promise<string | undefined> {
+  if (!isEnterprise()) return undefined;
+  const [row] = await getDB().select<{ role: string }[]>(
+    `SELECT role FROM workspace_membership_cache WHERE workspace_id = ?`,
+    [workspaceId],
+  );
+  return row?.role;
+}
+
+/**
+ * All workspaces of the profile that have a database. A team member only syncs
+ * what is shared with them; the server refuses the rest.
+ */
 async function workspaceIds(): Promise<string[]> {
   try {
     const rows = await getDB().select<{ id: string }[]>(
       `SELECT id FROM workspaces WHERE deleted_at IS NULL AND icon <> 'folder-group'
         ORDER BY sort_order`,
     );
-    return rows.map((r) => r.id);
+    const member = isEnterprise() && useSyncStore.getState().orgRole === 'member';
+    const out: string[] = [];
+    for (const { id } of rows) {
+      const role = await sharedRole(id);
+      if (role === 'removed' || (member && !role)) continue;
+      out.push(id);
+    }
+    return out;
   } catch {
     return [];
   }
@@ -102,11 +128,13 @@ async function status(ws: WorkspaceHandle) {
        (SELECT COUNT(*) FROM base_entities WHERE dirty = 1) +
        (SELECT COUNT(*) FROM entity_aspects WHERE dirty = 1) +
        (SELECT COUNT(*) FROM entity_relations WHERE dirty = 1) +
+       (SELECT COUNT(*) FROM workspace_tools WHERE dirty = 1) +
        (SELECT COUNT(*) FROM sync_tombstones WHERE dirty = 1) AS n`,
   );
   const refused = await ws.db.select<{ title: string; reason: string }[]>(
-    `SELECT IFNULL(NULLIF(e.title, ''), 'Untitled') AS title, r.reason
+    `SELECT COALESCE(NULLIF(e.title, ''), t.name, 'Untitled') AS title, r.reason
        FROM sync_rejected r
+       LEFT JOIN workspace_tools t ON t.id = r.id
        LEFT JOIN entity_aspects a ON a.id = r.id
        LEFT JOIN base_entities e ON e.id = IFNULL(a.entity_id, r.id)`,
   );
@@ -139,16 +167,26 @@ async function syncWorkspace(workspaceId: string, signal: AbortSignal): Promise<
   const token = await renewDeviceToken(target.serverUrl, target.token);
   const isOpen = (): boolean => getCurrentWorkspaceId() === workspaceId;
   const ws = await openWorkspaceDB(workspaceId);
-  const ctx: SyncContext = { ...ws, serverUrl: target.serverUrl, token, signal, isOpen };
+  const role = await sharedRole(workspaceId);
+  const ctx: SyncContext = {
+    ...ws,
+    serverUrl: target.serverUrl,
+    token,
+    signal,
+    isOpen,
+    downloadOnly: role === 'viewer',
+  };
   signal.throwIfAborted();
 
   try {
     await pull(ctx);
-    let result = await push(ctx);
+    const upload = () =>
+      ctx.downloadOnly ? Promise.resolve({ pushed: 0, needsPull: false }) : push(ctx);
+    let result = await upload();
     // A change arrived between pull and push: fetch it to show the conflict.
     if (result.needsPull) {
       await pull(ctx);
-      result = await push(ctx);
+      result = await upload();
     }
     backoffMs = 0;
     await ctx.batch([cursorStatement(ctx.serverUrl, { last_error: null })]);
@@ -169,6 +207,9 @@ async function syncWorkspace(workspaceId: string, signal: AbortSignal): Promise<
     console.error(`[sync] cycle of workspace ${workspaceId} failed:`, message);
     backoffMs = Math.min(Math.max(backoffMs * 2, SYNC.dirtyDebounceMs * 2), 60_000);
     await ctx.batch([cursorStatement(ctx.serverUrl, { last_error: message })]);
+    if (role && /not a member|viewer role|was deleted/i.test(message)) {
+      eventBus.emit('sharing:access-lost', { workspaceId });
+    }
     // Workspaces in the background only log: the status shows the open one.
     if (isOpen()) {
       useSyncStore.getState().setStatus({ lastError: message });
@@ -232,6 +273,15 @@ function syncOpen(): Promise<void> {
 
 async function syncAll(): Promise<void> {
   lastFullRun = Date.now();
+  const target = credentials();
+  if (target && !isEnterprise() && useSyncStore.getState().online) {
+    try {
+      await syncWorkspaceList(target);
+    } catch (err) {
+      // For example a server older than this app. The workspaces still sync.
+      console.warn('[sync] workspace list:', err);
+    }
+  }
   const ids = await workspaceIds();
   const open = getCurrentWorkspaceId();
   for (const id of open ? [open, ...ids] : ids) queue.add(id);
@@ -282,6 +332,16 @@ export const syncEngine = {
     });
     stoppers.push(() => dirtyTimer && clearTimeout(dirtyTimer));
 
+    let listTimer: ReturnType<typeof setTimeout> | null = null;
+    const listChanged = (): void => {
+      if (listTimer) clearTimeout(listTimer);
+      listTimer = setTimeout(() => void syncAll(), SYNC.dirtyDebounceMs);
+    };
+    on('workspace:created', listChanged);
+    on('workspace:updated', listChanged);
+    on('workspace:deleted', listChanged);
+    stoppers.push(() => listTimer && clearTimeout(listTimer));
+
     // ── Switches and sign-out ──────────────────────────────────────────────
     on('workspace:switched', () => {
       cancel();
@@ -306,6 +366,12 @@ export const syncEngine = {
       queue.clear();
       restartLive();
       void syncAll();
+    });
+    on('profile:locked', () => {
+      cancel();
+      queue.clear();
+      stopLive?.();
+      stopLive = null;
     });
     on('auth:signed-out', () => {
       cancel();
@@ -401,7 +467,7 @@ export const syncEngine = {
     await syncOpen();
     const ws = await openWorkspaceDB(id);
     await ws.batch([
-      ...['base_entities', 'entity_aspects', 'entity_relations'].map((table) => ({
+      ...['base_entities', 'entity_aspects', 'entity_relations', 'workspace_tools'].map((table) => ({
         sql: `UPDATE ${table} SET dirty = 1, edit_seq = edit_seq + 1`,
       })),
       { sql: `DELETE FROM sync_rejected` },
@@ -409,6 +475,22 @@ export const syncEngine = {
     ]);
     await refreshStatus();
     await syncOpen();
+  },
+
+  /** Sync one workspace now; throws if that did not work. */
+  async syncWorkspaceNow(workspaceId: string): Promise<void> {
+    if (!credentials() || !useSyncStore.getState().online) {
+      throw new Error('The server is not reachable.');
+    }
+    queue.add(workspaceId);
+    await drain();
+    const ws = await openWorkspaceDB(workspaceId);
+    const [state] = await ws.db.select<{ last_error: string | null }[]>(
+      `SELECT last_error FROM sync_state WHERE server_url = ?`,
+      [credentials()?.serverUrl],
+    );
+    if (!state) throw new Error('The upload did not finish.');
+    if (state.last_error) throw new Error(state.last_error);
   },
 
   /** Pending changes and conflicts for the Settings UI. */

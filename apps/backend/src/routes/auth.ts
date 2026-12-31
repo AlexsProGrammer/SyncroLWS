@@ -20,7 +20,10 @@
  *   auth.users.resetPassword   — admin-only; set new default pw,
  *                                must_change_password=true.
  *
- *   auth.devices.{pair,list,rename,revoke} — admin-only.
+ *   auth.profiles.{list,create}            — the caller's own profiles.
+ *   auth.devices.pair                      — users, for their own profiles.
+ *   auth.devices.{list,revoke}             — own devices.
+ *   auth.devices.rename                    — admin-only.
  *   auth.shareLinks.{create,list,revoke}   — own profile / owned workspaces.
  */
 import { TRPCError } from '@trpc/server';
@@ -28,7 +31,7 @@ import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../db/client';
-import { devices, users } from '../db/schema';
+import { devices, profiles, users } from '../db/schema';
 import {
   hashPassword,
   hashToken,
@@ -365,19 +368,84 @@ const usersRouter = t.router({
     }),
 });
 
+// ── profiles ─────────────────────────────────────────────────────────────────
+
+function requireUserId(auth: { kind: string; userId?: string }): string {
+  if (auth.kind !== 'user') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Sign in with your account first.' });
+  }
+  return auth.userId!;
+}
+
+const profileInput = z.object({
+  id: z.string().min(1).max(120),
+  name: z.string().min(1).max(120),
+  color: z.string().max(32).optional(),
+});
+
+/** Create the profile, or make sure it is already the caller's. */
+async function claimProfile(userId: string, id: string, name?: string, color?: string) {
+  await db
+    .insert(profiles)
+    .values({ id, user_id: userId, name: name ?? `Profile ${id.slice(0, 8)}`, color })
+    .onConflictDoNothing();
+  const [row] = await db.select().from(profiles).where(eq(profiles.id, id)).limit(1);
+  if (!row || row.user_id !== userId) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'This profile belongs to another account.' });
+  }
+  if (name || color || row.deleted_at) {
+    await db
+      .update(profiles)
+      .set({ name: name ?? row.name, color: color ?? row.color, deleted_at: null })
+      .where(eq(profiles.id, id));
+  }
+}
+
+const profilesRouter = t.router({
+  list: protectedProcedure.query(async ({ ctx }) => {
+    const userId = requireUserId(ctx.auth);
+    const rows = await db
+      .select({
+        id: profiles.id,
+        name: profiles.name,
+        color: profiles.color,
+        created_at: profiles.created_at,
+        last_used_at: sql<string | null>`(
+          SELECT max(d.last_seen_at) FROM devices d
+           WHERE d.profile_id = profiles.id AND d.user_id = profiles.user_id)`,
+      })
+      .from(profiles)
+      .where(and(eq(profiles.user_id, userId), isNull(profiles.deleted_at)))
+      .orderBy(desc(profiles.created_at));
+    return rows.map((r) => ({
+      ...r,
+      created_at: r.created_at.toISOString(),
+      last_used_at: r.last_used_at ? new Date(r.last_used_at).toISOString() : null,
+    }));
+  }),
+
+  create: protectedProcedure.input(profileInput).mutation(async ({ ctx, input }) => {
+    await claimProfile(requireUserId(ctx.auth), input.id, input.name, input.color);
+    return { id: input.id };
+  }),
+});
+
 // ── devices ──────────────────────────────────────────────────────────────────
 
 const devicesRouter = t.router({
-  pair: adminProcedure
+  pair: protectedProcedure
     .input(
       z.object({
         deviceName: z.string().min(1).max(120),
         profileId: z.string().min(1).max(120),
+        /** Not sent by apps before 0.8.0. */
+        profileName: z.string().min(1).max(120).optional(),
+        profileColor: z.string().max(32).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      if (ctx.auth.kind !== 'user') throw new TRPCError({ code: 'FORBIDDEN' });
-      const userId = ctx.auth.userId;
+      const userId = requireUserId(ctx.auth);
+      await claimProfile(userId, input.profileId, input.profileName, input.profileColor);
       const inserted = await db
         .insert(devices)
         .values({
@@ -401,10 +469,13 @@ const devicesRouter = t.router({
       return { token, device: { id: row.id, name: row.name, profile_id: row.profile_id } };
     }),
 
-  list: adminProcedure.query(async ({ ctx }) => {
-    if (ctx.auth.kind !== 'user') throw new TRPCError({ code: 'FORBIDDEN' });
-    const userId = ctx.auth.userId;
-    const rows = await db
+  /** A user sees all their devices; a device sees those of its profile. */
+  list: protectedProcedure.query(async ({ ctx }) => {
+    const auth = ctx.auth;
+    if (auth.kind !== 'user' && auth.kind !== 'device') {
+      throw new TRPCError({ code: 'FORBIDDEN' });
+    }
+    return db
       .select({
         id: devices.id,
         name: devices.name,
@@ -414,9 +485,13 @@ const devicesRouter = t.router({
         revoked_at: devices.revoked_at,
       })
       .from(devices)
-      .where(eq(devices.user_id, userId))
+      .where(
+        and(
+          eq(devices.user_id, auth.userId),
+          auth.kind === 'device' ? eq(devices.profile_id, auth.profileId) : undefined,
+        ),
+      )
       .orderBy(desc(devices.created_at));
-    return rows;
   }),
 
   /**
@@ -446,15 +521,24 @@ const devicesRouter = t.router({
       return { success: true };
     }),
 
-  revoke: adminProcedure
+  /** A device may only disconnect devices of its own profile. */
+  revoke: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      if (ctx.auth.kind !== 'user') throw new TRPCError({ code: 'FORBIDDEN' });
-      const userId = ctx.auth.userId;
+      const auth = ctx.auth;
+      if (auth.kind !== 'user' && auth.kind !== 'device') {
+        throw new TRPCError({ code: 'FORBIDDEN' });
+      }
       await db
         .update(devices)
         .set({ revoked_at: new Date() })
-        .where(and(eq(devices.id, input.id), eq(devices.user_id, userId)));
+        .where(
+          and(
+            eq(devices.id, input.id),
+            eq(devices.user_id, auth.userId),
+            auth.kind === 'device' ? eq(devices.profile_id, auth.profileId) : undefined,
+          ),
+        );
       void record(ctx, {
         action: 'device.revoke',
         target_kind: 'device',
@@ -490,6 +574,7 @@ export const authRouter = t.router({
   changePassword,
   me,
   users: usersRouter,
+  profiles: profilesRouter,
   devices: devicesRouter,
   shareLinks: shareLinksRouter,
   workspaces: workspacesRouter,

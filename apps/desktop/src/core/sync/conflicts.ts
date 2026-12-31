@@ -41,6 +41,7 @@ const allRows = (ws: WorkspaceHandle) =>
 /** The entries a row belongs to. */
 async function entryIds(ws: WorkspaceHandle, row: ConflictRow): Promise<string[]> {
   if (row.kind === 'core') return [row.id];
+  if (row.kind === 'tool') return [];
   const local =
     (await readRow(ws.db, row.kind, row.id)) ??
     (row.remote_json ? (JSON.parse(row.remote_json) as Record<string, unknown>) : null);
@@ -79,7 +80,9 @@ export async function listConflicts(): Promise<Conflict[]> {
     out.push({
       kind: row.kind,
       id: row.id,
-      title: (entry?.['title'] as string) || 'Untitled',
+      title:
+        (row.kind === 'tool' ? (local?.['name'] as string) : (entry?.['title'] as string)) ||
+        'Untitled',
       local: local ? fromLocal(row.kind, local) : null,
       remote: row.remote_json ? (JSON.parse(row.remote_json) as Record<string, unknown>) : null,
       canKeepBoth: row.kind !== 'relation' && !!entry && !!local,
@@ -232,6 +235,7 @@ export async function resolveConflict(kind: RowKind, id: string, choice: Choice)
     coreIds: entryId ? [entryId] : [],
     aspectTypes: [],
     relationIds: kind === 'relation' ? [id] : [],
+    toolIds: kind === 'tool' ? [id] : [],
   });
   eventBus.emit('sync:dirty', undefined);
 }

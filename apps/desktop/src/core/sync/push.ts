@@ -30,6 +30,7 @@ const FILTERS: Record<RowKind, string> = {
     AND entity_id NOT IN (${CONFLICTED_ENTRY})`,
   relation: `${sendable('relation')}
     AND from_entity_id NOT IN (${CONFLICTED_ENTRY}) AND to_entity_id NOT IN (${CONFLICTED_ENTRY})`,
+  tool: sendable('tool'),
 };
 
 interface TombRow {
@@ -47,6 +48,11 @@ async function collect(ctx: SyncContext) {
     core: await select('core'),
     aspect: await select('aspect'),
     relation: await select('relation'),
+    // An older server would ignore them without saying so.
+    tool:
+      Number((await readMeta(ctx, `protocol:${ctx.serverUrl}`)) ?? 0) >= 3
+        ? await select('tool')
+        : [],
   };
   const deletes = await ctx.db.select<TombRow[]>(
     `SELECT kind, id, base_revision FROM sync_tombstones t
@@ -68,17 +74,23 @@ async function collect(ctx: SyncContext) {
 
   /** `kind:id` → edit_seq of the version that is being sent. */
   const sent = new Map<string, number>();
-  for (const kind of ['core', 'aspect', 'relation'] as const) {
+  for (const kind of ['core', 'aspect', 'relation', 'tool'] as const) {
     for (const row of rows[kind]) sent.set(`${kind}:${row.id}`, row.edit_seq);
   }
 
   return {
     sent,
-    size: rows.core.length + rows.aspect.length + rows.relation.length + deletes.length,
+    size:
+      rows.core.length +
+      rows.aspect.length +
+      rows.relation.length +
+      rows.tool.length +
+      deletes.length,
     body: {
       cores: wire('core'),
       aspects: wire('aspect'),
       relations: wire('relation'),
+      tools: wire('tool'),
       deletes: deletes.map(({ kind, id, base_revision }) => ({ kind, id, base_revision })),
     } as unknown as Omit<SyncPushInput, 'workspace_id'>,
   };
@@ -89,6 +101,7 @@ async function applyResult(
   ctx: SyncContext,
   result: SyncPushResult,
   sent: Map<string, number>,
+  tools: SyncPushInput['tools'],
 ): Promise<boolean> {
   const statements: Statement[] = [];
   for (const ack of result.accepted) {
@@ -108,6 +121,15 @@ async function applyResult(
                 dirty = CASE WHEN edit_seq = ? THEN 0 ELSE 1 END WHERE id = ?`,
         params: [ack.revision, sent.get(`${ack.kind}:${ack.id}`) ?? -1, ack.id],
       });
+      const tool = ack.kind === 'tool' ? tools.find((t) => t.id === ack.id) : undefined;
+      if (tool) {
+        // What the server has now: the base of the next merge.
+        const { base_revision: _base, ...row } = tool;
+        statements.push({
+          sql: `UPDATE workspace_tools SET base_json = ? WHERE id = ?`,
+          params: [JSON.stringify({ ...row, revision: ack.revision }), ack.id],
+        });
+      }
     }
     statements.push({ sql: `DELETE FROM sync_rejected WHERE id = ?`, params: [ack.id] });
   }
@@ -168,7 +190,7 @@ export async function push(ctx: SyncContext): Promise<{ pushed: number; needsPul
       ...batch.body,
       ...(restore ? { restore: true } : {}),
     });
-    if (await applyResult(ctx, result, batch.sent)) needsPull = true;
+    if (await applyResult(ctx, result, batch.sent, batch.body.tools)) needsPull = true;
     pushed += result.accepted.length;
     // Nothing moved: looping again would only send the same rows.
     if (result.accepted.length === 0 && !result.rejected?.length) break;

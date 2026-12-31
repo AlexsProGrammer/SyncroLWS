@@ -17,6 +17,9 @@ import {
   files,
   shareLinks,
   tombstones,
+  profileWorkspaces,
+  profiles,
+  workspaceTools,
   users,
   workspaceMembers,
   workspaces,
@@ -27,6 +30,7 @@ const SYNCED = {
   entities: baseEntities,
   aspects: entityAspects,
   relations: entityRelations,
+  tools: workspaceTools,
   tombstones,
 } as const;
 type SyncedTable = (typeof SYNCED)[keyof typeof SYNCED];
@@ -36,15 +40,16 @@ async function footprint(userId: string) {
   if (!user) throw new Error('No such user.');
 
   const userDevices = await db.select().from(devices).where(eq(devices.user_id, userId));
-  const profiles = [...new Set(userDevices.map((d) => d.profile_id))];
+  const claimed = await db.select().from(profiles).where(eq(profiles.user_id, userId));
+  const profileIds = [...new Set([...userDevices.map((d) => d.profile_id), ...claimed.map((p) => p.id)])];
   // A profile that someone else also paired is not this user's alone.
-  const others = profiles.length
+  const others = profileIds.length
     ? await db
         .select({ profile_id: devices.profile_id })
         .from(devices)
-        .where(and(inArray(devices.profile_id, profiles), ne(devices.user_id, userId)))
+        .where(and(inArray(devices.profile_id, profileIds), ne(devices.user_id, userId)))
     : [];
-  const ownProfiles = profiles.filter((p) => !others.some((o) => o.profile_id === p));
+  const ownProfiles = profileIds.filter((p) => !others.some((o) => o.profile_id === p));
 
   const memberships = await db
     .select()
@@ -112,6 +117,13 @@ export async function collectUserData(userId: string) {
     devices: f.userDevices.map(({ token_hash: _a, previous_token_hash: _b, ...d }) => d),
     memberships: f.memberships,
     workspaces: f.owned,
+    profiles: await db.select().from(profiles).where(eq(profiles.user_id, userId)),
+    profile_workspaces: f.ownProfiles.length
+      ? await db
+          .select()
+          .from(profileWorkspaces)
+          .where(inArray(profileWorkspaces.profile_id, f.ownProfiles))
+      : [],
     ...rows,
     files: storedFiles,
     share_links: links,

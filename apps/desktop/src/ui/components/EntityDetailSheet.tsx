@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useWorkspaceStore } from '@/store/workspaceStore';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from './sheet';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './tabs';
 import { Input } from './input';
@@ -71,6 +72,12 @@ export function EntityDetailSheet({
   onOpenChange,
   initialTab,
 }: EntityDetailSheetProps): React.ReactElement | null {
+  const viewOnly = useWorkspaceStore((w) =>
+    w.membership.some(
+      (m) => m.workspace_id === w.activeWorkspaceId && (m.role === 'viewer' || m.role === 'removed'),
+    ),
+  );
+
   const [hybrid, setHybrid] = React.useState<HybridEntity | null>(null);
   const [activeTab, setActiveTab] = React.useState<string>(initialTab ?? 'general');
   const [addOpen, setAddOpen] = React.useState(false);
@@ -337,6 +344,7 @@ export function EntityDetailSheet({
                         key={core.id}
                         contentJson={core.description_json}
                         contentMd={core.description}
+                        readOnly={viewOnly}
                         placeholder="Describe this entity…"
                         minHeight={120}
                         autosaveMs={600}
@@ -402,6 +410,7 @@ export function EntityDetailSheet({
                   value={a.aspect_type}
                   className="flex-1 overflow-y-auto px-4 py-3"
                 >
+                  <fieldset disabled={viewOnly} className="contents">
                   {plugin && core ? (
                     <plugin.editorComponent
                       core={core}
@@ -414,6 +423,7 @@ export function EntityDetailSheet({
                       No editor registered for aspect type “{a.aspect_type}”.
                     </div>
                   )}
+                  </fieldset>
                 </TabsContent>
               );
             })}

@@ -15,6 +15,8 @@ import {
   SHARED_VIRTUAL_PARENT_ID,
   type Workspace,
 } from '@/store/workspaceStore';
+import type { WorkspaceRole } from '@/core/sharing';
+import { createToolInstance, removeToolInstance, updateToolConfig } from '@/core/toolInstances';
 import { ManageMembersDialog } from '@/ui/ManageMembersDialog';
 import { useThemeStore } from '@/store/themeStore';
 import { Input } from '@/ui/components/input';
@@ -287,7 +289,7 @@ function WorkspaceTreeItem({
   onDelete?: (id: string, name: string, isFolder: boolean, hasChildren: boolean) => void;
   onTransfer?: (id: string, name: string, mode: 'copy' | 'move') => void;
   hasOtherProfiles?: boolean;
-  getRole?: (workspaceId: string) => 'owner' | 'editor' | 'viewer' | undefined;
+  getRole?: (workspaceId: string) => WorkspaceRole | undefined;
   onManageMembers?: (id: string) => void;
   onLeave?: (id: string, name: string) => void;
 }): React.ReactElement {
@@ -297,7 +299,7 @@ function WorkspaceTreeItem({
   const hasChildren = node.children.length > 0;
   const isSharedVirtual = node.id === SHARED_VIRTUAL_PARENT_ID;
   const role = !isFolder && getRole ? getRole(node.id) : undefined;
-  const isShared = role === 'editor' || role === 'viewer';
+  const isShared = role === 'editor' || role === 'viewer' || role === 'removed';
 
   const handleDragStart = (e: React.DragEvent): void => {
     e.dataTransfer.setData('text/plain', node.id);
@@ -362,9 +364,9 @@ function WorkspaceTreeItem({
         {!sidebarCollapsed && isShared && (
           <span
             className="shrink-0 rounded px-1 text-[10px] font-medium uppercase tracking-wide bg-muted text-muted-foreground"
-            title={`Your role: ${role}`}
+            title={role === 'removed' ? 'No longer shared with you' : `Your role: ${role}`}
           >
-            {role === 'editor' ? 'E' : 'V'}
+            {role === 'editor' ? 'E' : role === 'viewer' ? 'V' : '!'}
           </span>
         )}
       </button>
@@ -410,7 +412,7 @@ function WorkspaceTreeItem({
               </>
             )}
             <DropdownMenuSeparator />
-            {isShared ? (
+            {isShared && role !== 'removed' && (
               <DropdownMenuItem
                 className="text-destructive focus:text-destructive"
                 onClick={() => onLeave?.(node.id, node.name)}
@@ -418,15 +420,14 @@ function WorkspaceTreeItem({
                 <IconLogOut className="mr-2 h-3.5 w-3.5" />
                 Leave workspace
               </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem
+            )}
+            <DropdownMenuItem
                 className="text-destructive focus:text-destructive"
                 onClick={() => onDelete?.(node.id, node.name, isFolder, hasChildren)}
               >
                 <IconTrash className="mr-2 h-3.5 w-3.5" />
-                Delete
+                {isShared ? 'Remove from this device' : 'Delete'}
               </DropdownMenuItem>
-            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -462,7 +463,7 @@ function ProfileSwitcher({ collapsed: sidebarCollapsed, onNavigate }: { collapse
   const [open, setOpen] = useState(false);
   const profiles = useProfileStore((s) => s.profiles);
   const activeProfileId = useProfileStore((s) => s.activeProfileId);
-  const setActiveProfile = useProfileStore((s) => s.setActiveProfile);
+  const switchProfile = useProfileStore((s) => s.switchProfile);
   const activeProfile = profiles.find((p) => p.id === activeProfileId);
 
   return (
@@ -496,7 +497,7 @@ function ProfileSwitcher({ collapsed: sidebarCollapsed, onNavigate }: { collapse
           {profiles.map((p) => (
             <button
               key={p.id}
-              onClick={() => { void setActiveProfile(p.id); setOpen(false); }}
+              onClick={() => { void switchProfile(p.id); setOpen(false); }}
               className={cn(
                 'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors',
                 p.id === activeProfileId
@@ -622,21 +623,11 @@ function AddToolModal({
   const addTool = async (tool: Tool): Promise<void> => {
     if (!activeWorkspaceId) return;
     try {
-      const db = getWorkspaceDB();
-      const id = crypto.randomUUID();
-      const now = new Date().toISOString();
-
-      // Count existing tools for sort_order
-      const countRows = await db.select<{ cnt: number }[]>(
-        `SELECT COUNT(*) as cnt FROM workspace_tools`,
-      );
-      const sortOrder = countRows[0]?.cnt ?? 0;
-
-      await db.execute(
-        `INSERT INTO workspace_tools (id, tool_id, name, description, config, sort_order, created_at)
-         VALUES (?, ?, ?, ?, '{}', ?, ?)`,
-        [id, tool.id, tool.name, tool.manifest?.description ?? '', sortOrder, now],
-      );
+      const id = await createToolInstance({
+        toolId: tool.id,
+        name: tool.name,
+        description: tool.manifest?.description,
+      });
 
       eventBus.emit('workspace:tool-added', {
         workspaceId: activeWorkspaceId,
@@ -744,13 +735,22 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
     [workspaces, membership, workspaceViews],
   );
 
+  /** Viewers and removed members cannot add tools. */
+  const viewOnly = membership.some(
+    (m) => m.workspace_id === activeWorkspaceId && (m.role === 'viewer' || m.role === 'removed'),
+  );
+
+  const enterprise = useProfileStore(
+    (s) => s.profiles.find((p) => p.id === s.activeProfileId)?.mode === 'enterprise',
+  );
+
   const getRole = useCallback(
-    (id: string): 'owner' | 'editor' | 'viewer' | undefined => {
+    (id: string): WorkspaceRole | undefined => {
       const role = membership.find((m) => m.workspace_id === id)?.role;
-      // No membership entry → personal/locally-owned workspace.
-      return role ?? (membership.length === 0 ? undefined : 'owner');
+      // Not listed: only on this device, so its creator may share it.
+      return role ?? (enterprise ? 'owner' : undefined);
     },
-    [membership],
+    [membership, enterprise],
   );
 
   /** Handle drag-and-drop: reparent item to target folder */
@@ -823,7 +823,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
     try {
       const db = getWorkspaceDB();
       const rows = await db.select<WorkspaceTool[]>(
-        `SELECT id, tool_id, name, sort_order, config FROM workspace_tools ORDER BY sort_order ASC`,
+        `SELECT id, tool_id, name, sort_order, config FROM workspace_tools WHERE deleted_at IS NULL ORDER BY sort_order ASC`,
       );
       setWorkspaceTools(rows);
     } catch (err) {
@@ -898,7 +898,15 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
         await deleteWorkspace(d.id);
       }
     }
-    await deleteWorkspace(confirmDeleteWs.id);
+    try {
+      await deleteWorkspace(confirmDeleteWs.id);
+    } catch (err) {
+      eventBus.emit('notification:show', {
+        title: 'The workspace was not deleted',
+        body: err instanceof Error ? err.message : String(err),
+        type: 'error',
+      });
+    }
     setConfirmDeleteWs(null);
   };
 
@@ -929,6 +937,11 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       setTransferTargetProfileId(null);
     } catch (err) {
       console.error('[sidebar] workspace transfer failed:', err);
+      eventBus.emit('notification:show', {
+        title: 'The workspace was not transferred',
+        body: err instanceof Error ? err.message : String(err),
+        type: 'error',
+      });
     } finally {
       setTransferring(false);
     }
@@ -959,11 +972,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       if (moveTo) await moveToolInstanceData(toolInstanceId, moveTo);
       else await deleteToolInstanceData(toolInstanceId);
 
-      await getWorkspaceDB().execute(`DELETE FROM workspace_tools WHERE id = ?`, [toolInstanceId]);
-      eventBus.emit('workspace:tool-removed', {
-        workspaceId: activeWorkspaceId,
-        toolInstanceId,
-      });
+      await removeToolInstance(toolInstanceId);
       void loadWorkspaceTools();
     } catch (err) {
       console.error('[sidebar] remove tool failed:', err);
@@ -996,12 +1005,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       }
     }
     try {
-      const db = getWorkspaceDB();
-      const configStr = JSON.stringify({ shortcut: shortcutInput || undefined });
-      await db.execute(
-        `UPDATE workspace_tools SET config = ? WHERE id = ?`,
-        [configStr, editShortcutToolId],
-      );
+      await updateToolConfig(editShortcutToolId, { shortcut: shortcutInput || undefined });
       setEditShortcutToolId(null);
       setShortcutInput('');
       void loadWorkspaceTools();
@@ -1200,13 +1204,13 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
               );
             })}
             {/* Add tool button */}
-            <button
+            {!viewOnly && <button
               onClick={() => setShowAddTool(true)}
               className="flex items-center gap-2.5 rounded-md px-2 py-2 text-sm text-muted-foreground/60 transition-colors hover:bg-accent hover:text-accent-foreground"
             >
               <IconPlus className="h-4 w-4 shrink-0" />
               {!collapsed && <span className="flex-1 text-left">Add Tool</span>}
-            </button>
+            </button>}
           </>
         ) : activeWorkspaceId ? (
           /* Empty workspace — show prominent add tool */
@@ -1216,7 +1220,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                 No tools added yet
               </p>
             )}
-            <button
+            {!viewOnly && <button
               onClick={() => setShowAddTool(true)}
               className={cn(
                 'flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors',
@@ -1225,7 +1229,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
             >
               <IconPlus className="h-4 w-4" />
               {!collapsed && <span>Add Tool</span>}
-            </button>
+            </button>}
           </div>
         ) : (
           /* No workspace selected — show all enabled tools */
@@ -1463,7 +1467,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
               {confirmDeleteWs?.isFolder && confirmDeleteWs.hasChildren ? (
                 <>This will delete the folder <strong>{confirmDeleteWs.name}</strong> and all workspaces inside it. This action cannot be undone.</>
               ) : (
-                <>Are you sure you want to delete <strong>{confirmDeleteWs?.name}</strong>? All data inside will be lost. This action cannot be undone.</>
+                <>Are you sure you want to delete <strong>{confirmDeleteWs?.name}</strong>? Its data is removed; a workspace you shared is also removed for its members. This action cannot be undone.</>
               )}
             </p>
             <div className="flex gap-2">

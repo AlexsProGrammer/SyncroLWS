@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { invoke } from '@tauri-apps/api/core';
-import { loadProfileDB, isProfileDBLoaded, setProfileSetting, executeWriteAtomic } from '@/core/db';
+import { loadProfileDB, closeProfileDB, isProfileDBLoaded, setProfileSetting, executeWriteAtomic } from '@/core/db';
 import { eventBus } from '@/core/events';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -38,6 +38,8 @@ interface ProfileState {
   /** True once the user has passed the ProfileGate for this session.
    *  Always false on first load (not persisted). */
   gatePassed: boolean;
+  /** The profile the gate has to ask a password for. */
+  gateTarget: string | null;
 }
 
 interface ProfileActions {
@@ -45,14 +47,24 @@ interface ProfileActions {
   createProfile: (name: string, color?: string, mode?: ProfileMode) => Promise<Profile>;
   /** Switch to an existing profile — reloads DBs and workspaces. */
   setActiveProfile: (id: string) => Promise<void>;
+  /** The one way to change profiles from the open app. A protected profile is
+   *  only loaded after its password, so this closes the current one and shows
+   *  the gate. */
+  switchProfile: (id: string) => Promise<void>;
+  /** Close the open profile and ask for the password of `id`. */
+  lockToProfile: (id: string) => Promise<void>;
+  /** A local profile with the id of one on the server, without any content. */
+  adoptProfile: (remote: { id: string; name: string; color?: string }) => Promise<void>;
+  /** Remove a profile that is not open, including its files. */
+  removeProfile: (id: string, options?: { backup?: boolean }) => Promise<void>;
+  /** Finish deletions that failed because files were in use. */
+  purgeDeletedProfiles: () => Promise<void>;
   /** Whether a profile switch is in progress. */
   switching: boolean;
   /** Rename an existing profile. */
   renameProfile: (id: string, name: string) => void;
   /** Update profile fields (name, color, avatar_url, mode). */
   updateProfile: (id: string, data: Partial<Pick<Profile, 'name' | 'color' | 'avatar_url' | 'mode' | 'useEnterprisePwAtLogin'>>) => void;
-  /** Delete a profile (does NOT delete files on disk). */
-  deleteProfile: (id: string) => void;
   // ── ProfileGate actions ───────────────────────────────────────────────────
   /** Mark the ProfileGate as passed for this session. */
   setGatePassed: (v: boolean) => void;
@@ -60,6 +72,22 @@ interface ProfileActions {
   setProfileLocalPw: (id: string, pwHash: string | null, pwSalt: string | null) => void;
   /** Set or clear the cached enterprise password hash for offline auth. */
   setProfileEnterprisePwHash: (id: string, hash: string | null, salt: string | null) => void;
+}
+
+/** True if opening the profile needs a password. */
+export function isProtected(profile: Profile): boolean {
+  return profile.mode === 'enterprise' || !!profile.localPwHash;
+}
+
+/** Profiles whose files still have to be removed. */
+const DELETED_KEY = 'syncrolws-deleted-profiles';
+
+function pendingDeletions(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(DELETED_KEY) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
 }
 
 // ── Store ─────────────────────────────────────────────────────────────────────
@@ -70,6 +98,7 @@ export const useProfileStore = create<ProfileState & ProfileActions>()(
       profiles: [],
       activeProfileId: null,
       gatePassed: false,
+      gateTarget: null,
       switching: false,
 
       createProfile: async (name: string, color?: string, mode: ProfileMode = 'personal'): Promise<Profile> => {
@@ -132,7 +161,9 @@ export const useProfileStore = create<ProfileState & ProfileActions>()(
           const profile = get().profiles.find((p) => p.id === id);
           if (profile?.mode === 'enterprise') {
             try {
-              await wsStore.reconcileShares();
+              // The cached roles first: they also apply while offline.
+            await wsStore.loadSharingState();
+            await wsStore.reconcileShares();
             } catch { /* best-effort */ }
           } else {
             await wsStore.loadSharingState();
@@ -159,6 +190,69 @@ export const useProfileStore = create<ProfileState & ProfileActions>()(
         } finally {
           set({ switching: false });
         }
+      },
+
+      switchProfile: async (id: string) => {
+        const target = get().profiles.find((p) => p.id === id);
+        if (!target || (id === get().activeProfileId && isProfileDBLoaded(id))) return;
+        if (isProtected(target)) await get().lockToProfile(id);
+        else await get().setActiveProfile(id);
+      },
+
+      lockToProfile: async (id: string) => {
+        set({ gatePassed: false, gateTarget: id });
+        eventBus.emit('profile:locked', undefined);
+        const { useWorkspaceStore } = await import('./workspaceStore');
+        useWorkspaceStore.setState({
+          workspaces: [],
+          activeWorkspaceId: null,
+          workspaceTools: [],
+          membership: [],
+          workspaceViews: [],
+        });
+        await closeProfileDB();
+      },
+
+      adoptProfile: async ({ id, name, color }) => {
+        // Never write a server id into an existing local profile.
+        if (get().profiles.some((p) => p.id === id)) return;
+        await invoke<string>('create_profile_folder', { uuid: id });
+        set((state) => ({
+          profiles: [...state.profiles, { id, name, color: color ?? '#6366f1', mode: 'personal' }],
+        }));
+      },
+
+      removeProfile: async (id, options) => {
+        if (id === get().activeProfileId) {
+          throw new Error('Switch to another profile before deleting this one.');
+        }
+        if (options?.backup) {
+          const now = new Date();
+          await invoke('create_backup', {
+            profileId: id,
+            name: `before-delete-${now.toISOString().replace(/[:.]/g, '-')}`,
+            createdAt: now.toISOString(),
+            keep: 0,
+          });
+        }
+        const { useSyncStore } = await import('./syncStore');
+        useSyncStore.getState().forgetProfileConfig(id);
+        set((state) => ({ profiles: state.profiles.filter((p) => p.id !== id) }));
+        localStorage.setItem(DELETED_KEY, JSON.stringify([...pendingDeletions(), id]));
+        await get().purgeDeletedProfiles();
+      },
+
+      purgeDeletedProfiles: async () => {
+        const left: string[] = [];
+        for (const id of pendingDeletions()) {
+          try {
+            await invoke('delete_profile_folder', { uuid: id });
+          } catch (err) {
+            console.warn('[profile] could not delete files yet:', err);
+            left.push(id);
+          }
+        }
+        localStorage.setItem(DELETED_KEY, JSON.stringify(left));
       },
 
       renameProfile: (id: string, name: string) => {
@@ -197,20 +291,10 @@ export const useProfileStore = create<ProfileState & ProfileActions>()(
         }));
       },
 
-      deleteProfile: (id: string) => {
-        set((state) => {
-          const profiles = state.profiles.filter((p) => p.id !== id);
-          const activeProfileId =
-            state.activeProfileId === id
-              ? (profiles[0]?.id ?? null)
-              : state.activeProfileId;
-          return { profiles, activeProfileId };
-        });
-      },
-
       // ── ProfileGate actions ───────────────────────────────────────────────
 
-      setGatePassed: (v: boolean) => set({ gatePassed: v }),
+      setGatePassed: (v: boolean) =>
+        set(v ? { gatePassed: true, gateTarget: null } : { gatePassed: false }),
 
       setProfileLocalPw: (id: string, pwHash: string | null, pwSalt: string | null) => {
         set((state) => ({

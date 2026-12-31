@@ -42,6 +42,7 @@ export async function startTwoDevices() {
     const store = await import('@/core/entityStore');
     const sync = await import('@/core/sync');
     const { syncEngine } = sync;
+    const tools = await import('@/core/toolInstances');
     const { eventBus } = await import('@/core/events');
     const failOnError = () => {
       const { lastError } = useSyncStore.getState();
@@ -62,6 +63,7 @@ export async function startTwoDevices() {
     return {
       store,
       db,
+      tools,
       /** The whole sync module of this device. */
       engine: sync,
       events: eventBus,

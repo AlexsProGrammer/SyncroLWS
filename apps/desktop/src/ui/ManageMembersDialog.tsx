@@ -18,6 +18,9 @@ import {
   setMemberRole as apiSetMemberRole,
   removeMember as apiRemoveMember,
   leaveWorkspace,
+  shareWorkspace,
+  isSharePending,
+  transferOwnership,
   listMembers,
   type RemoteMember,
   type WorkspaceRole,
@@ -48,12 +51,21 @@ export function ManageMembersDialog({
   const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
 
   const ws = workspaces.find((w) => w.id === workspaceId);
+  // Not in the membership cache: it has never been shared.
+  const onServer = membership.some((m) => m.workspace_id === workspaceId);
+  const [pending, setPending] = useState(false);
+  const shared = onServer && !pending;
   const callerRole = workspaceId ? workspaceRole(workspaceId, membership) : 'viewer';
   const isOwner = callerRole === 'owner';
 
   useEffect(() => {
     if (!open || !workspaceId) return;
     let cancelled = false;
+    void isSharePending(workspaceId).then((p) => { if (!cancelled) setPending(p); });
+    if (!onServer) {
+      setMembers([]);
+      return () => { cancelled = true; };
+    }
     setLoading(true);
     listMembers(workspaceId)
       .then((rows) => { if (!cancelled) setMembers(rows); })
@@ -64,7 +76,7 @@ export function ManageMembersDialog({
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [open, workspaceId]);
+  }, [open, workspaceId, onServer]);
 
   async function refresh(): Promise<void> {
     if (!workspaceId) return;
@@ -123,14 +135,50 @@ export function ManageMembersDialog({
     }
   }
 
+  async function handleShare(): Promise<void> {
+    if (!ws) return;
+    setBusy(true);
+    try {
+      await shareWorkspace(ws);
+      setPending(false);
+      await reconcileShares();
+      await refresh();
+      toast({ title: 'Workspace shared', description: 'You can now invite members.' });
+    } catch (err) {
+      setPending(true);
+      toast({
+        variant: 'destructive',
+        title: 'Sharing failed',
+        description: `${(err as Error).message} The workspace stays on this device; try again.`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMakeOwner(userId: string, email: string): Promise<void> {
+    if (!workspaceId) return;
+    if (!confirm(`Make ${email} the owner? You become an editor.`)) return;
+    setBusy(true);
+    try {
+      await transferOwnership(workspaceId, userId);
+      await reconcileShares();
+      await refresh();
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'Transfer failed', description: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleLeave(): Promise<void> {
     if (!workspaceId) return;
     if (!confirm('Leave this workspace? You will lose access until re-invited.')) return;
     setBusy(true);
     try {
       await leaveWorkspace(workspaceId);
-      toast({ title: 'Left workspace' });
-      void reconcileShares();
+      toast({ title: 'Left workspace', description: 'The copy on this device is now read-only.' });
+      await reconcileShares();
       onClose();
     } catch (err) {
       toast({ variant: 'destructive', title: 'Leave failed', description: (err as Error).message });
@@ -148,6 +196,18 @@ export function ManageMembersDialog({
           <DialogTitle>Members — {ws?.name ?? 'Workspace'}</DialogTitle>
         </DialogHeader>
 
+        {!shared && (
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              This workspace only exists on this device. Share it to upload its content and invite others.
+            </p>
+            <Button onClick={() => void handleShare()} disabled={busy}>
+              {busy ? 'Uploading…' : pending ? 'Try sharing again' : 'Share workspace'}
+            </Button>
+          </div>
+        )}
+
+        {shared && (
         <Tabs defaultValue="members" className="mt-2">
           {isOwner ? (
             <TabsList>
@@ -236,6 +296,12 @@ export function ManageMembersDialog({
                         )}
                       </td>
                       <td className="py-2 text-right">
+                        {isOwner && !isWsOwner && !isSelf && !m.disabled && (
+                          <Button variant="ghost" size="sm" disabled={busy}
+                            onClick={() => void handleMakeOwner(m.user_id, m.email)}>
+                            Make owner
+                          </Button>
+                        )}
                         {isOwner && !isWsOwner && !isSelf && (
                           <Button
                             variant="ghost"
@@ -263,6 +329,7 @@ export function ManageMembersDialog({
             </TabsContent>
           ) : null}
         </Tabs>
+        )}
 
         <div className="mt-4 flex justify-end gap-2">
           {!isOwner && (callerRole === 'editor' || callerRole === 'viewer') && (

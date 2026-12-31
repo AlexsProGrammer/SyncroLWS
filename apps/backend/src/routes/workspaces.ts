@@ -15,6 +15,7 @@
  *   setMemberRole({...})       — owner only.
  *   removeMember({...})        — owner only.
  *   leave({workspace_id})      — non-owner self-removal.
+ *   transferOwnership({...})   — owner only; the old owner becomes editor.
  */
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -23,6 +24,8 @@ import { db } from '../db/client';
 import {
   baseEntities,
   devices,
+  profiles,
+  workspaceTools,
   entityAspects,
   entityRelations,
   tombstones,
@@ -182,10 +185,14 @@ async function holdsForeignRows(
     .select({ profile_id: devices.profile_id })
     .from(devices)
     .where(eq(devices.user_id, userId));
-  const allowed = own.map((d) => d.profile_id);
+  const claimed = await db
+    .select({ profile_id: profiles.id })
+    .from(profiles)
+    .where(eq(profiles.user_id, userId));
+  const allowed = [...own, ...claimed].map((d) => d.profile_id);
   if (isAdmin) allowed.push('enterprise');
 
-  for (const table of [baseEntities, entityAspects, entityRelations, tombstones]) {
+  for (const table of [baseEntities, entityAspects, entityRelations, workspaceTools, tombstones]) {
     const rows = await db
       .select({ profile_id: table.profile_id })
       .from(table)
@@ -215,10 +222,12 @@ const create = protectedProcedure
   .mutation(async ({ ctx, input }) => {
     const { userId, orgRole } = requireUser(ctx);
     const existing = await db
-      .select({ id: workspaces.id })
+      .select({ owner: workspaces.owner_user_id, deleted_at: workspaces.deleted_at })
       .from(workspaces)
       .where(eq(workspaces.id, input.id))
       .limit(1);
+    // Sharing is retried when the upload after this call failed.
+    if (existing[0]?.owner === userId && !existing[0].deleted_at) return { id: input.id };
     if (existing[0] || (await holdsForeignRows(input.id, userId, orgRole === 'admin'))) {
       throw new TRPCError({ code: 'CONFLICT', message: 'Workspace id already exists.' });
     }
@@ -467,7 +476,52 @@ const leave = protectedProcedure
     return { success: true };
   });
 
+// ── transferOwnership ───────────────────────────────────────────────────────
+
+/** A workspace always has exactly one owner. */
+const transferOwnership = protectedProcedure
+  .input(z.object({ workspace_id: z.string().min(1), user_id: z.string().uuid() }))
+  .mutation(async ({ ctx, input }) => {
+    const { userId } = requireUser(ctx);
+    await requireOwnerOf(input.workspace_id, userId);
+    if (input.user_id === userId) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'You are already the owner.' });
+    }
+    const [target] = await db
+      .select({ disabled_at: users.disabled_at })
+      .from(users)
+      .where(eq(users.id, input.user_id))
+      .limit(1);
+    if (!(await callerRole(input.workspace_id, input.user_id)) || !target || target.disabled_at) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: 'User is not an active member.' });
+    }
+    const member = (id: string) =>
+      and(eq(workspaceMembers.workspace_id, input.workspace_id), eq(workspaceMembers.user_id, id));
+    await db.transaction(async (tx) => {
+      // Two transfers at once must not leave two owners.
+      const moved = await tx
+        .update(workspaces)
+        .set({ owner_user_id: input.user_id })
+        .where(and(eq(workspaces.id, input.workspace_id), eq(workspaces.owner_user_id, userId)))
+        .returning({ id: workspaces.id });
+      if (moved.length === 0) {
+        throw new TRPCError({ code: 'CONFLICT', message: 'The owner has changed meanwhile.' });
+      }
+      await tx.update(workspaceMembers).set({ role: 'owner' }).where(member(input.user_id));
+      await tx.update(workspaceMembers).set({ role: 'editor' }).where(member(userId));
+    });
+    void record(ctx, {
+      action: 'workspace.role_change',
+      target_kind: 'user',
+      target_id: input.user_id,
+      workspace_id: input.workspace_id,
+      payload: { role: 'owner', previous_owner: userId },
+    });
+    return { success: true };
+  });
+
 export const workspacesRouter = t.router({
+  transferOwnership,
   list,
   members,
   create,

@@ -1,14 +1,15 @@
 /** How synced rows look in the local database and on the wire. */
-import type { SyncAspect, SyncCore, SyncRelation } from '@syncrohws/shared-types';
+import type { SyncAspect, SyncCore, SyncRelation, SyncTool } from '@syncrohws/shared-types';
 import type { Statement } from '../db';
 
-export type RowKind = 'core' | 'aspect' | 'relation';
-export type RemoteRow = SyncCore | SyncAspect | SyncRelation;
+export type RowKind = 'core' | 'aspect' | 'relation' | 'tool';
+export type RemoteRow = SyncCore | SyncAspect | SyncRelation | SyncTool;
 
 export const TABLES: Record<RowKind, string> = {
   core: 'base_entities',
   aspect: 'entity_aspects',
   relation: 'entity_relations',
+  tool: 'workspace_tools',
 };
 
 /** A row as SQLite returns it. */
@@ -56,6 +57,20 @@ function columnsOf(kind: RowKind, row: RemoteRow) {
       },
     };
   }
+  if (kind === 'tool') {
+    const t = row as SyncTool;
+    return {
+      fixed: { id: t.id, tool_id: t.tool_id, created_at: t.created_at },
+      changing: {
+        name: t.name,
+        description: t.description,
+        config: JSON.stringify(t.config),
+        sort_order: t.sort_order,
+        updated_at: t.updated_at,
+        deleted_at: t.deleted_at,
+      },
+    };
+  }
   const r = row as SyncRelation;
   return {
     fixed: {
@@ -81,6 +96,7 @@ export function upsert(kind: RowKind, row: RemoteRow, guarded: boolean): Stateme
     ...changing,
     revision: row.revision,
     dirty: 0,
+    ...(kind === 'tool' ? { base_json: JSON.stringify(row) } : {}),
   };
   const columns = Object.keys(values);
   const params = Object.values(values);
@@ -102,7 +118,12 @@ export function upsert(kind: RowKind, row: RemoteRow, guarded: boolean): Stateme
     }
   }
 
-  const updates = [...Object.keys(changing), 'revision', 'dirty'];
+  const updates = [
+    ...Object.keys(changing),
+    'revision',
+    'dirty',
+    ...(kind === 'tool' ? ['base_json'] : []),
+  ];
   return {
     sql: `INSERT INTO ${table} (${columns.join(', ')})
           SELECT ${columns.map(() => '?').join(', ')} WHERE ${conditions.join(' AND ')}
@@ -147,7 +168,20 @@ export function sameContent(kind: RowKind, local: LocalRow, remote: RemoteRow): 
 
 /** A local row in the shape of the wire format. */
 export function fromLocal(kind: RowKind, row: LocalRow): Record<string, unknown> {
-  const { dirty: _dirty, edit_seq: _seq, last_modified_by_device: _device, ...rest } = row;
+  const {
+    dirty: _dirty,
+    edit_seq: _seq,
+    last_modified_by_device: _device,
+    base_json: _base,
+    ...rest
+  } = row;
+  if (kind === 'tool') {
+    return {
+      ...rest,
+      config: parsed(row['config']),
+      updated_at: row['updated_at'] ?? row['created_at'],
+    };
+  }
   if (kind === 'core') return { ...rest, tags: parsed(row['tags']) };
   if (kind === 'aspect') return { ...rest, data: parsed(row['data']) };
   return { ...rest, metadata: parsed(row['metadata']) };
@@ -160,4 +194,41 @@ export async function readRow(
 ): Promise<LocalRow | null> {
   const rows = await db.select<LocalRow[]>(`SELECT * FROM ${TABLES[kind]} WHERE id = ?`, [id]);
   return rows[0] ?? null;
+}
+
+/**
+ * Combine two changes of a tool instance, field by field and setting by setting
+ * in `config`, so that a new shortcut and a new column don't conflict. Returns
+ * null if both changed the same thing differently.
+ */
+export function mergeTool(base: SyncTool, local: LocalRow, remote: SyncTool): SyncTool | null {
+  let clash = false;
+  const pick = <T>(was: T, mine: T, theirs: T): T => {
+    const [b, l, r] = [canonical(was), canonical(mine), canonical(theirs)];
+    if (l === b) return theirs;
+    if (r !== b && r !== l) clash = true;
+    return mine;
+  };
+
+  const mineConfig = (parsed(local['config']) ?? {}) as Record<string, unknown>;
+  const config: Record<string, unknown> = {};
+  const keys = new Set(
+    [base.config, mineConfig, remote.config].flatMap((c) => Object.keys(c ?? {})),
+  );
+  for (const key of keys) {
+    const value = pick(base.config[key], mineConfig[key], remote.config[key]);
+    if (value !== undefined) config[key] = value;
+  }
+
+  const mineDeleted = (local['deleted_at'] as string | null) ?? null;
+  const deleted = pick(!!base.deleted_at, !!mineDeleted, !!remote.deleted_at);
+  const merged: SyncTool = {
+    ...remote,
+    name: pick(base.name, local['name'] as string, remote.name),
+    description: pick(base.description, local['description'] as string, remote.description),
+    sort_order: pick(base.sort_order, local['sort_order'] as number, remote.sort_order),
+    config,
+    deleted_at: deleted ? (remote.deleted_at ?? mineDeleted) : null,
+  };
+  return clash ? null : merged;
 }

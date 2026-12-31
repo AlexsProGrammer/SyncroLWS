@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.8.0] — 2026-12-31
+
+Devices, accounts and teams (plan 05): a second device shows the same workspaces and boards,
+team sharing works, and accounts are better protected.
+
+> **Upgrade the server first** (back up, then `docker compose up -d --build`), then **all your
+> desktop apps**. The migration stops with a message if one profile was paired by two different
+> users; see [docs/server.md](docs/server.md).
+
+> **The first sync after the update downloads each workspace once more**, to fetch boards of
+> other devices. Unsent changes are kept.
+
+> **Two devices that were paired before still have two separate profiles.** They are not merged.
+> Copy workspaces across with “Copy to profile”.
+
+### Added
+
+- A wizard to connect a device: server, sign-in, pick an existing profile or upload this one,
+  first download. Also on the start screen: “I already use SyncroLWS on another device”.
+- Every user can pair devices for their own profiles, not only admins.
+- The workspace list of a personal profile and the boards, calendars and other tools of every
+  workspace are synced. Changes to different settings of one tool are combined.
+- Connected devices are listed under **Settings → Sync** and can be disconnected.
+- Team workspaces: **Share workspace** uploads the content before anyone can be invited.
+  Ownership can be transferred. A deleted or withdrawn workspace stays readable, and can be
+  kept as a local copy or removed.
+- Deleting a profile asks for its name, offers a backup and removes its files.
+
+### Changed
+
+- Tokens are kept in the keychain of the operating system. Without one, the app asks whether to
+  use a file or to sign in at each start.
+- An expired session only asks for the password.
+- Switching to a password-protected or team profile always asks for the password.
+- A copied or moved workspace gets new ids, so that it can be synced by the other profile.
+  Shared workspaces can be copied, not moved.
+
+### Removed
+
+- The “encrypt at rest” switch, which did nothing. Local data is not encrypted; use disk
+  encryption.
+
+### Fixed
+
+- The lock screen accepts input again after the waiting time.
+- Team sessions now have an expiry, so “Continue as …” is offered while they are valid.
+- Saving a keyboard shortcut no longer replaces the other settings of a tool.
+- Imported workspaces are uploaded.
+
+### Known limitations
+
+- Viewers cannot save anything, but some views still show their edit buttons.
+- Attachments of a workspace do not reach other devices yet (plan 06).
+- If two devices rename the same workspace at once, the one that syncs last wins.
+
 ## [0.7.0] — 2026-12-31
 
 Sync engine (plan 04): every row reaches every device, edits are no longer lost, and changes

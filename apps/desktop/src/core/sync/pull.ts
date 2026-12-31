@@ -5,13 +5,22 @@
  * A row with unsent changes is never overwritten: if the server has a newer,
  * different version, it is kept in `sync_conflicts` until the user decides.
  */
-import type { SyncAspect, SyncPullResult, Tombstone } from '@syncrohws/shared-types';
+import type { SyncAspect, SyncPullResult, SyncTool, Tombstone, TombstoneKind } from '@syncrohws/shared-types';
 import type { Statement } from '../db';
 import { eventBus } from '../events';
 import { useSyncStore } from '../../store/syncStore';
 import { cursorStatement, readCursor, readMeta, writeMeta, type SyncContext } from './context';
 import { trpcQuery } from './http';
-import { readRow, sameContent, TABLES, upsert, type RemoteRow, type RowKind } from './rows';
+import {
+  mergeTool,
+  readRow,
+  sameContent,
+  TABLES,
+  upsert,
+  type LocalRow,
+  type RemoteRow,
+  type RowKind,
+} from './rows';
 
 const PAGE_SIZE = 500;
 
@@ -21,12 +30,14 @@ const PARENT_EDITED: Record<RowKind, string> = {
   aspect: `EXISTS (SELECT 1 FROM base_entities p WHERE p.id = entity_aspects.entity_id AND p.dirty = 1)`,
   relation: `EXISTS (SELECT 1 FROM base_entities p WHERE p.dirty = 1
                AND p.id IN (entity_relations.from_entity_id, entity_relations.to_entity_id))`,
+  tool: '0',
 };
 
 interface Changes {
   coreIds: Set<string>;
   aspectTypes: Set<SyncAspect['aspect_type']>;
   relationIds: Set<string>;
+  toolIds: Set<string>;
   /** Ids of this page that may have become conflicts. */
   touched: { kind: RowKind; id: string }[];
 }
@@ -65,6 +76,13 @@ async function addRow(
   statements.push(...statementsBefore);
 
   const newer = !local || remote.revision > local.revision;
+  if (kind === 'tool' && local?.dirty === 1 && newer && local['base_json']) {
+    const merge = mergeStatement(local, remote as SyncTool);
+    if (merge) {
+      statements.push(merge);
+      changes.toolIds.add(remote.id);
+    }
+  }
   const equal = !!local && local.dirty === 1 && newer && sameContent(kind, local, remote);
   if (equal) {
     statements.push({
@@ -102,12 +120,39 @@ async function addRow(
   if (!newer || equal || local?.dirty) return;
   if (kind === 'core') changes.coreIds.add(remote.id);
   else if (kind === 'aspect') changes.aspectTypes.add((remote as SyncAspect).aspect_type);
+  else if (kind === 'tool') changes.toolIds.add(remote.id);
   else changes.relationIds.add(remote.id);
+}
+
+/** Both sides changed a tool instance: write the combination, if there is one. */
+function mergeStatement(local: LocalRow, remote: SyncTool): Statement | null {
+  const merged = mergeTool(JSON.parse(local['base_json'] as string) as SyncTool, local, remote);
+  if (!merged) return null;
+  return {
+    sql: `UPDATE workspace_tools
+             SET name = ?, description = ?, config = ?, sort_order = ?, deleted_at = ?,
+                 revision = ?, base_json = ?, dirty = ?
+           WHERE id = ? AND edit_seq = ?`,
+    params: [
+      merged.name,
+      merged.description,
+      JSON.stringify(merged.config),
+      merged.sort_order,
+      merged.deleted_at,
+      remote.revision,
+      JSON.stringify(remote),
+      sameContent('tool', { ...local, ...merged, config: JSON.stringify(merged.config) }, remote)
+        ? 0
+        : 1,
+      remote.id,
+      local.edit_seq,
+    ],
+  };
 }
 
 async function addTombstone(
   ctx: SyncContext,
-  t: Tombstone,
+  t: Tombstone & { kind: TombstoneKind },
   statements: Statement[],
   changes: Changes,
 ): Promise<void> {
@@ -151,12 +196,14 @@ async function writePage(ctx: SyncContext, page: SyncPullResult, cursor: number)
     coreIds: new Set(),
     aspectTypes: new Set(),
     relationIds: new Set(),
+    toolIds: new Set(),
     touched: [],
   };
   const statements: Statement[] = [];
   for (const row of page.cores) await addRow(ctx, 'core', row, statements, changes);
   for (const row of page.aspects) await addRow(ctx, 'aspect', row, statements, changes);
   for (const row of page.relations) await addRow(ctx, 'relation', row, statements, changes);
+  for (const row of page.tools ?? []) await addRow(ctx, 'tool', row, statements, changes);
   for (const row of page.tombstones) await addTombstone(ctx, row, statements, changes);
   statements.push(
     cursorStatement(ctx.serverUrl, {
@@ -175,12 +222,13 @@ async function writePage(ctx: SyncContext, page: SyncPullResult, cursor: number)
     );
     if (row) eventBus.emit('sync:conflict', { kind, id, server_revision: row.remote_revision });
   }
-  const { coreIds, aspectTypes, relationIds } = changes;
-  if (ctx.isOpen() && coreIds.size + aspectTypes.size + relationIds.size > 0) {
+  const { coreIds, aspectTypes, relationIds, toolIds } = changes;
+  if (ctx.isOpen() && coreIds.size + aspectTypes.size + relationIds.size + toolIds.size > 0) {
     eventBus.emit('sync:applied', {
       coreIds: [...coreIds],
       aspectTypes: [...aspectTypes],
       relationIds: [...relationIds],
+      toolIds: [...toolIds],
     });
   }
 }
@@ -190,6 +238,10 @@ export async function pull(ctx: SyncContext): Promise<void> {
   // fixed server; unsent changes are safe, see above.
   const fullPullKey = `full_pull:${ctx.serverUrl}`;
   let fullPullDone = (await readMeta(ctx, fullPullKey)) !== null;
+  // Servers from protocol 3 on send tool instances. Download once more for
+  // those that lie behind the position.
+  const toolPullKey = `full_pull_tools:${ctx.serverUrl}`;
+  let toolPullDone = (await readMeta(ctx, toolPullKey)) !== null;
   let cursor = await readCursor(ctx, ctx.serverUrl);
   let received = 0;
 
@@ -203,12 +255,22 @@ export async function pull(ctx: SyncContext): Promise<void> {
     );
     ctx.signal.throwIfAborted();
 
-    if (!fullPullDone && (page.protocol ?? 1) >= 2) {
-      fullPullDone = true;
+    const protocol = page.protocol ?? 1;
+    await ctx.batch([writeMeta(`protocol:${ctx.serverUrl}`, String(protocol))]);
+    const needsFull = !fullPullDone && protocol >= 2;
+    const needsTools = !toolPullDone && protocol >= 3;
+    if (needsFull || needsTools) {
       const restart = cursor > 0;
       if (restart) cursor = 0;
+      const now = new Date().toISOString();
+      const markers = [
+        ...(needsFull ? [writeMeta(fullPullKey, now)] : []),
+        ...(needsTools ? [writeMeta(toolPullKey, now)] : []),
+      ];
+      fullPullDone ||= needsFull;
+      toolPullDone ||= needsTools;
       await ctx.batch([
-        writeMeta(fullPullKey, new Date().toISOString()),
+        ...markers,
         ...(restart ? [cursorStatement(ctx.serverUrl, { last_pull_revision: 0 })] : []),
       ]);
       if (restart) continue;
@@ -217,7 +279,11 @@ export async function pull(ctx: SyncContext): Promise<void> {
     const next = Math.max(cursor, page.latest_revision);
     await writePage(ctx, page, next);
     received +=
-      page.cores.length + page.aspects.length + page.relations.length + page.tombstones.length;
+      page.cores.length +
+      page.aspects.length +
+      page.relations.length +
+      (page.tools?.length ?? 0) +
+      page.tombstones.length;
 
     // Without progress the same page would come again and again.
     if (!page.has_more || next === cursor) break;

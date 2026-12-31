@@ -6,6 +6,8 @@ send nothing.
 | Data | Content | Kept |
 |---|---|---|
 | Accounts (`users`) | email, display name, role, password hash (bcrypt) | until the user is deleted |
+| Profiles and their workspace list (`profiles`, `profile_workspaces`) | names, colours | until the user is deleted |
+| Tool instances (`workspace_tools`) | board and calendar names, settings | like the entries of the workspace |
 | Devices (`devices`) | name, profile ID, token hash, last seen | until the user is deleted |
 | Workspaces and members | names, roles, who invited whom | until deleted; a deleted workspace is only marked |
 | Entries (`base_entities`, `entity_aspects`, `entity_relations`) | everything synced, **unencrypted**, including time entries and window titles | until deleted by a user |

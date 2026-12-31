@@ -313,6 +313,11 @@ async function runProfileMigrations(db: Database): Promise<void> {
   await db.execute(`CREATE INDEX IF NOT EXISTS idx_workspaces_parent ON workspaces(parent_id);`);
   await db.execute(`CREATE INDEX IF NOT EXISTS idx_workspaces_deleted ON workspaces(deleted_at);`);
 
+  // Plan 05: sync of the workspace list. A row is unsent when its content differs
+  // from `base_json`, the version last seen on the server.
+  await ensureColumn(db, 'workspaces', 'revision', `\`revision\` integer NOT NULL DEFAULT 0`);
+  await ensureColumn(db, 'workspaces', 'base_json', `\`base_json\` text`);
+
   console.log('[db] Profile migrations complete');
 }
 
@@ -573,6 +578,19 @@ async function runWorkspaceMigrations(db: Database): Promise<void> {
   for (const table of ['base_entities', 'entity_aspects', 'entity_relations']) {
     await ensureColumn(db, table, 'edit_seq', `\`edit_seq\` integer NOT NULL DEFAULT 0`);
   }
+  // ── Plan 05: tool instances are synced ────────────────────────────────────
+  // `base_json` is the server's version, for merging field by field.
+  for (const [column, ddl] of [
+    ['updated_at', `\`updated_at\` text`],
+    ['deleted_at', `\`deleted_at\` text`],
+    ['revision', `\`revision\` integer NOT NULL DEFAULT 0`],
+    ['dirty', `\`dirty\` integer NOT NULL DEFAULT 1`],
+    ['edit_seq', `\`edit_seq\` integer NOT NULL DEFAULT 0`],
+    ['base_json', `\`base_json\` text`],
+  ] as const) {
+    await ensureColumn(db, 'workspace_tools', column, ddl);
+  }
+
   // `remote_json` is NULL when the server deleted the row.
   await db.execute(`
     CREATE TABLE IF NOT EXISTS sync_conflicts (

@@ -1,6 +1,6 @@
 [package]
 name = "syncrohws"
-version = "0.7.0"
+version = "0.8.0"
 description = "SyncroLWS — offline-first business management system"
 authors = ["AlexsProGrammer"]
 license = "MIT"
@@ -28,6 +28,16 @@ csv                    = "1.3"
 rusqlite               = { version = "0.32", features = ["bundled"] }
 calamine               = "0.26"
 sha2                   = "0.10"
+
+# Tokens in the keychain of the operating system (plan 05, H6).
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
 
 [dev-dependencies]
 sqlx                   = { version = "0.8", features = ["sqlite", "runtime-tokio"] }

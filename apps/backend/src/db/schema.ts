@@ -1,16 +1,4 @@
-import {
-  pgTable,
-  uuid,
-  text,
-  jsonb,
-  integer,
-  bigint,
-  timestamp,
-  boolean,
-  index,
-  uniqueIndex,
-  primaryKey,
-} from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, jsonb, integer, bigint, timestamp, boolean, index, uniqueIndex, primaryKey } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 // ── global revision sequence ─────────────────────────────────────────────────
@@ -318,3 +306,54 @@ export type WorkspaceMemberRow = typeof workspaceMembers.$inferSelect;
 export type NewWorkspaceMemberRow = typeof workspaceMembers.$inferInsert;
 export type AuditLogRow = typeof auditLog.$inferSelect;
 export type NewAuditLogRow = typeof auditLog.$inferInsert;
+
+// ── Plan 05: profiles, workspace list, tool instances ────────────────────────
+
+export const profiles = pgTable(
+  'profiles',
+  {
+    id: text('id').primaryKey(),
+    user_id: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    color: text('color').notNull().default('#6366f1'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => ({ userIdx: index('profiles_user_idx').on(t.user_id) }),
+);
+
+export const profileWorkspaces = pgTable(
+  'profile_workspaces',
+  {
+    profile_id: text('profile_id').notNull().references(() => profiles.id, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    icon: text('icon').notNull().default('folder'),
+    color: text('color').notNull().default('#6366f1'),
+    parent_id: text('parent_id'),
+    sort_order: integer('sort_order').notNull().default(0),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull(),
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
+    revision: bigint('revision', { mode: 'number' }).notNull(),
+    last_modified_by_device: uuid('last_modified_by_device'),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.profile_id, t.id] }) }),
+);
+
+export const workspaceTools = pgTable('workspace_tools', {
+  id: uuid('id').primaryKey(),
+  profile_id: text('profile_id').notNull(),
+  workspace_id: text('workspace_id').notNull(),
+  tool_id: text('tool_id').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  config: jsonb('config').notNull().default({}),
+  sort_order: integer('sort_order').notNull().default(0),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull(),
+  deleted_at: timestamp('deleted_at', { withTimezone: true }),
+  revision: bigint('revision', { mode: 'number' }).notNull(),
+  last_modified_by_device: uuid('last_modified_by_device'),
+});

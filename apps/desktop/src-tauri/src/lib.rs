@@ -4,6 +4,7 @@ use tauri_plugin_deep_link::DeepLinkExt;
 mod backup;
 mod batch;
 mod commands;
+mod secrets;
 
 // ── Deep Links ────────────────────────────────────────────────────────────────
 
@@ -62,6 +63,10 @@ pub fn run() {
             commands::get_workspace_path,
             commands::copy_workspace_data,
             commands::clear_profile_data,
+            commands::delete_profile_folder,
+            secrets::secret_set,
+            secrets::secret_get,
+            secrets::secret_delete,
             commands::stream_file_to_sqlite,
             batch::execute_batch,
             backup::create_backup,

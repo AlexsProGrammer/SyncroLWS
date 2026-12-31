@@ -46,13 +46,13 @@ export async function workspaceRole(
   return role === 'owner' || role === 'editor' || role === 'viewer' ? role : null;
 }
 
-async function isTeamWorkspace(workspaceId: string): Promise<boolean> {
+async function teamWorkspace(workspaceId: string) {
   const rows = await db
-    .select({ id: workspaces.id })
+    .select({ id: workspaces.id, deleted_at: workspaces.deleted_at })
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId))
     .limit(1);
-  return rows.length > 0;
+  return rows[0] ?? null;
 }
 
 const notAMember = () =>
@@ -72,9 +72,13 @@ export async function assertWorkspaceAccess(
   workspaceId: string,
   mode: 'read' | 'write',
 ): Promise<void> {
+  const team = mode === 'write' ? await teamWorkspace(workspaceId) : null;
+  if (team?.deleted_at) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'This workspace was deleted.' });
+  }
   if (scope.mode === 'user') {
     if (auth.kind === 'user' && auth.orgRole === 'admin') return;
-  } else if (mode === 'read' || !(await isTeamWorkspace(workspaceId))) {
+  } else if (mode === 'read' || !team) {
     return;
   }
   const role = await workspaceRole(workspaceId, scope.userId);

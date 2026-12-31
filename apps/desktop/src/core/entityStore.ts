@@ -15,6 +15,8 @@
  * `core:*` and `aspect:*` event-bus events are the only update channel.
  */
 
+import { assertCanMutate } from './permissions';
+import { listToolRows } from './toolInstances';
 import { executeBatch, getWorkspaceDB, type Statement } from './db';
 import { eventBus } from './events';
 import { useSyncStore } from '@/store/syncStore';
@@ -37,34 +39,6 @@ function nowIso(): string {
 
 function uuid(): string {
   return crypto.randomUUID();
-}
-
-/**
- * Phase U — block mutations when:
- *   - the user's enterprise token has expired (sync engine flipped readonly), OR
- *   - the active workspace is shared and the caller's role is `viewer`.
- *
- * Lazy imports keep this module decoupled from the React stores during
- * test/SSR contexts.
- */
-function assertCanMutate(): void {
-  let readonly = false;
-  let role: 'owner' | 'editor' | 'viewer' | undefined;
-  try {
-    readonly = !!useSyncStore.getState().readonly;
-    const ws = useWorkspaceStore.getState();
-    if (ws.activeWorkspaceId) {
-      role = ws.membership.find((m) => m.workspace_id === ws.activeWorkspaceId)?.role;
-    }
-  } catch {
-    return; // stores unavailable — fall through (e.g. unit tests)
-  }
-  if (readonly) {
-    throw new Error('Sync session is read-only. Reconnect to make changes.');
-  }
-  if (role === 'viewer') {
-    throw new Error('You have viewer access only. Ask the workspace owner for editor rights.');
-  }
 }
 
 interface CoreRow {
@@ -804,17 +778,7 @@ interface ToolInstanceRow {
  * when attaching an aspect that requires a tool instance scope.
  */
 export async function listToolInstances(tool_id?: string): Promise<ToolInstance[]> {
-  const db = getWorkspaceDB();
-  const rows = tool_id
-    ? await db.select<ToolInstanceRow[]>(
-        `SELECT id, tool_id, name, description, config, sort_order, created_at
-           FROM workspace_tools WHERE tool_id = ? ORDER BY sort_order ASC, created_at ASC`,
-        [tool_id],
-      )
-    : await db.select<ToolInstanceRow[]>(
-        `SELECT id, tool_id, name, description, config, sort_order, created_at
-           FROM workspace_tools ORDER BY sort_order ASC, created_at ASC`,
-      );
+  const rows = await listToolRows(tool_id);
   return rows.map((r) => ({
     id: r.id,
     tool_id: r.tool_id,

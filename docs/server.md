@@ -4,6 +4,17 @@
 `apps/backend/docker-compose.prod.yml`: built code, no source mount, your own
 secrets, and only the backend port, bound to `127.0.0.1`.
 
+## Before upgrading to 0.8.0
+
+Back up the database. The migration creates a profile for every paired device. If one profile
+ID was paired by two different users it stops and names the ID. Decide whose it is, delete the
+other user's rows from `devices`, and start again:
+
+```sql
+SELECT id, user_id, name, last_seen_at FROM devices WHERE profile_id = '<id from the message>';
+DELETE FROM devices WHERE id = '<row of the wrong user>';
+```
+
 ## Before upgrading to 0.6.0
 
 1. Back up the database:

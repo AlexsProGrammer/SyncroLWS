@@ -12,6 +12,7 @@ import { useSyncStore } from '@/store/syncStore';
 import { useProfileStore } from '@/store/profileStore';
 import { eventBus } from '@/core/events';
 import { getServerUrlError } from '@/core/serverUrl';
+import { tokenExpiry } from '@/core/token';
 
 /** Must match the server's minimum for new passwords. */
 export const MIN_PASSWORD_LENGTH = 10;
@@ -124,7 +125,7 @@ export async function login(
 
   const result: LoginResult = {
     token: data.token,
-    expiresAt: null,
+    expiresAt: tokenExpiry(data.token),
     mustChangePassword: !!data.must_change_password,
     user: data.user,
   };
@@ -186,7 +187,7 @@ export async function changePassword(
   useSyncStore.getState().setUserSession({
     serverUrl: s.syncUrl,
     token: data.token,
-    expiresAt: null,
+    expiresAt: tokenExpiry(data.token),
     userId: s.userId,
     email: s.userEmail,
     displayName: s.userDisplayName,

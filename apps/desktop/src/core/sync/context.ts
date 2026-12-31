@@ -8,6 +8,8 @@ export interface SyncContext extends WorkspaceHandle {
   signal: AbortSignal;
   /** True if this workspace is the one shown in the UI right now. */
   isOpen: () => boolean;
+  /** Viewers and removed members only download. */
+  downloadOnly?: boolean;
 }
 
 export async function readMeta(ws: WorkspaceHandle, key: string): Promise<string | null> {

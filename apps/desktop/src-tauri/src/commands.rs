@@ -196,6 +196,25 @@ fn copy_dir_all(src_dir: &std::path::Path, dst_dir: &std::path::Path) -> Result<
     Ok(())
 }
 
+/// Removes a deleted profile with all its workspaces and files. Its backups are
+/// stored elsewhere and stay.
+///
+/// Frontend: `invoke('delete_profile_folder', { uuid: '...' })`
+#[tauri::command]
+pub fn delete_profile_folder(app: tauri::AppHandle, uuid: String) -> Result<(), String> {
+    validate_uuid(&uuid)?;
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app data dir: {e}"))?;
+    let profile_dir = app_data.join("profiles").join(&uuid);
+    if profile_dir.exists() {
+        std::fs::remove_dir_all(&profile_dir)
+            .map_err(|e| format!("Failed to delete the profile folder: {e}"))?;
+    }
+    Ok(())
+}
+
 /// Copies a workspace's SQLite database and all associated files from one
 /// profile to another (or within the same profile for a duplicate).
 ///
