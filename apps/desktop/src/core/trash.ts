@@ -1,7 +1,9 @@
 /** Deleted entries: undo right away, restore later, or delete for good. */
 import { getCurrentWorkspaceId, getWorkspaceDB, openWorkspaceDB } from './db';
 import { filesOf, removeIfUnused } from './fileStore';
-import { purgeEntity, restoreEntity, softDeleteEntity } from './entityStore';
+import { getEntity, purgeEntity, restoreEntity, softDeleteEntity } from './entityStore';
+import { fileUsage } from './files';
+import { confirmAction } from '@/ui/components/ConfirmDialog';
 import { assertCanMutate } from './permissions';
 import { run } from './feedback';
 import { eventBus } from './events';
@@ -67,10 +69,25 @@ export async function emptyExpiredTrash(now = Date.now()): Promise<number> {
   return rows.length;
 }
 
+/** A file that other entries use is only deleted after asking. */
+async function mayDelete(id: string): Promise<boolean> {
+  const file = (await getEntity(id))?.aspects.find((a) => a.aspect_type === 'file_attachment');
+  const hash = file?.data['hash'] as string | undefined;
+  if (!hash) return true;
+  const used = await fileUsage(id, hash);
+  if (!used.length) return true;
+  return confirmAction({
+    title: t('This file is used elsewhere'),
+    description: t('It is used by: {{entries}}. Delete it anyway?', { entries: used.map((u) => u.title).join(', ') }),
+    confirm: t('Delete'),
+  });
+}
+
 /** Delete at once and offer “Undo” for a few seconds. */
 export async function deleteWithUndo(id: string, kind?: string): Promise<void> {
   const deleted = await run(
     async () => {
+      if (!(await mayDelete(id))) return false;
       await softDeleteEntity(id);
       return true;
     },

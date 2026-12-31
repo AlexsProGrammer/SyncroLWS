@@ -32,6 +32,8 @@ sha2                   = "0.10"
 # Title and icon of bookmarks.
 reqwest                = { version = "0.13", default-features = false, features = ["rustls"] }
 base64                 = "0.22"
+# "Open" with the default program.
+open                   = "5"
 
 # Tokens in the keychain of the operating system (plan 05, H6).
 [target.'cfg(target_os = "linux")'.dependencies]

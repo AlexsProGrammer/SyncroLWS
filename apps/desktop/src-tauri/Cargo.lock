@@ -5145,6 +5145,7 @@ dependencies = [
  "calamine",
  "csv",
  "keyring",
+ "open",
  "reqwest",
  "rusqlite",
  "serde",
