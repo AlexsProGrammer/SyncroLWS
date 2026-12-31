@@ -4,6 +4,7 @@ use tauri_plugin_deep_link::DeepLinkExt;
 mod backup;
 mod batch;
 mod commands;
+mod page_info;
 mod secrets;
 
 // ── Deep Links ────────────────────────────────────────────────────────────────
@@ -67,6 +68,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_active_window,
+            page_info::fetch_page_info,
             commands::create_profile_folder,
             commands::get_profile_path,
             commands::create_workspace_folder,

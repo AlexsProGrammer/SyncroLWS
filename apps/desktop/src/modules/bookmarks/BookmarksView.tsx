@@ -9,7 +9,6 @@ import {
   createEntity,
   listByAspect,
   updateAspect,
-  updateCore,
   type AspectWithCore,
 } from '@/core/entityStore';
 import { Button } from '@/ui/components/button';
@@ -32,16 +31,11 @@ import {
   DialogTitle,
 } from '@/ui/components/dialog';
 import type { BookmarkAspectData } from '@syncrohws/shared-types';
+import { normalizeUrl } from '@/lib/url';
+import { domainOf, fillFromPage, openBookmark } from './pageInfo';
+import { Favicon } from './Favicon';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function getDomain(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return url;
-  }
-}
 
 function dataOf(item: AspectWithCore): Partial<BookmarkAspectData> {
   return item.aspect.data as Partial<BookmarkAspectData>;
@@ -90,12 +84,13 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
 
   const createBookmark = useCallback(async () => {
     if (!newUrl.trim()) return;
-    const url = newUrl.trim();
+    const url = normalizeUrl(newUrl);
+    if (!url) return;
     const tags = newTags.split(',').map((t) => t.trim()).filter(Boolean);
     try {
-      await createEntity({
+      const created = await createEntity({
         core: {
-          title: newTitle.trim() || getDomain(url),
+          title: newTitle.trim() || domainOf(url),
           description: newDescription.trim(),
           color: newColor,
           tags,
@@ -111,6 +106,7 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
       setNewTags('');
       setNewPinned(false);
       setShowCreateDialog(false);
+      void fillFromPage(created.core.id, url);
     } catch (err) {
       reportError(t("The bookmark couldn't be saved. Please try again."), err);
     }
@@ -230,16 +226,22 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
                     }}
                     className="cursor-pointer"
                   >
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-sm font-medium text-foreground underline-offset-2 hover:underline"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {item.core.title}
-                    </a>
-                    <p className="mt-0.5 text-xs text-muted-foreground">{getDomain(url)}</p>
+                    <div className="flex items-center gap-2 pr-5">
+                      <Favicon hash={data.favicon_hash} />
+                      <a
+                        href={url}
+                        className="min-w-0 truncate text-sm font-medium text-foreground underline-offset-2 hover:underline"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          openBookmark(url);
+                        }}
+                        onAuxClick={(e) => e.preventDefault()}
+                      >
+                        {item.core.title}
+                      </a>
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{domainOf(url)}</p>
                   </div>
 
                   {item.core.description && (
@@ -290,7 +292,10 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
           <div className="mt-2 space-y-3">
             <div>
               <label className="mb-1 block text-xs text-muted-foreground">{t('Address')}</label>
-              <Input value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="https://…" autoFocus aria-label={t('Address')} />
+              <Input value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="https://…" autoFocus aria-label={t('Address')} aria-invalid={!!newUrl.trim() && !normalizeUrl(newUrl)} />
+              {newUrl.trim() && !normalizeUrl(newUrl) && (
+                <p role="alert" className="mt-1 text-xs text-red-700 dark:text-red-400">{t('Enter a web address (http or https).')}</p>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs text-muted-foreground">{t('Title')}</label>
@@ -331,7 +336,7 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
               {t('Pin to top')}
             </label>
 
-            <Button onClick={() => void createBookmark()} className="w-full" disabled={!newUrl.trim()}>
+            <Button onClick={() => void createBookmark()} className="w-full" disabled={!normalizeUrl(newUrl)}>
               {t('Save bookmark')}
             </Button>
           </div>
@@ -340,6 +345,3 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
     </div>
   );
 }
-
-// Re-export updateCore so it's clear how to update bookmark titles/colors externally.
-export { updateCore };
