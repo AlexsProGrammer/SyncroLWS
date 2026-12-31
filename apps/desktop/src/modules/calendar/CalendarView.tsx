@@ -10,23 +10,20 @@ import type {
   EventClickArg,
   DateSelectArg,
   EventDropArg,
+  EventContentArg,
 } from '@fullcalendar/core';
-import type { EventResizeDoneArg } from '@fullcalendar/interaction';
+import { Draggable, type DropArg, type EventResizeDoneArg } from '@fullcalendar/interaction';
 import { eventBus } from '@/core/events';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
-import {
-  createEntity,
-  listByAspect,
-  updateAspect,
-  type AspectWithCore,
-} from '@/core/entityStore';
+import { createEntity } from '@/core/entityStore';
+import { getToolConfig, updateToolConfig } from '@/core/toolInstances';
+import { getCalendarSources, type CalendarItem, type CalendarSource } from '@/registry/capabilities';
+import { addDays } from '@/lib/date';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/components/dialog';
+import { isPast, logTime, planTask, unplannedTasks } from './planning';
 import { Button } from '@/ui/components/button';
-import type {
-  CalendarEventAspectData,
-  TaskAspectData,
-  TimeLogAspectData,
-} from '@syncrohws/shared-types';
-import { toEventTimes, toStored, type EventTimes } from './eventData';
+import type { AspectType } from '@syncrohws/shared-types';
+import { toStored, type EventTimes } from './eventData';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -42,106 +39,133 @@ function showError(title: string, err: unknown): void {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
+type Shown = { source: CalendarSource; item: CalendarItem };
+
+const shownByDefault = (source: CalendarSource, chosen: Record<string, boolean>) =>
+  chosen[source.id] ?? source.defaultOn ?? false;
+
+/** A year around today, until the calendar says what it shows. */
+const initialRange = () => ({ from: addDays(new Date(), -183), to: addDays(new Date(), 183) });
+
 export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
   const calRef = useRef<FullCalendar>(null);
-  const [events, setEvents] = useState<AspectWithCore[]>([]);
-  const [taskEvents, setTaskEvents] = useState<EventInput[]>([]);
-  const [timeLogEvents, setTimeLogEvents] = useState<EventInput[]>([]);
+  const sources = useMemo(() => getCalendarSources(), []);
+  const [chosen, setChosen] = useState<Record<string, boolean> | null>(null);
+  const [shown, setShown] = useState<Shown[]>([]);
+  const [tasks, setTasks] = useState<{ id: string; title: string }[]>([]);
+  const [past, setPast] = useState<{ entityId: string; aspectType: AspectType; title: string; start: Date; end: Date } | null>(null);
+  const [range, setRange] = useState(initialRange);
   const [currentView, setCurrentView] = useState<ViewMode>('dayGridMonth');
-
-  // ── Load calendar events ──────────────────────────────────────────────────
-
-  const loadEvents = useCallback(async () => {
-    try {
-      const items = await listByAspect('calendar_event', { tool_instance_id: toolInstanceId ?? null });
-      setEvents(items);
-    } catch (err) {
-      console.error('[calendar] load failed:', err);
-    }
-  }, [toolInstanceId]);
-
-  // ── Load cross-module ghost events ────────────────────────────────────────
-
-  const loadCrossModuleEvents = useCallback(async () => {
-    try {
-      const taskItems = await listByAspect('task');
-      const tasks: EventInput[] = [];
-      for (const t of taskItems) {
-        const data = t.aspect.data as Partial<TaskAspectData>;
-        if (data.due_date) {
-          tasks.push({
-            id: `task__${t.core.id}`,
-            title: `📋 ${t.core.title}`,
-            start: data.due_date,
-            allDay: true,
-            backgroundColor: '#6366f1',
-            borderColor: '#6366f1',
-            textColor: '#fff',
-            editable: false,
-            extendedProps: { sourceType: 'task', sourceId: t.core.id },
-          });
-        }
-      }
-      setTaskEvents(tasks);
-
-      const logItems = await listByAspect('time_log');
-      const logs: EventInput[] = [];
-      for (const l of logItems) {
-        const data = l.aspect.data as Partial<TimeLogAspectData>;
-        if (data.start && data.end) {
-          logs.push({
-            id: `timelog__${l.core.id}`,
-            title: `⏱ ${l.core.title || 'Time log'}`,
-            start: data.start,
-            end: data.end,
-            backgroundColor: 'rgba(34, 197, 94, 0.15)',
-            borderColor: '#22c55e',
-            textColor: '#22c55e',
-            editable: false,
-            display: 'background',
-            extendedProps: { sourceType: 'time_log', sourceId: l.core.id },
-          });
-        }
-      }
-      setTimeLogEvents(logs);
-    } catch (err) {
-      console.error('[calendar] cross-module load failed:', err);
-    }
-  }, []);
+  const loads = useRef(0);
 
   useEffect(() => {
-    void loadEvents();
-    void loadCrossModuleEvents();
-  }, [loadEvents, loadCrossModuleEvents]);
+    if (!toolInstanceId) return setChosen({});
+    void getToolConfig(toolInstanceId)
+      .then((config) => setChosen((config['sources'] as Record<string, boolean> | undefined) ?? {}))
+      .catch(() => setChosen({}));
+  }, [toolInstanceId]);
 
-  useEntityEvents(() => {
-    void loadEvents();
-    void loadCrossModuleEvents();
-  });
+  const load = useCallback(async () => {
+    if (!chosen) return;
+    const mine = ++loads.current;
+    const results = await Promise.all(
+      sources
+        .filter((source) => shownByDefault(source, chosen))
+        .map(async (source) => {
+          try {
+            const items = await source.list(range.from, range.to, { toolInstanceId });
+            return items.map((item) => ({ source, item }));
+          } catch (err) {
+            console.error(`[calendar] source "${source.id}" failed:`, err);
+            return [];
+          }
+        }),
+    );
+    const open = await unplannedTasks().catch((err) => {
+      console.error('[calendar] tasks failed:', err);
+      return [];
+    });
+    if (mine !== loads.current) return;
+    setShown(results.flat());
+    setTasks(open);
+  }, [sources, chosen, range, toolInstanceId]);
+
+  useEffect(() => void load(), [load]);
+  useEntityEvents(() => void load());
+
+  const toggleSource = (source: CalendarSource): void => {
+    const next = { ...chosen, [source.id]: !shownByDefault(source, chosen ?? {}) };
+    setChosen(next);
+    if (toolInstanceId) {
+      void updateToolConfig(toolInstanceId, { sources: next }).catch((err) =>
+        showError('The choice could not be saved', err),
+      );
+    }
+  };
+
+  // Tasks from the side list can be dragged into the calendar.
+  const taskList = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!taskList.current) return;
+    const draggable = new Draggable(taskList.current, {
+      itemSelector: '[data-task-id]',
+      eventData: (el) => ({ title: el.textContent ?? '', create: false }),
+    });
+    return () => draggable.destroy();
+  }, []);
+
+  const handleDrop = useCallback(
+    (info: DropArg) => {
+      const id = info.draggedEl.dataset['taskId'];
+      if (!id) return;
+      void planTask(id, info.date, info.allDay, toolInstanceId).catch((err) =>
+        showError('The task could not be planned', err),
+      );
+    },
+    [toolInstanceId],
+  );
 
   // ── FullCalendar input ────────────────────────────────────────────────────
 
-  const fcEvents: EventInput[] = useMemo(() => {
-    const calEvents: EventInput[] = events.map((e) => {
-      const data = e.aspect.data as Partial<CalendarEventAspectData>;
-      const base: EventInput = {
-        id: e.core.id,
-        title: e.core.title,
-        ...toEventTimes(data),
-        backgroundColor: e.core.color,
-        borderColor: e.core.color,
-        extendedProps: {
-          sourceType: 'calendar_event',
-          sourceId: e.core.id,
-          aspectId: e.aspect.id,
-          location: data.location,
-          description: e.core.description,
-        },
-      };
-      return base;
-    });
-    return [...calEvents, ...taskEvents, ...timeLogEvents];
-  }, [events, taskEvents, timeLogEvents]);
+  const fcEvents: EventInput[] = useMemo(
+    () =>
+      shown.map(({ source, item }) => {
+        const color = item.color ?? source.color;
+        return {
+          id: `${source.id}__${item.id}`,
+          title: item.title,
+          start: item.start,
+          end: item.end,
+          allDay: item.allDay,
+          backgroundColor: color,
+          borderColor: color,
+          editable: !!source.move && !!item.movable,
+          ...item.extra,
+          extendedProps: { source, item },
+        };
+      }),
+    [shown],
+  );
+
+  const renderEvent = useCallback((arg: EventContentArg) => {
+    const item = arg.event.extendedProps['item'] as CalendarItem | undefined;
+    return (
+      <span className="flex min-w-0 items-center gap-1 px-1">
+        {item?.toggle && (
+          <input
+            type="checkbox"
+            aria-label={`Done: ${item.title}`}
+            checked={!!item.done}
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onChange={() => void item.toggle!().catch((err) => showError('The task could not be changed', err))}
+          />
+        )}
+        {arg.timeText && <span>{arg.timeText}</span>}
+        <span className={`truncate ${item?.done ? 'line-through opacity-60' : ''}`}>{arg.event.title}</span>
+      </span>
+    );
+  }, []);
 
   // ── Quick create ──────────────────────────────────────────────────────────
 
@@ -180,42 +204,40 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
     [quickCreate],
   );
 
+  const open = (entityId: string, aspectType: AspectType): void =>
+    eventBus.emit('nav:open-detail-sheet', { id: entityId, initialAspectType: aspectType });
+
   const handleEventClick = useCallback((clickInfo: EventClickArg) => {
-    const props = clickInfo.event.extendedProps;
-    if (props.sourceType === 'task') {
-      eventBus.emit('nav:open-detail-sheet', {
-        id: props.sourceId as string,
-        initialAspectType: 'task',
+    const item = clickInfo.event.extendedProps['item'] as CalendarItem;
+    const { start, end } = clickInfo.event;
+    if (start && isPast({ ...item, start: start.toISOString(), end: (end ?? start).toISOString() })) {
+      setPast({
+        entityId: item.entityId,
+        aspectType: item.aspectType,
+        title: item.title,
+        start,
+        end: end ?? new Date(start.getTime() + 3_600_000),
       });
       return;
     }
-    if (props.sourceType === 'time_log') {
-      eventBus.emit('nav:open-detail-sheet', {
-        id: props.sourceId as string,
-        initialAspectType: 'time_log',
-      });
-      return;
-    }
-    eventBus.emit('nav:open-detail-sheet', {
-      id: clickInfo.event.id,
-      initialAspectType: 'calendar_event',
-    });
+    open(item.entityId, item.aspectType);
   }, []);
 
-  /** Drop and resize. On any failure the event goes back to where it was. */
+  /** Drop and resize. On any failure the entry goes back to where it was. */
   const saveMove = useCallback(async (info: EventDropArg | EventResizeDoneArg) => {
     const { event } = info;
-    const aspectId = event.extendedProps.aspectId as string | undefined;
-    if (event.extendedProps.sourceType !== 'calendar_event' || !aspectId || !event.start) {
+    const source = event.extendedProps['source'] as CalendarSource | undefined;
+    const item = event.extendedProps['item'] as CalendarItem | undefined;
+    if (!source?.move || !item || !event.start) {
       info.revert();
       return;
     }
     try {
-      await updateAspect(aspectId, { data: { ...toStored(event.start, event.end, event.allDay) } });
+      await source.move(item.id, event.start, event.end, event.allDay);
     } catch (err) {
       console.error('[calendar] save failed:', err);
       info.revert();
-      showError('The event could not be moved', err);
+      showError('The entry could not be moved', err);
     }
   }, []);
 
@@ -287,7 +309,34 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
         </Button>
       </div>
 
+      <div className="mb-2 flex flex-wrap gap-3 text-xs" role="group" aria-label="Shown in this calendar">
+        {sources.map((source) => (
+          <label key={source.id} className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={shownByDefault(source, chosen ?? {})}
+              onChange={() => toggleSource(source)}
+              style={{ accentColor: source.color }}
+            />
+            <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: source.color }} />
+            {source.label}
+          </label>
+        ))}
+      </div>
+
       {/* ── Calendar ───────────────────────────────────────────────── */}
+      <div className="flex min-h-0 flex-1 gap-3">
+      <aside className="hidden w-44 shrink-0 flex-col md:flex">
+        <p className="text-xs font-medium text-muted-foreground">Open tasks</p>
+        <p className="mb-1 text-[10px] text-muted-foreground">Drag into the calendar to plan time.</p>
+        <ul ref={taskList} className="flex-1 space-y-1 overflow-y-auto">
+          {tasks.map((task) => (
+            <li key={task.id} data-task-id={task.id} className="cursor-grab truncate rounded border border-border px-2 py-1 text-xs">
+              {task.title}
+            </li>
+          ))}
+        </ul>
+      </aside>
       <div className="calendar-wrapper flex-1 overflow-auto">
         <FullCalendar
           ref={calRef}
@@ -295,6 +344,10 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
           initialView={currentView}
           headerToolbar={false}
           events={fcEvents}
+          eventContent={renderEvent}
+          droppable
+          drop={handleDrop}
+          datesSet={(info) => setRange({ from: info.start, to: info.end })}
           selectable
           editable
           eventResizableFromStart
@@ -314,6 +367,36 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
           }}
         />
       </div>
+      </div>
+
+      <Dialog open={past !== null} onOpenChange={(o) => !o && setPast(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{past?.title}</DialogTitle>
+          </DialogHeader>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              onClick={() => {
+                if (past) void logTime(past).catch((err) => showError('The time could not be logged', err));
+                setPast(null);
+              }}
+            >
+              Log this time
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (past) open(past.entityId, past.aspectType);
+                setPast(null);
+              }}
+            >
+              Open
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
