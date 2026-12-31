@@ -46,6 +46,8 @@
     "@tauri-apps/plugin-deep-link": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.7.1",
     "@tauri-apps/plugin-fs": "^2.0.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@tauri-apps/plugin-shell": "^2.6.0",
     "@tauri-apps/plugin-sql": "^2.0.0",
     "@tiptap/core": "^2.27.3",
     "@tiptap/extension-code-block-lowlight": "^2.27.3",

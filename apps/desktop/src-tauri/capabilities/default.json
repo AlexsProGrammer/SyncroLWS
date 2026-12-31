@@ -69,6 +69,7 @@
     "sql:allow-select",
     "sql:allow-close",
     "deep-link:default",
-    "dialog:allow-open"
+    "dialog:allow-open",
+    "notification:default"
   ]
 }

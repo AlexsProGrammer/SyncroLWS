@@ -12,6 +12,10 @@ export interface Prefs {
   weekStart: number;
   hour12: boolean;
   currency: string;
+  /** Reminders of events and habits on this device. */
+  reminders: boolean;
+  /** Fetch title and icon of new bookmarks from their site. */
+  bookmarkFetch: boolean;
 }
 
 const REGION_CURRENCY: Record<string, string> = {
@@ -37,6 +41,8 @@ export function systemPrefs(tag = typeof navigator === 'undefined' ? 'en-US' : n
     weekStart,
     hour12: new Intl.DateTimeFormat(tag, { hour: 'numeric' }).resolvedOptions().hour12 ?? false,
     currency: REGION_CURRENCY[region.toUpperCase()] ?? (language === 'en' && region === '' ? 'USD' : 'EUR'),
+    reminders: true,
+    bookmarkFetch: true,
   };
 }
 

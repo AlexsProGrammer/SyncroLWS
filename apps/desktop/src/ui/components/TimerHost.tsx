@@ -5,6 +5,9 @@
 import * as React from 'react';
 import '@/core/repairs';
 import '@/store/pomodoroStore';
+import { startReminders } from '@/core/reminders';
+import { useWorkspaceStore } from '@/store/workspaceStore';
+import { usePrefs } from '@/store/prefsStore';
 import { openWorkspaceDB, getCurrentWorkspaceId } from '@/core/db';
 import { discardTimeLog, finishTimeLog, useTimerStore } from '@/store/timerStore';
 import { toLocalInput } from '@/lib/utils';
@@ -22,6 +25,10 @@ export function TimerHost(): React.ReactElement {
 
   React.useEffect(() => {
     void useTimerStore.getState().load();
+    return startReminders(
+      () => useWorkspaceStore.getState().workspaces.map((w) => w.id),
+      () => usePrefs.getState().reminders,
+    );
   }, []);
 
   return (

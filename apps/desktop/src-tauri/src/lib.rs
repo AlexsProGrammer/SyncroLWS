@@ -47,6 +47,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             // Before the UI can open a database: setup blocks its commands.
             let app_data = app.path().app_data_dir()?;

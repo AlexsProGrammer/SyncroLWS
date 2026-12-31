@@ -79,6 +79,9 @@ export function toEventTimes(data: Partial<CalendarEventAspectData>): EventInput
   if (!data.recurrence_rule) return base;
   const rrule = recurrence(data.recurrence_rule, times);
   if (!rrule) return base;
+  // Skipped dates, written like the start of the series.
+  const time = times.all_day ? '' : wallClock(times.start).slice(10);
+  const exdate = (data.exdates ?? []).map((day) => `${day}${time}`);
   const length = times.all_day
     ? {
         days: Math.round(
@@ -89,6 +92,5 @@ export function toEventTimes(data: Partial<CalendarEventAspectData>): EventInput
         milliseconds:
           Math.max(0, new Date(times.end).getTime() - new Date(times.start).getTime()) || 3_600_000,
       };
-  // Moving one occurrence would move the whole series; that is done in the editor.
-  return { allDay: times.all_day, rrule, duration: length, editable: false };
+  return { allDay: times.all_day, rrule, duration: length, ...(exdate.length ? { exdate } : {}) };
 }

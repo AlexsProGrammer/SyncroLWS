@@ -25,7 +25,7 @@ import { eventBus } from '@/core/events';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
 import { createEntity } from '@/core/entityStore';
 import { getToolConfig, updateToolConfig } from '@/core/toolInstances';
-import { getCalendarSources, type CalendarItem, type CalendarSource } from '@/registry/capabilities';
+import { getCalendarSources, type CalendarItem, type CalendarSource, type SeriesScope } from '@/registry/capabilities';
 import { addDays } from '@/lib/date';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/components/dialog';
 import { isPast, logTime, planTask, unplannedTasks } from './planning';
@@ -38,6 +38,78 @@ const LOCALES = [deLocale];
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type ViewMode = 'dayGridMonth' | 'timeGridWeek' | 'timeGridDay' | 'listWeek';
+
+type SeriesDialog = {
+  item: CalendarItem;
+  /** The start of the occurrence before any change. */
+  occurrence: Date;
+  start: Date;
+  end: Date | null;
+  allDay: boolean;
+  /** Dragged or resized, as opposed to clicked. */
+  moved: boolean;
+};
+
+/** Which part of a repeating event is meant. */
+function SeriesPrompt({
+  dialog,
+  onClose,
+  onChange,
+  onRemove,
+  onLog,
+}: {
+  dialog: SeriesDialog | null;
+  onClose: () => void;
+  onChange: (dialog: SeriesDialog, scope: SeriesScope) => void;
+  onRemove: (dialog: SeriesDialog, scope: SeriesScope) => void;
+  onLog: (dialog: SeriesDialog) => void;
+}): React.ReactElement {
+  const [scope, setScope] = useState<SeriesScope>('one');
+  const scopes: [SeriesScope, string][] = [
+    ['one', t('Only this event')],
+    ['following', t('This and all following events')],
+    ['all', t('All events of the series')],
+  ];
+  const past = !!dialog && !dialog.moved && !dialog.allDay && (dialog.end ?? dialog.start) < new Date();
+  return (
+    <Dialog open={dialog !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{dialog?.item.title}</DialogTitle>
+        </DialogHeader>
+        <fieldset className="flex flex-col gap-2 text-sm">
+          <legend className="mb-1 text-muted-foreground">{t('This event repeats. What do you want to change?')}</legend>
+          {scopes.map(([value, label]) => (
+            <label key={value} className="flex items-center gap-2">
+              <input type="radio" name="series-scope" checked={scope === value} onChange={() => setScope(value)} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+        {dialog && (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => onChange(dialog, scope)}>
+              {dialog.moved ? t('Move') : t('Edit')}
+            </Button>
+            {!dialog.moved && (
+              <Button size="sm" variant="destructive" onClick={() => onRemove(dialog, scope)}>
+                {t('Delete')}
+              </Button>
+            )}
+            {past && (
+              <Button size="sm" variant="outline" onClick={() => onLog(dialog)}>
+                {t('Log this time')}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={onClose}>
+              {t('Cancel')}
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -56,6 +128,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
   const [shown, setShown] = useState<Shown[]>([]);
   const [tasks, setTasks] = useState<{ id: string; title: string }[]>([]);
   const [past, setPast] = useState<{ entityId: string; aspectType: AspectType; title: string; start: Date; end: Date } | null>(null);
+  const [series, setSeries] = useState<SeriesDialog | null>(null);
   const [range, setRange] = useState(initialRange);
   const [currentView, setCurrentView] = useState<ViewMode>('dayGridMonth');
   const loads = useRef(0);
@@ -215,7 +288,11 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
 
   const handleEventClick = useCallback((clickInfo: EventClickArg) => {
     const item = clickInfo.event.extendedProps['item'] as CalendarItem;
-    const { start, end } = clickInfo.event;
+    const { start, end, allDay } = clickInfo.event;
+    if (item.series && start) {
+      setSeries({ item, occurrence: start, start, end, allDay, moved: false });
+      return;
+    }
     if (start && isPast({ ...item, start: start.toISOString(), end: (end ?? start).toISOString() })) {
       setPast({
         entityId: item.entityId,
@@ -238,6 +315,14 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
       info.revert();
       return;
     }
+    if (item.series) {
+      // Asked first; until then the entry stays where it was.
+      const occurrence = info.oldEvent.start ?? event.start;
+      const { start, end, allDay } = event;
+      info.revert();
+      setSeries({ item, occurrence, start, end, allDay, moved: true });
+      return;
+    }
     try {
       await source.move(item.id, event.start, event.end, event.allDay);
     } catch (err) {
@@ -245,6 +330,19 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
       reportError(t("The entry couldn't be moved. Please try again."), err);
     }
   }, []);
+
+  const changeSeries = async (dialog: SeriesDialog, scope: SeriesScope): Promise<void> => {
+    setSeries(null);
+    const { item, occurrence, start, end, allDay, moved } = dialog;
+    // "All events" without a move is just the entry itself.
+    if (!moved && scope === 'all') return open(item.entityId, item.aspectType);
+    try {
+      const id = await item.series!.change(scope, occurrence, start, end, allDay);
+      if (!moved) open(id, item.aspectType);
+    } catch (err) {
+      reportError(t("The entry couldn't be changed. Please try again."), err);
+    }
+  };
 
   const handleEventDrop = useCallback((info: EventDropArg) => void saveMove(info), [saveMove]);
   const handleEventResize = useCallback(
@@ -341,6 +439,8 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
             setPeriodTitle(info.view.title);
           }}
           firstDay={weekStart}
+          weekNumbers
+          weekNumberCalculation="ISO"
           locales={LOCALES}
           locale={language === 'de' ? 'de' : 'en'}
           selectable
@@ -363,6 +463,28 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
       </div>
 
       </div>
+
+      <SeriesPrompt
+        key={series ? `${series.item.id}-${series.occurrence.getTime()}` : 'none'}
+        dialog={series}
+        onClose={() => setSeries(null)}
+        onChange={(dialog, scope) => void changeSeries(dialog, scope)}
+        onRemove={(dialog, scope) => {
+          setSeries(null);
+          void dialog.item
+            .series!.remove(scope, dialog.occurrence)
+            .catch((err) => reportError(t("The entry couldn't be deleted. Please try again."), err));
+        }}
+        onLog={(dialog) => {
+          setSeries(null);
+          void logTime({
+            entityId: dialog.item.entityId,
+            title: dialog.item.title,
+            start: dialog.start,
+            end: dialog.end ?? new Date(dialog.start.getTime() + 3_600_000),
+          }).catch((err) => reportError(t("The time couldn't be logged. Please try again."), err));
+        }}
+      />
 
       <Dialog open={past !== null} onOpenChange={(o) => !o && setPast(null)}>
         <DialogContent className="max-w-sm">

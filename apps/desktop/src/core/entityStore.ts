@@ -505,6 +505,8 @@ export interface ListByAspectOptions {
   from?: string;
   /** … and before this one. */
   to?: string;
+  /** Another workspace than the open one. */
+  ws?: WorkspaceHandle;
 }
 
 export interface AspectWithCore {
@@ -520,7 +522,7 @@ export async function listByAspect(
   aspect_type: AspectType,
   options: ListByAspectOptions = {},
 ): Promise<AspectWithCore[]> {
-  const db = getWorkspaceDB();
+  const db = dbOf(options.ws);
   const params: unknown[] = [aspect_type];
   let toolFilter = '';
   if (options.tool_instance_id !== undefined) {

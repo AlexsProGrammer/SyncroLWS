@@ -1,6 +1,7 @@
 /** Language, first day of the week, clock and currency. */
 import * as React from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/components/select';
+import { Switch } from '@/ui/components/switch';
 import { usePrefs } from '@/store/prefsStore';
 import { LANGUAGES, t, type Language } from '@/i18n';
 
@@ -39,8 +40,33 @@ function Choice({
   );
 }
 
+function Toggle({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}): React.ReactElement {
+  const id = React.useId();
+  return (
+    <div className="flex items-start gap-3">
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <div>
+        <label htmlFor={id} className="text-sm font-medium text-foreground">
+          {label}
+        </label>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </div>
+    </div>
+  );
+}
+
 export function PreferencesPanel(): React.ReactElement {
-  const { language, weekStart, hour12, currency, set } = usePrefs();
+  const { language, weekStart, hour12, currency, reminders, bookmarkFetch, set } = usePrefs();
   return (
     <div className="space-y-4">
       <Choice
@@ -66,6 +92,18 @@ export function PreferencesPanel(): React.ReactElement {
         value={currency}
         options={(CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES]).map((c): [string, string] => [c, c])}
         onChange={(v) => void set({ currency: v })}
+      />
+      <Toggle
+        label={t('Reminders for events and habits')}
+        hint={t('Reminders only work while the app is running. This setting applies to this device.')}
+        checked={reminders}
+        onChange={(v) => void set({ reminders: v })}
+      />
+      <Toggle
+        label={t('Load title and icon of bookmarks')}
+        hint={t('When you add a bookmark, this device asks its website for the title and icon.')}
+        checked={bookmarkFetch}
+        onChange={(v) => void set({ bookmarkFetch: v })}
       />
     </div>
   );
