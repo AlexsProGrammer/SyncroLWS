@@ -15,7 +15,7 @@
  */
 
 import { getWorkspaceDB } from '@/core/db';
-import { addDays, startOfLocalDay } from '@/lib/date';
+import { addDaysToKey, localDateKey, parseDateKey, weekKey } from '@/lib/date';
 
 // ── Shared query fragments ────────────────────────────────────────────────────
 
@@ -42,7 +42,7 @@ export interface DailyProfile {
 
 /** Per-week total with a 4-week rolling average (velocity tracking). */
 export interface WeeklyVelocity {
-  week: string;                     // 'YYYY-WNN'
+  week: string;                     // the Monday, 'YYYY-MM-DD'
   total_seconds: number;
   billable_seconds: number;
   entry_count: number;
@@ -157,6 +157,29 @@ interface RawTagRow {
 const n = (v: number | string | null | undefined): number =>
   v == null ? 0 : typeof v === 'number' ? v : parseFloat(v) || 0;
 
+/**
+ * One entry for every period, newest first, also for periods without logs, so
+ * that "today" is today. The average runs over `window` periods, starting with
+ * the first one that has data.
+ */
+function fillPeriods<T extends { total_seconds: number | string | null }>(
+  keys: string[],
+  rows: T[],
+  keyOf: (row: T) => string,
+  window: number,
+) {
+  const byKey = new Map(rows.map((r) => [keyOf(r), r]));
+  const first = keys.findIndex((k) => byKey.has(k));
+  return keys
+    .map((key, i) => {
+      const from = Math.max(first, i - window + 1);
+      const span = first < 0 || i < first ? [] : keys.slice(from, i + 1);
+      const sum = span.reduce((s, k) => s + n(byKey.get(k)?.total_seconds), 0);
+      return { key, row: byKey.get(key), average: span.length ? sum / span.length : 0 };
+    })
+    .reverse();
+}
+
 // ── Step 2.2 — Daily profiles with 30-day sliding window average ──────────────
 
 /**
@@ -165,42 +188,29 @@ const n = (v: number | string | null | undefined): number =>
  */
 export async function getDailyProfiles(days = 90): Promise<DailyProfile[]> {
   const db = getWorkspaceDB();
-  const fromDate = addDays(startOfLocalDay(), -(days)).toISOString();
+  const today = localDateKey();
+  const keys = Array.from({ length: days }, (_, i) => addDaysToKey(today, i - days + 1));
 
   const sql = `
-    WITH daily AS (
-      SELECT
-        DATE(json_extract(ea.data, '$.start'), 'localtime')                                      AS day,
-        SUM(CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER))             AS total_seconds,
-        SUM(CASE WHEN json_extract(ea.data, '$.billable') = 1
-              THEN CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER)
-              ELSE 0 END)                                                              AS billable_seconds,
-        COUNT(*)                                                                       AS entry_count
-      ${TL_JOIN}
-        AND json_extract(ea.data, '$.start') >= ?
-      GROUP BY day
-    )
     SELECT
-      day,
-      total_seconds,
-      billable_seconds,
-      entry_count,
-      CAST(AVG(total_seconds) OVER (
-        ORDER BY day
-        ROWS BETWEEN 29 PRECEDING AND CURRENT ROW
-      ) AS REAL) AS rolling_30d_avg_seconds
-    FROM daily
-    ORDER BY day DESC
-    LIMIT ?
+      DATE(json_extract(ea.data, '$.start'), 'localtime')                           AS day,
+      SUM(CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER))             AS total_seconds,
+      SUM(CASE WHEN json_extract(ea.data, '$.billable') = 1
+            THEN CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER)
+            ELSE 0 END)                                                              AS billable_seconds,
+      COUNT(*)                                                                       AS entry_count
+    ${TL_JOIN}
+      AND json_extract(ea.data, '$.start') >= ?
+    GROUP BY day
   `;
 
-  const rows = await db.select<RawDailyRow[]>(sql, [fromDate, days]);
-  return rows.map((r) => ({
-    day: r.day,
-    total_seconds: n(r.total_seconds),
-    billable_seconds: n(r.billable_seconds),
-    entry_count: n(r.entry_count),
-    rolling_30d_avg_seconds: n(r.rolling_30d_avg_seconds),
+  const rows = await db.select<RawDailyRow[]>(sql, [parseDateKey(keys[0]!).toISOString()]);
+  return fillPeriods(keys, rows, (r) => r.day, 30).map(({ key, row, average }) => ({
+    day: key,
+    total_seconds: n(row?.total_seconds),
+    billable_seconds: n(row?.billable_seconds),
+    entry_count: n(row?.entry_count),
+    rolling_30d_avg_seconds: average,
   }));
 }
 
@@ -212,42 +222,29 @@ export async function getDailyProfiles(days = 90): Promise<DailyProfile[]> {
  */
 export async function getWeeklyVelocities(weeks = 52): Promise<WeeklyVelocity[]> {
   const db = getWorkspaceDB();
-  const fromDate = addDays(startOfLocalDay(), -(weeks * 7)).toISOString();
+  const thisWeek = weekKey();
+  const keys = Array.from({ length: weeks }, (_, i) => addDaysToKey(thisWeek, 7 * (i - weeks + 1)));
 
   const sql = `
-    WITH weekly AS (
-      SELECT
-        STRFTIME('%Y-W%W', json_extract(ea.data, '$.start'), 'localtime')                        AS week,
-        SUM(CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER))             AS total_seconds,
-        SUM(CASE WHEN json_extract(ea.data, '$.billable') = 1
-              THEN CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER)
-              ELSE 0 END)                                                              AS billable_seconds,
-        COUNT(*)                                                                       AS entry_count
-      ${TL_JOIN}
-        AND json_extract(ea.data, '$.start') >= ?
-      GROUP BY week
-    )
     SELECT
-      week,
-      total_seconds,
-      billable_seconds,
-      entry_count,
-      CAST(AVG(total_seconds) OVER (
-        ORDER BY week
-        ROWS BETWEEN 3 PRECEDING AND CURRENT ROW
-      ) AS REAL) AS rolling_4w_avg_seconds
-    FROM weekly
-    ORDER BY week DESC
-    LIMIT ?
+      DATE(json_extract(ea.data, '$.start'), 'localtime', 'weekday 0', '-6 days')   AS week,
+      SUM(CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER))             AS total_seconds,
+      SUM(CASE WHEN json_extract(ea.data, '$.billable') = 1
+            THEN CAST(json_extract(ea.data, '$.duration_seconds') AS INTEGER)
+            ELSE 0 END)                                                              AS billable_seconds,
+      COUNT(*)                                                                       AS entry_count
+    ${TL_JOIN}
+      AND json_extract(ea.data, '$.start') >= ?
+    GROUP BY week
   `;
 
-  const rows = await db.select<RawWeeklyRow[]>(sql, [fromDate, weeks]);
-  return rows.map((r) => ({
-    week: r.week,
-    total_seconds: n(r.total_seconds),
-    billable_seconds: n(r.billable_seconds),
-    entry_count: n(r.entry_count),
-    rolling_4w_avg_seconds: n(r.rolling_4w_avg_seconds),
+  const rows = await db.select<RawWeeklyRow[]>(sql, [parseDateKey(keys[0]!).toISOString()]);
+  return fillPeriods(keys, rows, (r) => r.week, 4).map(({ key, row, average }) => ({
+    week: key,
+    total_seconds: n(row?.total_seconds),
+    billable_seconds: n(row?.billable_seconds),
+    entry_count: n(row?.entry_count),
+    rolling_4w_avg_seconds: average,
   }));
 }
 
@@ -259,7 +256,11 @@ export async function getWeeklyVelocities(weeks = 52): Promise<WeeklyVelocity[]>
  */
 export async function getMonthlyBounds(months = 24): Promise<MonthlyBound[]> {
   const db = getWorkspaceDB();
-  const fromDate = addDays(startOfLocalDay(), -(months * 30)).toISOString();
+  const now = new Date();
+  const keys = Array.from({ length: months }, (_, i) =>
+    localDateKey(new Date(now.getFullYear(), now.getMonth() - months + 1 + i, 1)).slice(0, 7),
+  );
+  const fromDate = parseDateKey(`${keys[0]}-01`).toISOString();
 
   const sql = `
     WITH by_day AS (
@@ -284,18 +285,16 @@ export async function getMonthlyBounds(months = 24): Promise<MonthlyBound[]> {
       MAX(day_seconds)    AS max_day_seconds
     FROM by_day
     GROUP BY month
-    ORDER BY month DESC
-    LIMIT ?
   `;
 
-  const rows = await db.select<RawMonthlyRow[]>(sql, [fromDate, months]);
-  return rows.map((r) => ({
-    month: r.month,
-    total_seconds: n(r.total_seconds),
-    billable_seconds: n(r.billable_seconds),
-    entry_count: n(r.entry_count),
-    min_day_seconds: n(r.min_day_seconds),
-    max_day_seconds: n(r.max_day_seconds),
+  const rows = await db.select<RawMonthlyRow[]>(sql, [fromDate]);
+  return fillPeriods(keys, rows, (r) => r.month, 1).map(({ key, row }) => ({
+    month: key,
+    total_seconds: n(row?.total_seconds),
+    billable_seconds: n(row?.billable_seconds),
+    entry_count: n(row?.entry_count),
+    min_day_seconds: n(row?.min_day_seconds),
+    max_day_seconds: n(row?.max_day_seconds),
   }));
 }
 

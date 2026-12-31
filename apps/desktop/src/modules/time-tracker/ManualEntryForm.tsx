@@ -7,6 +7,7 @@ import { resolveToolInstance } from '@/core/toolInstances';
 import { parseTimeLogDescription } from '../time-intelligence/utils/logParser';
 import { localDateKey } from '@/lib/date';
 import { manualTimes } from './manualTimes';
+import { loadKeywords } from '../time-intelligence/utils/keywords';
 import { Button } from '@/ui/components/button';
 import { Switch } from '@/ui/components/switch';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';
@@ -45,6 +46,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
     try {
       const { start, end, seconds } = manualTimes(date, startTime, endTime);
       // The bucket tag is what the statistics count by.
+      await loadKeywords();
       const parsed = parseTimeLogDescription(description.trim());
 
       const rateCents = billable && hourlyRate

@@ -3,11 +3,12 @@
  * off: only the start of the phase is stored, the rest is calculated from it.
  */
 import { create } from 'zustand';
-import { getCurrentWorkspaceId, getProfileSetting, openWorkspaceDB, setProfileSetting } from '@/core/db';
+import { getCurrentProfileId, getCurrentWorkspaceId, getProfileSetting, openWorkspaceDB, setProfileSetting } from '@/core/db';
 import { addRelation, createEntity } from '@/core/entityStore';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { eventBus } from '@/core/events';
 import { startOfLocalDay } from '@/lib/date';
+import { parseTimeLogDescription } from '@/modules/time-intelligence/utils/logParser';
 import type { PomodoroAspectData, TimeLogAspectData } from '@syncrohws/shared-types';
 
 const SETTING = 'pomodoro';
@@ -73,6 +74,8 @@ interface PomodoroState extends Saved {
 
 let ticker: ReturnType<typeof setInterval> | null = null;
 let completing = false;
+/** Whose timer is in the store: after a profile switch it must not write. */
+let profileId: string | null = null;
 
 async function save(patch: Partial<Saved>): Promise<void> {
   usePomodoroStore.setState(patch);
@@ -145,9 +148,10 @@ async function complete(endedAt: Date): Promise<void> {
     };
     // The log belongs to the time tracker, or no list would show it.
     const tracker = await resolveToolInstance('time-tracker', null, ws);
+    const title = s.label || 'Focus session';
     const timeLog = await createEntity(
       {
-        core: { title: s.label || 'Focus session', tags: ['pomodoro', 'bucket:work'] },
+        core: { title, tags: ['pomodoro', ...parseTimeLogDescription(title).tags] },
         aspects: [{ aspect_type: 'time_log', data: log, tool_instance_id: tracker }],
       },
       ws,
@@ -172,6 +176,7 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
   ...INITIAL,
 
   load: async () => {
+    profileId = getCurrentProfileId();
     const raw = await getProfileSetting(SETTING);
     usePomodoroStore.setState({ ...INITIAL, ...(raw ? (JSON.parse(raw) as Saved) : {}) });
     keepTicking();
@@ -192,6 +197,7 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
     const { config } = get();
     if (phase === 'idle') return get().stop();
     eventBus.emit('pomodoro:started', { phase, label: get().label });
+    profileId = getCurrentProfileId();
     await save({
       phase,
       startedAt: new Date().toISOString(),
@@ -216,6 +222,7 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
   tick: async () => {
     const { phase, startedAt, totalSeconds, workspaceId } = get();
     if (completing || phase === 'idle' || !startedAt || !workspaceId) return;
+    if (getCurrentProfileId() !== profileId) return;
     const endedAt = new Date(new Date(startedAt).getTime() + totalSeconds * 1000);
     if (Date.now() < endedAt.getTime()) return;
     completing = true;

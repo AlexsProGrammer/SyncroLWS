@@ -19,6 +19,9 @@ export function useDraft<T>(value: T, save: (next: T) => void, delay = 400) {
     unsaved?.save(unsaved.value);
   }, []);
 
+  const latest = React.useRef(value);
+  latest.current = value;
+
   React.useEffect(() => {
     if (!focused.current && !pending.current) setDraft(value);
   }, [value]);
@@ -39,7 +42,9 @@ export function useDraft<T>(value: T, save: (next: T) => void, delay = 400) {
     },
     blur() {
       focused.current = false;
-      flush();
+      // Nothing typed: show a change that arrived while the field was focused.
+      if (!pending.current) setDraft(latest.current);
+      else flush();
     },
   };
 }

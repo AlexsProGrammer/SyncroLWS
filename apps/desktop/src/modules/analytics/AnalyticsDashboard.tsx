@@ -70,6 +70,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
   const [axisConfig, setAxisConfig] = useState<AxisConfig>(DEFAULT_AXIS_CONFIG);
   const [chartPoints, setChartPoints] = useState<ChartPoint[]>([]);
   const [queryError, setQueryError] = useState<string | null>(null);
+  const [cutOff, setCutOff] = useState<string | null>(null);
   const [isQuerying, setIsQuerying] = useState(false);
 
   // null = currently loading (block saves); string = JSON of last persisted config
@@ -115,6 +116,14 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
     setQueryError(null);
     try {
       const db = getWorkspaceDB();
+
+      // Say so when the chart does not show everything.
+      const [total] = await db.select<{ n: number }[]>(built.countSql, [...built.params]);
+      setCutOff(
+        (total?.n ?? 0) > built.limit
+          ? `First ${built.limit.toLocaleString('en-US')} of ${total!.n.toLocaleString('en-US')} ${built.mode === 'raw' ? 'rows' : 'groups'}`
+          : null,
+      );
 
       if (built.mode === 'raw') {
         // Preprocessing path: fetch raw text cells and run the JS pipeline.
@@ -348,6 +357,8 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
               value={axisConfig}
               onChange={setAxisConfig}
             />
+
+            {cutOff && <p className="px-6 pt-2 text-xs text-amber-600">{cutOff}</p>}
 
             {/* Chart area */}
             <div className="flex-1 overflow-hidden">

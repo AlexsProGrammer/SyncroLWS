@@ -50,17 +50,17 @@ describe('typing', () => {
     const input = () => document.querySelector<HTMLInputElement>('input[placeholder="Untitled"]')!;
     await act(async () => input().focus());
 
-    const text = 'a fairly long title typed with pauses';
+    const text = 'a fairly long title, typed for about ten seconds with a pause now and then to let it save';
     for (let i = 1; i <= text.length; i++) {
       await type(input(), text.slice(0, i));
       // Every few letters a pause long enough to save and reload.
-      await wait(i % 8 === 0 ? 450 : 30);
+      await wait(i % 8 === 0 ? 450 : 80);
       expect(input().value).toBe(text.slice(0, i));
     }
     await act(async () => input().blur());
     await wait(600);
     expect((await store.getEntity(core.id))!.core.title).toBe(text);
-  }, 20_000);
+  }, 40_000);
 
   it('adds and removes checklist rows with Enter and Backspace', async () => {
     let saved: ChecklistItem[] = [];
