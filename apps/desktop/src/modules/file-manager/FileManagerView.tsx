@@ -1,17 +1,26 @@
 /**
  * FileManagerView — Browse, upload, preview workspace files.
  *
- * Files are stored in the workspace `files/` directory with hash-based dedup.
- * The `local_files` table tracks hash → path mappings.
- * File attachment entities in `base_entities` reference files by hash.
+ * Every `file_attachment` entry is listed, also those whose content is only on
+ * the server. `core/fileStore.ts` stores and transfers the content.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { invoke, convertFileSrc } from '@tauri-apps/api/core';
-import { getWorkspaceDB, getCurrentProfileId, getCurrentWorkspaceId } from '@/core/db';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { getCurrentWorkspaceId, openWorkspaceDB, type WorkspaceHandle } from '@/core/db';
 import { eventBus } from '@/core/events';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
 import { createEntity, softDeleteEntity, listByAspect } from '@/core/entityStore';
-import { uploadFileChunked } from '@/core/uploadEngine';
+import {
+  autoDownloadMb,
+  getFile,
+  importFile,
+  listTransfers,
+  localFile,
+  queue,
+  removeIfUnused,
+  setAutoDownloadMb,
+  syncFiles,
+} from '@/core/fileStore';
 import type { FileAttachmentAspectData } from '@syncrohws/shared-types';
 import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
@@ -25,16 +34,33 @@ import {
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
+/** Where the content of a file is. */
+type FileState = 'local' | 'server' | 'uploading' | 'failed';
+
 interface FileItem {
   hash: string;
+  /** Empty if the content is not on this device. */
   local_path: string;
   mime_type: string;
   size_bytes: number;
-  reference_count: number;
   created_at: string;
   /** Display name from the file_attachment aspect. */
   name: string;
   entity_id: string;
+  state: FileState;
+  error: string | null;
+}
+
+const STATE_LABELS: Record<FileState, string> = {
+  local: 'On this device',
+  server: 'Only on the server',
+  uploading: 'Waiting for upload',
+  failed: 'Failed',
+};
+
+async function workspace(): Promise<WorkspaceHandle | null> {
+  const id = getCurrentWorkspaceId();
+  return id ? openWorkspaceDB(id) : null;
 }
 
 type ViewMode = 'grid' | 'list';
@@ -68,12 +94,6 @@ function isPreviewable(mime: string): boolean {
   );
 }
 
-async function hashFile(buffer: ArrayBuffer): Promise<string> {
-  const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
@@ -84,57 +104,41 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
   const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
   const [previewContent, setPreviewContent] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [autoMb, setAutoMb] = useState<number | null>(null);
 
   // ── Load files ────────────────────────────────────────────────────────────
 
   const loadFiles = useCallback(async () => {
     try {
-      const db = getWorkspaceDB();
-      const aspects = await listByAspect('file_attachment');
-
-      const hashes = aspects
-        .map(({ aspect }) => (aspect.data as Partial<FileAttachmentAspectData>).hash)
-        .filter((h): h is string => typeof h === 'string' && h.length > 0);
-
-      let lfByHash = new Map<
-        string,
-        { local_path: string; mime_type: string; size_bytes: number; reference_count: number; created_at: string }
-      >();
-      if (hashes.length > 0) {
-        const placeholders = hashes.map(() => '?').join(',');
-        const lfRows = await db.select<
-          {
-            hash: string;
-            local_path: string;
-            mime_type: string;
-            size_bytes: number;
-            reference_count: number;
-            created_at: string;
-          }[]
-        >(
-          `SELECT hash, local_path, mime_type, size_bytes, reference_count, created_at
-             FROM local_files WHERE hash IN (${placeholders})`,
-          hashes,
-        );
-        lfByHash = new Map(lfRows.map((r) => [r.hash, r]));
-      }
-
+      const ws = await workspace();
+      if (!ws) return;
+      const transfers = await listTransfers(ws);
       const items: FileItem[] = [];
-      for (const { core, aspect } of aspects) {
+      for (const { core, aspect } of await listByAspect('file_attachment')) {
         const data = aspect.data as Partial<FileAttachmentAspectData>;
         const hash = data.hash;
         if (!hash) continue;
-        const lf = lfByHash.get(hash);
-        if (!lf) continue;
+        const local = await localFile(ws, hash);
+        const transfer = transfers.find(
+          (t) => t.hash === hash && t.direction === (local ? 'up' : 'down'),
+        );
+        const failed = transfer?.state === 'failed';
         items.push({
           hash,
-          local_path: lf.local_path,
-          mime_type: lf.mime_type,
-          size_bytes: lf.size_bytes,
-          reference_count: lf.reference_count,
-          created_at: lf.created_at,
+          local_path: local?.local_path ?? '',
+          mime_type: data.mime_type ?? 'application/octet-stream',
+          size_bytes: data.size_bytes ?? 0,
+          created_at: core.created_at,
           name: data.name || core.title || 'Untitled',
           entity_id: core.id,
+          state: failed
+            ? 'failed'
+            : !local
+              ? 'server'
+              : transfer?.state === 'pending'
+                ? 'uploading'
+                : 'local',
+          error: failed ? transfer.last_error : null,
         });
       }
       items.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
@@ -146,6 +150,9 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
 
   useEffect(() => {
     void loadFiles();
+    void autoDownloadMb().then(setAutoMb);
+    eventBus.on('files:changed', loadFiles);
+    return () => eventBus.off('files:changed', loadFiles);
   }, [loadFiles]);
 
   useEntityEvents(loadFiles, { aspectType: 'file_attachment' });
@@ -154,87 +161,33 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
 
   const uploadFiles = useCallback(
     async (fileList: FileList) => {
-      const profileId = getCurrentProfileId();
-      const workspaceId = getCurrentWorkspaceId();
-      if (!profileId || !workspaceId) return;
-
-      const db = getWorkspaceDB();
+      const ws = await workspace();
+      if (!ws) return;
       let successCount = 0;
 
-      for (let i = 0; i < fileList.length; i++) {
-        const file = fileList[i];
-        if (!file) continue;
-
+      for (const file of Array.from(fileList)) {
         try {
-          const buffer = await file.arrayBuffer();
-          const hash = await hashFile(buffer);
-          const ext = file.name.split('.').pop() || '';
-          const fileName = `${hash}${ext ? '.' + ext : ''}`;
-
-          // Get workspace path via Rust
-          const workspacePath = await invoke<string>('create_workspace_folder', {
-            profileUuid: profileId,
-            workspaceUuid: workspaceId,
-          });
-          const filePath = `${workspacePath}/files/${fileName}`;
-          const mime = file.type || 'application/octet-stream';
-          const now = new Date().toISOString();
-
-          // Dedup check.
-          const existing = await db.select<{ hash: string }[]>(
-            `SELECT hash FROM local_files WHERE hash = ?`,
-            [hash],
-          );
-
-          if (existing.length > 0) {
-            await db.execute(
-              `UPDATE local_files SET reference_count = reference_count + 1 WHERE hash = ?`,
-              [hash],
-            );
-          } else {
-            // Write bytes only when we don't already have them.
-            const uint8 = new Uint8Array(buffer);
-            const { writeFile: tauriWriteFile } = await import('@tauri-apps/plugin-fs');
-            await tauriWriteFile(filePath, uint8);
-
-            await db.execute(
-              `INSERT INTO local_files (hash, local_path, mime_type, size_bytes, reference_count, created_at)
-                 VALUES (?, ?, ?, ?, 1, ?)`,
-              [hash, filePath, mime, file.size, now],
-            );
-
-            // Step 5.3: Stream to backend via chunked upload pipeline (best-effort).
-            // Failures here do not abort the local write — sync will retry later.
-            void uploadFileChunked({ path: filePath, hash, mimeType: mime, totalSize: file.size })
-              .catch((err) => console.warn('[file-manager] chunked upload failed:', err));
-          }
-
-          // Create the file_attachment entity via the hybrid API so events fire.
+          const stored = await importFile(ws, file, file.name);
           await createEntity({
-            core: {
-              title: file.name,
-              icon: 'files',
-              tags: [],
-            },
+            core: { title: file.name, icon: 'files', tags: [] },
             aspects: [
               {
                 aspect_type: 'file_attachment',
                 data: {
-                  hash,
+                  hash: stored.hash,
                   name: file.name,
-                  mime_type: mime,
+                  mime_type: stored.mime_type,
                   size_bytes: file.size,
                 },
               },
             ],
           });
-
           successCount++;
         } catch (err) {
-          console.error(`[file-manager] upload failed for ${file.name}:`, err);
+          console.error(`[file-manager] import failed for ${file.name}:`, err);
           eventBus.emit('notification:show', {
-            title: 'Upload failed',
-            body: `Could not upload ${file.name}`,
+            title: 'Import failed',
+            body: `Could not import ${file.name}`,
             type: 'error',
           });
         }
@@ -242,10 +195,11 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
 
       if (successCount > 0) {
         eventBus.emit('notification:show', {
-          title: 'Upload complete',
+          title: 'Import complete',
           body: `${successCount} file(s) imported`,
           type: 'info',
         });
+        void syncFiles();
       }
 
       void loadFiles();
@@ -284,30 +238,11 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
   const deleteFile = useCallback(
     async (item: FileItem) => {
       try {
-        const db = getWorkspaceDB();
-
+        const ws = await workspace();
+        if (!ws) return;
         // Soft-delete the entity (cascades to its aspects).
         await softDeleteEntity(item.entity_id);
-
-        // Decrement reference count; physically delete bytes when it hits 0.
-        await db.execute(
-          `UPDATE local_files SET reference_count = reference_count - 1 WHERE hash = ?`,
-          [item.hash],
-        );
-        const remaining = await db.select<{ reference_count: number }[]>(
-          `SELECT reference_count FROM local_files WHERE hash = ?`,
-          [item.hash],
-        );
-        if (remaining[0] && remaining[0].reference_count <= 0) {
-          await db.execute(`DELETE FROM local_files WHERE hash = ?`, [item.hash]);
-          try {
-            const { remove } = await import('@tauri-apps/plugin-fs');
-            await remove(item.local_path);
-          } catch (err) {
-            console.warn('[file-manager] could not remove file bytes:', err);
-          }
-        }
-
+        await removeIfUnused(ws, item.hash);
         void loadFiles();
       } catch (err) {
         console.error('[file-manager] delete failed:', err);
@@ -332,6 +267,37 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
       }
     }
   }, []);
+
+  // ── Download and open ────────────────────────────────────────────────────
+
+  /** Download a file that is only on the server, or try a failed upload again. */
+  const fetchFile = useCallback(
+    async (item: FileItem): Promise<void> => {
+      try {
+        const ws = await workspace();
+        if (!ws) return;
+        if (item.local_path) {
+          await queue(ws, item.hash, 'up');
+          await syncFiles();
+        } else {
+          await getFile(ws, item.hash);
+        }
+      } catch (err) {
+        eventBus.emit('notification:show', {
+          title: 'Download failed',
+          body: err instanceof Error ? err.message : String(err),
+          type: 'error',
+        });
+      }
+      void loadFiles();
+    },
+    [loadFiles],
+  );
+
+  const open = (item: FileItem): void => {
+    if (!item.local_path || item.state === 'failed') void fetchFile(item);
+    else if (isPreviewable(item.mime_type)) void openPreview(item);
+  };
 
   // ── Filtered list ─────────────────────────────────────────────────────────
 
@@ -369,6 +335,24 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
         </div>
 
         <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1 text-xs text-muted-foreground">
+            Download automatically up to
+            <select
+              value={autoMb ?? 10}
+              onChange={(e) => {
+                const mb = Number(e.target.value);
+                setAutoMb(mb);
+                void setAutoDownloadMb(mb).then(syncFiles);
+              }}
+              className="h-8 rounded-md border border-border bg-background px-1 text-xs"
+            >
+              <option value={0}>nothing</option>
+              <option value={10}>10 MB</option>
+              <option value={100}>100 MB</option>
+              <option value={1024}>1 GB</option>
+            </select>
+          </label>
+
           {/* View toggle */}
           <div className="flex items-center gap-0.5 rounded-md border border-border p-0.5">
             <button
@@ -450,9 +434,9 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
               <div
                 key={f.entity_id}
                 className="group relative flex flex-col items-center gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:border-primary/30 cursor-pointer"
-                onClick={() => isPreviewable(f.mime_type) ? void openPreview(f) : undefined}
+                onClick={() => open(f)}
               >
-                {f.mime_type.startsWith('image/') ? (
+                {f.mime_type.startsWith('image/') && f.local_path ? (
                   <img
                     src={convertFileSrc(f.local_path)}
                     alt={f.name}
@@ -466,6 +450,12 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
                   {f.name}
                 </p>
                 <p className="text-[10px] text-muted-foreground">{formatSize(f.size_bytes)}</p>
+                <p
+                  className={`text-[10px] ${f.state === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
+                  title={f.error ?? undefined}
+                >
+                  {STATE_LABELS[f.state]}
+                </p>
 
                 {/* Delete button */}
                 <button
@@ -489,13 +479,19 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
               <div
                 key={f.entity_id}
                 className="group flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm transition-colors hover:border-primary/30 cursor-pointer"
-                onClick={() => isPreviewable(f.mime_type) ? void openPreview(f) : undefined}
+                onClick={() => open(f)}
               >
                 <span className="text-lg">{getFileIcon(f.mime_type)}</span>
                 <div className="flex-1 overflow-hidden">
                   <p className="truncate font-medium text-foreground">{f.name}</p>
                   <p className="text-xs text-muted-foreground">{f.mime_type}</p>
                 </div>
+                <span
+                  className={`text-xs ${f.state === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
+                  title={f.error ?? undefined}
+                >
+                  {STATE_LABELS[f.state]}
+                </span>
                 <Badge variant="outline" className="text-[10px]">{formatSize(f.size_bytes)}</Badge>
                 <span className="text-xs text-muted-foreground">
                   {new Date(f.created_at).toLocaleDateString()}

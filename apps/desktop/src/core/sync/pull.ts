@@ -38,6 +38,8 @@ interface Changes {
   aspectTypes: Set<SyncAspect['aspect_type']>;
   relationIds: Set<string>;
   toolIds: Set<string>;
+  /** Names of what clients handed in through the portal. */
+  portal: string[];
   /** Ids of this page that may have become conflicts. */
   touched: { kind: RowKind; id: string }[];
 }
@@ -115,6 +117,14 @@ async function addRow(
     },
   );
   changes.touched.push({ kind, id: remote.id });
+
+  // A client handed something in through the portal: tell the owner.
+  if (!local && kind === 'aspect') {
+    const { source, name } = (remote as SyncAspect).data as { source?: string; name?: string };
+    if (source === 'portal-upload' || source === 'portal-submit') {
+      changes.portal.push(name ?? 'A new note');
+    }
+  }
 
   // Our own rows come back after a push; they change nothing on screen.
   if (!newer || equal || local?.dirty) return;
@@ -197,6 +207,7 @@ async function writePage(ctx: SyncContext, page: SyncPullResult, cursor: number)
     aspectTypes: new Set(),
     relationIds: new Set(),
     toolIds: new Set(),
+    portal: [],
     touched: [],
   };
   const statements: Statement[] = [];
@@ -214,6 +225,14 @@ async function writePage(ctx: SyncContext, page: SyncPullResult, cursor: number)
 
   ctx.signal.throwIfAborted();
   await ctx.batch(statements);
+
+  if (changes.portal.length > 0) {
+    eventBus.emit('notification:show', {
+      title: 'Received through the portal',
+      body: changes.portal.slice(0, 5).join(', '),
+      type: 'info',
+    });
+  }
 
   for (const { kind, id } of changes.touched) {
     const [row] = await ctx.db.select<{ remote_revision: number }[]>(

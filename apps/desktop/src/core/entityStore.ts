@@ -17,7 +17,7 @@
 
 import { assertCanMutate } from './permissions';
 import { listToolRows } from './toolInstances';
-import { executeBatch, getWorkspaceDB, type Statement } from './db';
+import { executeBatch, getWorkspaceDB, type Statement, type WorkspaceHandle } from './db';
 import { eventBus } from './events';
 import { useSyncStore } from '@/store/syncStore';
 import { useWorkspaceStore } from '@/store/workspaceStore';
@@ -748,6 +748,137 @@ export async function findEmptyEvents(): Promise<string[]> {
                          WHERE r.from_entity_id = b.id OR r.to_entity_id = b.id)`,
   );
   return rows.map((r) => r.id);
+}
+
+// ── Canvas documents ─────────────────────────────────────────────────────────
+
+/** A UUID derived from `seed`, so that every device uses the same one. */
+async function derivedId(seed: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seed));
+  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `4${hex.slice(13, 16)}`,
+    `8${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-');
+}
+
+export interface StoredCanvas {
+  aspectId: string;
+  entityId: string;
+  /** The stored JSON of `CanvasDocumentAspectData`. */
+  data: string;
+  revision: number;
+}
+
+export async function loadCanvasDocument(
+  ws: WorkspaceHandle,
+  toolInstanceId: string,
+): Promise<StoredCanvas | null> {
+  const [row] = await ws.db.select<
+    { id: string; entity_id: string; data: string; revision: number }[]
+  >(
+    `SELECT a.id AS id, a.entity_id AS entity_id, a.data AS data, a.revision AS revision
+       FROM entity_aspects a
+       INNER JOIN base_entities b ON b.id = a.entity_id AND b.deleted_at IS NULL
+      WHERE a.aspect_type = 'canvas_document' AND a.tool_instance_id = ? AND a.deleted_at IS NULL
+      ORDER BY a.created_at LIMIT 1`,
+    [toolInstanceId],
+  );
+  return row
+    ? { aspectId: row.id, entityId: row.entity_id, data: row.data, revision: row.revision }
+    : null;
+}
+
+export interface SaveCanvasInput {
+  toolInstanceId: string;
+  title: string;
+  document: Record<string, unknown>;
+  /**
+   * The stored JSON this drawing started from. If the row holds something else
+   * now, another device changed it meanwhile, and the user has to choose.
+   */
+  base?: string | null;
+  /** Delete the rows of the old storage in the same transaction. */
+  removeShapes?: boolean;
+}
+
+/** Store the drawing of one canvas. Returns the stored JSON. */
+export async function saveCanvasDocument(
+  ws: WorkspaceHandle,
+  input: SaveCanvasInput,
+): Promise<string> {
+  assertCanMutate();
+  const data = JSON.stringify(validateAspectData('canvas_document', input.document));
+  const stored = await loadCanvasDocument(ws, input.toolInstanceId);
+  // A copied or imported canvas has other ids: keep what is stored.
+  const entityId = stored?.entityId ?? (await derivedId(`canvas:${input.toolInstanceId}`));
+  const aspectId = stored?.aspectId ?? (await derivedId(`canvas-document:${input.toolInstanceId}`));
+  const now = nowIso();
+  const statements: Statement[] = [
+    {
+      sql: `INSERT INTO base_entities
+              (id, title, description, color, icon, tags, created_at, updated_at)
+            VALUES (?, ?, '', '#6366f1', 'canvas', '[]', ?, ?)
+            ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at,
+              deleted_at = NULL, dirty = 1, edit_seq = edit_seq + 1
+            WHERE title <> excluded.title OR deleted_at IS NOT NULL`,
+      params: [entityId, input.title, now, now],
+    },
+    {
+      sql: `INSERT INTO entity_aspects
+              (id, entity_id, aspect_type, data, tool_instance_id, sort_order, created_at, updated_at)
+            VALUES (?, ?, 'canvas_document', ?, ?, 0, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at,
+              deleted_at = NULL, dirty = 1, edit_seq = edit_seq + 1`,
+      params: [aspectId, entityId, data, input.toolInstanceId, now, now],
+    },
+  ];
+
+  if (stored && input.base !== undefined && stored.data !== input.base) {
+    const [row] = await ws.db.select<Record<string, unknown>[]>(
+      `SELECT id, entity_id, aspect_type, data, tool_instance_id, sort_order, created_at,
+              updated_at, deleted_at, revision
+         FROM entity_aspects WHERE id = ?`,
+      [aspectId],
+    );
+    statements.push({
+      sql: `INSERT OR REPLACE INTO sync_conflicts (kind, id, remote_json, remote_revision, detected_at)
+            VALUES ('aspect', ?, ?, ?, ?)`,
+      params: [
+        aspectId,
+        JSON.stringify({ ...row, data: JSON.parse(row!['data'] as string) }),
+        stored.revision,
+        now,
+      ],
+    });
+  }
+
+  if (input.removeShapes) {
+    const shapes = `aspect_type = 'canvas_shape' AND tool_instance_id = ? AND deleted_at IS NULL`;
+    statements.push(
+      {
+        // Entries that are nothing but a shape go as a whole.
+        sql: `UPDATE base_entities SET deleted_at = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1
+               WHERE deleted_at IS NULL
+                 AND id IN (SELECT entity_id FROM entity_aspects WHERE ${shapes})
+                 AND id NOT IN (SELECT entity_id FROM entity_aspects
+                                 WHERE aspect_type <> 'canvas_shape' AND deleted_at IS NULL)`,
+        params: [now, now, input.toolInstanceId],
+      },
+      {
+        sql: `UPDATE entity_aspects SET deleted_at = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1
+               WHERE ${shapes}`,
+        params: [now, now, input.toolInstanceId],
+      },
+    );
+  }
+
+  await ws.batch(statements);
+  notifyDirty();
+  return data;
 }
 
 // ── Workspace tool instances ─────────────────────────────────────────────────

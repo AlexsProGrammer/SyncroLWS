@@ -12,6 +12,7 @@ send nothing.
 | Workspaces and members | names, roles, who invited whom | until deleted; a deleted workspace is only marked |
 | Entries (`base_entities`, `entity_aspects`, `entity_relations`) | everything synced, **unencrypted**, including time entries and window titles | until deleted by a user |
 | Deletion markers (`tombstones`) | ID and time | until the user is deleted |
+| Unfinished uploads (`upload_sessions`, staging files) | content, who uploads it | 24 hours at most |
 | Files (`files`, `file_refs`, MinIO) | content and who holds it | until the last holder removes it, then about a day |
 | Share links | label, scope, token hash, usage counts | until the owner is deleted |
 | Audit log | action, user, device, workspace, IP address, details (for logins: the email) | 180 days (`AUDIT_RETENTION_DAYS`) |

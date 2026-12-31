@@ -1,6 +1,6 @@
 {
   "name": "syncrohws",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "workspaces": [
     "packages/*",
@@ -25,5 +25,6 @@
   },
   "engines": {
     "node": ">=20.0.0"
-  }
+  },
+  "license": "GPL-3.0-only"
 }

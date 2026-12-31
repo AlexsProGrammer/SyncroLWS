@@ -4,6 +4,19 @@
 `apps/backend/docker-compose.prod.yml`: built code, no source mount, your own
 secrets, and only the backend port, bound to `127.0.0.1`.
 
+## Before upgrading to 0.9.0
+
+1. Back up the database and MinIO.
+2. `docker compose up -d --build` (adds the table `upload_sessions`; also builds the portal).
+3. Then update **all** desktop apps. A 0.8.0 app cannot show drawings made with 0.9.0 and
+   does not know the new entry type.
+
+Optional in `.env`: `MAX_FILE_BYTES` (default 1 GiB) and `MAX_WORKSPACE_BYTES` (default
+20 GiB). A reverse proxy must allow request bodies of at least 4 MB (nginx:
+`client_max_body_size 110m;` also covers portal uploads of up to 100 MB). Unfinished
+uploads are kept in `UPLOAD_DIR` (default `/tmp/syncro_staging`, lost when the container
+is recreated) and deleted after 24 hours.
+
 ## Before upgrading to 0.8.0
 
 Back up the database. The migration creates a profile for every paired device. If one profile

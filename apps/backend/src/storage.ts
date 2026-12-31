@@ -20,12 +20,22 @@ export async function ensureBucket(): Promise<void> {
   if (!(await minio.bucketExists(BUCKET))) await minio.makeBucket(BUCKET);
 }
 
-export async function putFile(hash: string, data: Buffer, mimeType: string): Promise<void> {
-  await minio.putObject(BUCKET, objectKey(hash), data, data.length, { 'Content-Type': mimeType });
+export async function putFile(
+  hash: string,
+  data: Buffer | Readable,
+  size: number,
+  mimeType: string,
+): Promise<void> {
+  await minio.putObject(BUCKET, objectKey(hash), data, size, { 'Content-Type': mimeType });
 }
 
-export async function readFileStream(hash: string): Promise<Readable> {
-  return minio.getObject(BUCKET, objectKey(hash));
+export async function readFileStream(
+  hash: string,
+  range?: { start: number; end: number },
+): Promise<Readable> {
+  return range
+    ? minio.getPartialObject(BUCKET, objectKey(hash), range.start, range.end - range.start + 1)
+    : minio.getObject(BUCKET, objectKey(hash));
 }
 
 export async function removeFile(hash: string): Promise<void> {

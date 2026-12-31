@@ -13,6 +13,7 @@ import path from 'path';
 import { eq } from 'drizzle-orm';
 import { appRouter } from './routes/trpc';
 import { uploadRouter } from './routes/upload';
+import { filesRouter } from './routes/files';
 import { portalRouter } from './routes/portal';
 import { shareAdminRouter } from './routes/share-admin';
 import { eventsHandler } from './routes/events';
@@ -182,6 +183,8 @@ app.use(
 app.get('/events', attachAuth, requireOwnerOrDevice, eventsHandler(resolveAuth));
 
 app.use('/upload', attachAuth, requireOwnerOrDevice, uploadRouter);
+
+app.use('/files', attachAuth, requireOwnerOrDevice, filesRouter);
 
 // Phase M — owner-managed share-link admin (REST mirror of the
 // `auth.shareLinks` tRPC router for the desktop UI's plain-fetch path).

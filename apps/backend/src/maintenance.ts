@@ -1,10 +1,11 @@
-/** Daily cleanup: old audit entries, IP addresses, unused files. */
+/** Daily cleanup: old audit entries, IP addresses, unused files, unfinished uploads. */
 import { and, eq, isNotNull, lt, notLike } from 'drizzle-orm';
 import { isIPv4 } from 'node:net';
 import { db } from './db/client';
 import { auditLog } from './db/schema';
 import { env } from './config/env';
 import { collectOrphanedFiles } from './files';
+import { cleanUpUploads } from './uploads';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const IP_FULL_DAYS = 7;
@@ -44,7 +45,7 @@ export async function cleanUpAuditLog(
 }
 
 async function runOnce(): Promise<void> {
-  for (const job of [() => cleanUpAuditLog(), () => collectOrphanedFiles()]) {
+  for (const job of [() => cleanUpAuditLog(), () => collectOrphanedFiles(), () => cleanUpUploads()]) {
     await job().catch((err) => console.error('[maintenance] failed:', err));
   }
 }

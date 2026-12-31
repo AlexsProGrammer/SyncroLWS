@@ -44,6 +44,26 @@
       "identifier": "fs:allow-remove",
       "allow": [{ "path": "$APPDATA/**" }]
     },
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-open",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-rename",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-stat",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    "fs:allow-read",
+    "fs:allow-seek",
+    "fs:allow-write",
+    "fs:allow-fstat",
     "sql:allow-load",
     "sql:allow-execute",
     "sql:allow-select",

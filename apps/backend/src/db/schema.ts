@@ -132,6 +132,21 @@ export const fileRefs = pgTable(
   (t) => ({ pk: primaryKey({ columns: [t.hash, t.workspace_id, t.profile_id] }) }),
 );
 
+// ── upload_sessions (chunked uploads in progress) ──────────────────────────
+export const uploadSessions = pgTable('upload_sessions', {
+  id: uuid('id').primaryKey(),
+  /** Device or user id; a session is only visible to its caller. */
+  caller: text('caller').notNull(),
+  workspace_id: text('workspace_id').notNull().default(''),
+  hash: text('hash').notNull(),
+  total_size: bigint('total_size', { mode: 'number' }).notNull(),
+  chunk_size: integer('chunk_size').notNull(),
+  chunk_count: integer('chunk_count').notNull(),
+  mime_type: text('mime_type').notNull(),
+  received: integer('received').array().notNull().default(sql`'{}'`),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ── users / devices / share_links (Phase P — multi-user) ────────────────────
 // Phase P replaces the single-row `owner` table with a real `users` table.
 // `org_role` gates admin-only ops (user management, audit, share-link admin).

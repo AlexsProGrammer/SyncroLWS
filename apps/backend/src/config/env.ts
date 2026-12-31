@@ -46,6 +46,12 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((v) => (v && /^\d+$/.test(v) ? Number(v) : v || false)),
+  /** Largest file that can be uploaded. */
+  MAX_FILE_BYTES: z.coerce.number().int().positive().default(1024 * 1024 * 1024),
+  /** Sum of all files of one workspace. */
+  MAX_WORKSPACE_BYTES: z.coerce.number().int().positive().default(20 * 1024 * 1024 * 1024),
+  /** Where unfinished uploads are kept. */
+  UPLOAD_DIR: z.string().default('/tmp/syncro_staging'),
   AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(180),
 
   // ── Owner bootstrap (used only if `owner` table empty on startup) ───────────

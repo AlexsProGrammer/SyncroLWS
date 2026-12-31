@@ -16,6 +16,7 @@ const NOUNS: Partial<Record<AspectType, [string, string]>> = {
   habit: ['habit', 'habits'],
   bookmark: ['bookmark', 'bookmarks'],
   file_attachment: ['file', 'files'],
+  canvas_document: ['drawing', 'drawings'],
   pomodoro_session: ['Pomodoro session', 'Pomodoro sessions'],
 };
 

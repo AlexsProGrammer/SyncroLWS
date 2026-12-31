@@ -9,6 +9,8 @@ export type AppEvents = {
   // ── Sync ──────────────────────────────────────────────────────────────────
   'sync:start': void;
   'sync:complete': { synced_at: string };
+  /** A file upload or download changed its state. */
+  'files:changed': undefined;
   'sync:error': { message: string };
   /**
    * Emitted by the entityStore on every local mutation that needs to be

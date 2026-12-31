@@ -25,6 +25,9 @@ const HIDDEN = new Set([
 
 function show(value: unknown): string {
   if (typeof value === 'string') return value;
+  // A drawing as text would not help anybody.
+  const elements = (value as { snapshot?: { elements?: unknown[] } } | null)?.snapshot?.elements;
+  if (elements) return `Drawing with ${elements.length} elements`;
   return JSON.stringify(value, null, 2);
 }
 

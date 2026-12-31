@@ -1,7 +1,7 @@
 /**
  * Phase M — token-gated client portal.
  *
- * Reads `?token=<JWT>` from the URL, calls the scoped backend API, and
+ * Reads `#token=<JWT>` from the URL, calls the scoped backend API, and
  * renders a read-only (or limited-write) view of the shared workspace. Zero
  * CDN calls — all styling is inline. Markdown is rendered via a tiny safe
  * converter that only emits paragraphs/links/code blocks/headings/lists.
@@ -50,14 +50,33 @@ interface PortalData {
 
 type View = 'overview' | 'notes' | 'tasks' | 'calendar' | 'files' | 'submit';
 
+/**
+ * The token is after `#`, which browsers never send to the server. Links of
+ * older versions have it in `?token=` or in the path; it is moved at once.
+ */
 function extractToken(): string | null {
   if (typeof window === 'undefined') return null;
   const url = new URL(window.location.href);
-  const fromQuery = url.searchParams.get('token');
-  if (fromQuery) return fromQuery;
+  const fromHash = new URLSearchParams(url.hash.slice(1)).get('token');
+  if (fromHash) return fromHash;
   const last = url.pathname.split('/').filter(Boolean).pop();
-  if (last && last.length > 30) return last;
-  return null;
+  const old = url.searchParams.get('token') ?? (last && last.length > 30 ? last : null);
+  if (old) window.history.replaceState(null, '', `/portal/#token=${encodeURIComponent(old)}`);
+  return old;
+}
+
+/** A plain link cannot send the token in a header. */
+async function download(hash: string, name: string, token: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/file/${hash}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(`Download failed (${res.status}).`);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 const API_BASE = '/portal-api';
@@ -149,7 +168,7 @@ export function Portal(): JSX.Element {
 
   useEffect(() => {
     if (!token) {
-      setError('Missing share token. Open the URL provided to you with the `?token=…` query intact.');
+      setError('Missing share token. Open the complete link that was given to you.');
       return;
     }
     void (async (): Promise<void> => {
@@ -283,10 +302,13 @@ function NotesList({ data }: { data: PortalData }): JSX.Element {
       {noteAspects.map((a) => {
         const core = coreById.get(a.entity_id);
         const md = typeof a.data['content_md'] === 'string' ? (a.data['content_md'] as string) : '';
+        // Created and cleaned by the server (portal-richtext.ts).
+        const html =
+          typeof a.data['content_html'] === 'string' ? a.data['content_html'] : renderMarkdown(md);
         return (
           <article key={a.id} style={S.card}>
             <h3 style={S.h3}>{core?.title || 'Untitled'}</h3>
-            <div style={S.proseBox} dangerouslySetInnerHTML={{ __html: renderMarkdown(md) }} />
+            <div style={S.proseBox} dangerouslySetInnerHTML={{ __html: html }} />
           </article>
         );
       })}
@@ -365,6 +387,7 @@ function FilesList({
   data, share, token, onReload,
 }: { data: PortalData; share: ShareInfo; token: string; onReload: () => void }): JSX.Element {
   const fileAspects = data.aspects.filter((a) => a.aspect_type === 'file_attachment');
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <section>
       <h2 style={S.h2}>Files</h2>
@@ -383,15 +406,23 @@ function FilesList({
                   {size !== undefined && <div style={S.muted}>{(size / 1024).toFixed(1)} KB</div>}
                 </div>
                 {hash && (
-                  <a href={`${API_BASE}/file/${hash}?token=${encodeURIComponent(token)}`} style={S.btn}>
+                  <button
+                    type="button"
+                    style={S.btn}
+                    onClick={() => {
+                      setFailed(null);
+                      download(hash, name, token).catch((err: Error) => setFailed(err.message));
+                    }}
+                  >
                     Download
-                  </a>
+                  </button>
                 )}
               </li>
             );
           })}
         </ul>
       )}
+      {failed && <p style={S.muted}>{failed}</p>}
       {share.can_upload && <UploadForm token={token} onUploaded={onReload} />}
     </section>
   );

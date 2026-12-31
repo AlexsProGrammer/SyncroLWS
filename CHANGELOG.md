@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.9.0] — 2026-12-31
+
+Files, canvas and portal (plan 06): files and drawings exist on every device, and clients can
+use the portal.
+
+> **Upgrade the server first** (back up, then `docker compose up -d --build`), then **all your
+> desktop apps**. See [docs/server.md](docs/server.md).
+
+> **The canvas is a different one.** tldraw was replaced by Excalidraw for licence reasons
+> ([docs/licences.md](docs/licences.md)). A drawing is converted when you open its canvas.
+> **Open your canvases first on the device where you drew them**: only there is the complete
+> drawing. Elsewhere it is rebuilt from single shapes, and arrows and images may be missing.
+> The old data on the device is not deleted in this release. Fonts, line styles and some
+> positions can look different after the conversion.
+
+### Added
+
+- Drawings are synced. If two devices drew on the same canvas, you choose; “Keep both” creates
+  a second canvas.
+- Files are downloaded on other devices: automatically up to a size you choose, otherwise on
+  click. Each file shows where it is: on this device, only on the server, waiting, failed.
+- Uploads and downloads continue after an interruption and a restart.
+- `GET /files/:hash` with partial downloads; limits per file and per workspace.
+- Files that clients upload through the portal appear in the shared project, and you are
+  notified about them and about submitted notes.
+- The portal shows formatted notes.
+- A list of third-party licences in the build, and a CI check for external addresses.
+
+### Changed
+
+- **Portal links** have the token after `#`, so it no longer appears in server logs. Old links
+  still open the portal.
+- SyncroLWS is licensed under GPL-3.0-only everywhere (`Cargo.toml` said MIT).
+- “Canvas shape” entries are replaced by one entry per canvas.
+
+### Fixed
+
+- Pieces of a large upload that arrived twice or out of order gave a broken file.
+- Files added on another device did not show up in the file manager.
+- Large files are no longer read into memory as a whole, neither by the app nor by the server.
+
+### Known limitations
+
+- The portal downloads a file completely into the browser before saving it.
+- Files are transferred for the workspace that is open.
+- Drawings are sent as a whole on each change. Very large ones (about 5 MB and more) are slow
+  to sync.
+- Images in notes are not transferred and not shown in the portal.
+
 ## [0.8.0] — 2026-12-31
 
 Devices, accounts and teams (plan 05): a second device shows the same workspaces and boards,

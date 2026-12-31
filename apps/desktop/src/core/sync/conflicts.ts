@@ -3,6 +3,7 @@
  * workspace that is open in the UI, through a handle that cannot change under
  * our feet.
  */
+import type { AspectType } from '@syncrohws/shared-types';
 import { getCurrentWorkspaceId, openWorkspaceDB, type Statement, type WorkspaceHandle } from '../db';
 import { eventBus } from '../events';
 import { fromLocal, readRow, TABLES, upsert, type RemoteRow, type RowKind } from './rows';
@@ -190,7 +191,32 @@ async function copyEntry(
     dirty: 1,
     edit_seq: 0,
   };
+  // A drawing is shown by its canvas, so the copy needs a canvas of its own.
+  const canvases: Statement[] = [];
+  const canvasIds = new Map<unknown, string>();
+  for (const a of aspects) {
+    if (a['aspect_type'] !== 'canvas_document') continue;
+    const tool = await readRow(ws.db, 'tool', a['tool_instance_id'] as string);
+    if (!tool) continue;
+    const id = crypto.randomUUID();
+    canvasIds.set(a['tool_instance_id'], id);
+    canvases.push(
+      insert(TABLES.tool, {
+        ...tool,
+        id,
+        name: `${tool['name'] as string} (copy)`,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+        revision: 0,
+        dirty: 1,
+        edit_seq: 0,
+        base_json: null,
+      }),
+    );
+  }
   return [
+    ...canvases,
     insert(TABLES.core, {
       ...entry,
       ...fresh,
@@ -198,7 +224,13 @@ async function copyEntry(
       title: `${(entry['title'] as string) || 'Untitled'} (copy)`,
     }),
     ...aspects.map((a) =>
-      insert(TABLES.aspect, { ...a, ...fresh, id: crypto.randomUUID(), entity_id: copyId }),
+      insert(TABLES.aspect, {
+        ...a,
+        ...fresh,
+        id: crypto.randomUUID(),
+        entity_id: copyId,
+        tool_instance_id: canvasIds.get(a['tool_instance_id']) ?? a['tool_instance_id'],
+      }),
     ),
   ];
 }
@@ -231,11 +263,12 @@ export async function resolveConflict(kind: RowKind, id: string, choice: Choice)
   }
 
   await ws.batch(statements);
+  const newCanvases = choice === 'both' && local?.['aspect_type'] === 'canvas_document';
   eventBus.emit('sync:applied', {
     coreIds: entryId ? [entryId] : [],
-    aspectTypes: [],
+    aspectTypes: kind === 'aspect' ? [local?.['aspect_type'] as AspectType] : [],
     relationIds: kind === 'relation' ? [id] : [],
-    toolIds: kind === 'tool' ? [id] : [],
+    toolIds: kind === 'tool' || newCanvases ? [id] : [],
   });
   eventBus.emit('sync:dirty', undefined);
 }

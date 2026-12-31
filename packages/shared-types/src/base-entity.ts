@@ -272,7 +272,9 @@ export const ASPECT_TYPES = [
   'bookmark',
   'file_attachment',
   'project',
+  /** Old storage of drawings; kept so that old data stays readable. */
   'canvas_shape',
+  'canvas_document',
   'analytics_config',
 ] as const;
 
@@ -487,6 +489,18 @@ export const CanvasShapeAspectDataSchema = z.object({
 });
 export type CanvasShapeAspectData = z.infer<typeof CanvasShapeAspectDataSchema>;
 
+// ── Canvas Document ──────────────────────────────────────────────────────────
+// One drawing per canvas tool instance.
+
+export const CanvasDocumentAspectDataSchema = z.object({
+  /** The engine's own content. Images are referenced by file hash. */
+  snapshot: z.record(z.unknown()).default({}),
+  engine: z.string().default('excalidraw'),
+  schema_version: z.number().int().positive().default(1),
+  thumbnail_hash: z.string().nullable().default(null),
+});
+export type CanvasDocumentAspectData = z.infer<typeof CanvasDocumentAspectDataSchema>;
+
 // ── Analytics Config ─────────────────────────────────────────────────────────
 // Axis configuration of one dataset in the Analytics tool (`AxisConfig` in
 // AxisConfigurator.tsx). Lenient and passthrough so that rows written by older
@@ -538,5 +552,6 @@ export const ASPECT_DATA_SCHEMAS = {
   file_attachment: FileAttachmentAspectDataSchema,
   project: ProjectAspectDataSchema,
   canvas_shape: CanvasShapeAspectDataSchema,
+  canvas_document: CanvasDocumentAspectDataSchema,
   analytics_config: AnalyticsConfigAspectDataSchema,
 } as const satisfies Record<AspectType, z.ZodType>;

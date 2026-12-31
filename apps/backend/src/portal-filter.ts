@@ -3,6 +3,7 @@
  * so a new field stays private until somebody adds it.
  */
 import { z } from 'zod';
+import { richTextToHtml } from './portal-richtext';
 import type { BaseEntityRow, EntityAspectRow, EntityRelationRow } from './db/schema';
 
 const PORTAL_TYPES = [
@@ -66,6 +67,10 @@ function pick(source: unknown, keys: readonly string[]): Record<string, unknown>
 
 function filterData(type: PortalType, data: unknown, showComments: boolean) {
   const out = pick(data, FIELDS[type]);
+  if (type === 'note') {
+    const html = richTextToHtml((data as Record<string, unknown> | null)?.['content_json']);
+    if (html !== null) out['content_html'] = html;
+  }
   const lists = { ...LISTS[type] };
   if (type === 'task' && showComments) lists['comments'] = COMMENT_FIELDS;
   for (const [key, fields] of Object.entries(lists)) {

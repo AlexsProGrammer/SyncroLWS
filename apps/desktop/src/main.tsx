@@ -119,7 +119,9 @@ async function bootstrap(): Promise<void> {
   // ── 3b. Phase I: start the sync engine. It no-ops until a workspace is
   // loaded AND the device is paired (deviceToken + syncUrl + isSyncActive).
   const { syncEngine } = await import('./core/sync');
+  const { startFileTransfers } = await import('./core/fileStore');
   syncEngine.start();
+  startFileTransfers();
 
   // ── 4. Register OS deep-link listener (bridges Tauri event → eventBus) ──────
   await initDeepLink();

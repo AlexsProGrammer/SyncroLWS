@@ -591,6 +591,21 @@ async function runWorkspaceMigrations(db: Database): Promise<void> {
     await ensureColumn(db, 'workspace_tools', column, ddl);
   }
 
+  // ── Plan 06: uploads and downloads that are due ───────────────────────────
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS file_transfers (
+      hash            TEXT NOT NULL,
+      direction       TEXT NOT NULL,
+      state           TEXT NOT NULL,
+      server_url      TEXT NOT NULL DEFAULT '',
+      attempts        INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at TEXT,
+      last_error      TEXT,
+      updated_at      TEXT NOT NULL,
+      PRIMARY KEY (hash, direction)
+    );
+  `);
+
   // `remote_json` is NULL when the server deleted the row.
   await db.execute(`
     CREATE TABLE IF NOT EXISTS sync_conflicts (

@@ -9,7 +9,12 @@ vi.mock('../src/storage', () => ({
   objectKey: (hash: string) => `files/${hash}`,
   minioPath: (hash: string) => `test/files/${hash}`,
   ensureBucket: async () => {},
-  putFile: async (hash: string, data: Buffer) => void stored.set(hash, data),
+  putFile: async (hash: string, data: Buffer | Readable) => {
+    const parts: Buffer[] = [];
+    if (Buffer.isBuffer(data)) parts.push(data);
+    else for await (const part of data) parts.push(part as Buffer);
+    stored.set(hash, Buffer.concat(parts));
+  },
   readFileStream: async (hash: string) => Readable.from([stored.get(hash)!]),
   removeFile: async (hash: string) => void stored.delete(hash),
 }));

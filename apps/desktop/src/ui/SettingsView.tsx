@@ -1230,7 +1230,7 @@ function ShareLinksPanel(): React.ReactElement {
   };
 
   const portalUrl = (token: string): string =>
-    `${syncUrl.replace(/\/$/, '')}/portal/?token=${encodeURIComponent(token)}`;
+    `${syncUrl.replace(/\/$/, '')}/portal/#token=${encodeURIComponent(token)}`;
 
   if (!authToken) {
     return (
