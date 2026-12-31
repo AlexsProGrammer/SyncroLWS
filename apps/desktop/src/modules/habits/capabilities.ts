@@ -1,8 +1,8 @@
 import { t } from '@/i18n';
-import type { CalendarItem, ToolCapabilities } from '@/registry/capabilities';
+import type { CalendarItem, Reminder, ToolCapabilities } from '@/registry/capabilities';
 import { listByAspect, updateAspect, type AspectWithCore } from '@/core/entityStore';
-import { periodKey } from '@/core/habitPeriod';
-import { addDays, parseDateKey } from '@/lib/date';
+import { isDone, isOff, periodKey, rateOf } from '@/core/habitPeriod';
+import { localDateKey, parseDateKey } from '@/lib/date';
 import type { HabitAspectData } from '@syncrohws/shared-types';
 
 const dataOf = (row: AspectWithCore) => row.aspect.data as Partial<HabitAspectData>;
@@ -42,8 +42,30 @@ export const capabilities: ToolCapabilities = {
       ),
   },
 
+  reminders: async (from, to, ws) => {
+    const found: Reminder[] = [];
+    for (const row of await listByAspect('habit', { ws })) {
+      const data = dataOf(row);
+      const [hour, minute] = (data.reminder_time ?? '').split(':').map(Number);
+      if (data.archived || hour === undefined || minute === undefined) continue;
+      // The window can reach over midnight.
+      for (const day of new Set([localDateKey(from), localDateKey(to)])) {
+        const at = parseDateKey(day);
+        at.setHours(hour, minute);
+        if (at <= from || at > to || isOff(data, at) || isDone(data, at)) continue;
+        found.push({
+          key: `habit:${row.aspect.id}:${day}:${data.reminder_time}`,
+          at: at.getTime(),
+          title: row.core.title,
+          body: t('Time for your habit'),
+        });
+      }
+    }
+    return found;
+  },
+
   todayItems: async (day) =>
-    (await active()).map((row) => {
+    (await active()).filter((row) => !isOff(dataOf(row), parseDateKey(day)) || isDone(dataOf(row), parseDateKey(day))).map((row) => {
       const data = dataOf(row);
       const target = data.target_count ?? 1;
       const count = data.completions?.[periodKey(data.frequency ?? 'daily', parseDateKey(day))] ?? 0;
@@ -52,7 +74,7 @@ export const capabilities: ToolCapabilities = {
         section: t('Habits'),
         order: 30,
         title: row.core.title,
-        subtitle: `${count}/${target}${data.frequency === 'weekly' ? ' this week' : ''}`,
+        subtitle: `${count}/${target}${data.frequency === 'weekly' ? ` ${t('this week')}` : ''}`,
         entityId: row.core.id,
         aspectType: 'habit' as const,
         done: count >= target,
@@ -66,17 +88,7 @@ export const capabilities: ToolCapabilities = {
       get label() { return t('Habit rate, last 30 days'); },
       get unit() { return t('%'); },
       list: async () =>
-        (await active()).map((row) => {
-          const data = dataOf(row);
-          const frequency = data.frequency ?? 'daily';
-          const [count, step] = frequency === 'daily' ? [30, 1] : [4, 7];
-          let done = 0;
-          for (let i = 0; i < count; i++) {
-            const key = periodKey(frequency, addDays(new Date(), -i * step));
-            if ((data.completions?.[key] ?? 0) >= (data.target_count ?? 1)) done++;
-          }
-          return { x: row.core.title, y: Math.round((done / count) * 100) };
-        }),
+        (await active()).map((row) => ({ x: row.core.title, y: Math.round(rateOf(dataOf(row)) * 100) })),
     },
   ],
 };

@@ -6,6 +6,7 @@ import { Input } from '@/ui/components/input';
 import { Switch } from '@/ui/components/switch';
 import { Button } from '@/ui/components/button';
 import { periodKey } from '@/core/habitPeriod';
+import { ScheduleFields } from './ScheduleFields';
 import {
   Select,
   SelectContent,
@@ -45,7 +46,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           </Select>
         </div>
         <div>
-          <label className="text-xs font-medium text-muted-foreground">{t('Target / period')}</label>
+          <label className="text-xs font-medium text-muted-foreground">{frequency === 'daily' ? t('Times per day') : t('Times per week')}</label>
           <Input
             type="number"
             min={1}
@@ -66,6 +67,8 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           <Button size="sm" onClick={() => bumpToday(1)} aria-label={t('One more')} title={t('One more')}>+</Button>
         </div>
       </div>
+
+      <ScheduleFields data={data} onChange={onChange} />
 
       <div className="flex items-center justify-between">
         <label className="text-sm font-medium">{t('Archived')}</label>
