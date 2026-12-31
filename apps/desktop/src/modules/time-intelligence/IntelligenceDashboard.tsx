@@ -17,7 +17,7 @@ import {
   Tooltip,
   Legend,
   ResponsiveContainer,
-  type TooltipProps,
+  type TooltipContentProps,
 } from 'recharts';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/ui/components/tabs';
@@ -92,7 +92,7 @@ function MetricCard({
   );
 }
 
-function HoursTooltip({ active, payload, label }: TooltipProps<number, string>): React.ReactElement | null {
+function HoursTooltip({ active, payload, label }: TooltipContentProps): React.ReactElement | null {
   if (!active || !payload?.length) return null;
   return (
     <div className="rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-md">

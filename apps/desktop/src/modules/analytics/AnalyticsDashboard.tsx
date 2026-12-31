@@ -43,18 +43,18 @@ function parseHeaders(raw: string): string[] {
 /**
  * Ensures configs persisted before the categorical-encoder feature was added
  * always carry the required `mode` and `mappingRules` fields on every series
- * item. Uses runtime-nullable casts so TypeScript does not complain about
+ * item. Reads through `Partial` so TypeScript does not complain about
  * properties that are guaranteed by the type but may be absent in old JSON.
  */
 function normalizeAxisConfig(config: AxisConfig): AxisConfig {
   return {
     ...config,
     ySeries: config.ySeries.map((s): YSeriesItem => {
-      const raw = s as Record<string, unknown>;
+      const raw: Partial<YSeriesItem> = s;
       return {
         ...s,
-        mode: (raw['mode'] as YSeriesItem['mode'] | undefined) ?? 'numeric',
-        mappingRules: (raw['mappingRules'] as YSeriesItem['mappingRules'] | undefined) ?? {},
+        mode: raw.mode ?? 'numeric',
+        mappingRules: raw.mappingRules ?? {},
       };
     }),
   };

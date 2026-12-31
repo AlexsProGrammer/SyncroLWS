@@ -46,3 +46,6 @@ apps/backend/drizzle/meta/*.json
 
 # MinIO local data
 minio-data/
+
+# TypeScript incremental build state
+*.tsbuildinfo

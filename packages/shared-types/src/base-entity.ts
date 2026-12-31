@@ -487,6 +487,43 @@ export const CanvasShapeAspectDataSchema = z.object({
 });
 export type CanvasShapeAspectData = z.infer<typeof CanvasShapeAspectDataSchema>;
 
+// ── Analytics Config ─────────────────────────────────────────────────────────
+// Axis configuration of one dataset in the Analytics tool (`AxisConfig` in
+// AxisConfigurator.tsx). Lenient and passthrough so that rows written by older
+// versions stay valid and keep their extra keys.
+
+const AnalyticsPreprocessSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    regexPattern: z.string().default(''),
+    formulaExpression: z.string().default(''),
+  })
+  .passthrough();
+
+export const AnalyticsConfigAspectDataSchema = z
+  .object({
+    xCol: z.number().int().nullable().default(null),
+    ySeries: z
+      .array(
+        z
+          .object({
+            colId: z.number().int().nullable().default(null),
+            agg: z.string().optional(),
+            drawType: z.enum(['line', 'bar', 'area']).optional(),
+            fillHex: z.string().optional(),
+            preprocess: AnalyticsPreprocessSchema.optional(),
+            mode: z.enum(['numeric', 'categorical']).default('numeric'),
+            mappingRules: z.record(z.number()).default({}),
+          })
+          .passthrough(),
+      )
+      .default([]),
+    xPreprocess: AnalyticsPreprocessSchema.optional(),
+    xTimestampFormat: z.string().optional(),
+  })
+  .passthrough();
+export type AnalyticsConfigAspectData = z.infer<typeof AnalyticsConfigAspectDataSchema>;
+
 // (TRPCContext used to live here — moved to ./trpc.ts in Phase I.)
 
 /** Map aspect_type → data schema. Used by entityStore + aspect plugin registry. */
@@ -501,4 +538,5 @@ export const ASPECT_DATA_SCHEMAS = {
   file_attachment: FileAttachmentAspectDataSchema,
   project: ProjectAspectDataSchema,
   canvas_shape: CanvasShapeAspectDataSchema,
+  analytics_config: AnalyticsConfigAspectDataSchema,
 } as const satisfies Record<AspectType, z.ZodType>;
