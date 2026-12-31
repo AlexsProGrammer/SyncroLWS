@@ -1184,7 +1184,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
               <button
                 key={tool.id}
                 onClick={() => onNavigate(tool.id)}
-                title={collapsed ? `${tool.name}${tool.shortcut ? ` (Ctrl+${tool.shortcut})` : ''}` : undefined}
+                title={collapsed ? `${toolName(tool.id, tool.name)}${tool.shortcut ? ` (${formatKeys(`Mod+${tool.shortcut}`)})` : ''}` : undefined}
                 className={cn(
                   'flex items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors',
                   active === tool.id
@@ -1195,7 +1195,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                 <Icon className="h-4 w-4 shrink-0" />
                 {!collapsed && (
                   <>
-                    <span className="flex-1 text-left">{tool.name}</span>
+                    <span className="flex-1 text-left">{toolName(tool.id, tool.name)}</span>
                     {tool.shortcut && (
                       <kbd className="rounded border border-border bg-muted px-1 text-xs font-mono text-muted-foreground">
                         ^{tool.shortcut}

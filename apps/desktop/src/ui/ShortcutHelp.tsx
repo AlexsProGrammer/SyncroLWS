@@ -1,4 +1,5 @@
 /** All shortcuts, opened with `?`. */
+import { toolName } from '@/i18n/labels';
 import * as React from 'react';
 import { create } from 'zustand';
 import { formatKeys, SHORTCUTS } from '@/core/shortcuts';
@@ -15,7 +16,7 @@ export function ShortcutHelp(): React.ReactElement {
     ...SHORTCUTS.map((s): [string, string] => [s.label(), formatKeys(s.keys)]),
     ...tools.flatMap((tool): [string, string][] => {
       const key = (JSON.parse(tool.config || '{}') as { shortcut?: string }).shortcut;
-      return key ? [[t('Open {{name}}', { name: tool.name }), formatKeys(`Mod+${key}`)]] : [];
+      return key ? [[t('Open {{name}}', { name: toolName(tool.id, tool.name) }), formatKeys(`Mod+${key}`)]] : [];
     }),
   ];
   return (
