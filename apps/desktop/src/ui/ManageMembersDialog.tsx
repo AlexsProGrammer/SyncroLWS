@@ -5,6 +5,8 @@
  * members. Non-owners get a read-only members list (with a "Leave" button
  * for editor/viewer roles).
  */
+import { confirmAction } from './components/ConfirmDialog';
+import { t } from '@/i18n';
 import React, { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/components/dialog';
 import { Input } from '@/ui/components/input';
@@ -121,7 +123,7 @@ export function ManageMembersDialog({
 
   async function handleRemove(userId: string, email: string): Promise<void> {
     if (!workspaceId) return;
-    if (!confirm(`Remove ${email} from this workspace?`)) return;
+    if (!(await confirmAction({ title: t('Remove {{email}} from this workspace?', { email }), confirm: t('Remove'), destructive: true }))) return;
     setBusy(true);
     try {
       await apiRemoveMember(workspaceId, userId);
@@ -158,7 +160,7 @@ export function ManageMembersDialog({
 
   async function handleMakeOwner(userId: string, email: string): Promise<void> {
     if (!workspaceId) return;
-    if (!confirm(`Make ${email} the owner? You become an editor.`)) return;
+    if (!(await confirmAction({ title: t('Make {{email}} the owner?', { email }), description: t('You become an editor.'), confirm: t('Make owner') }))) return;
     setBusy(true);
     try {
       await transferOwnership(workspaceId, userId);
@@ -173,7 +175,7 @@ export function ManageMembersDialog({
 
   async function handleLeave(): Promise<void> {
     if (!workspaceId) return;
-    if (!confirm('Leave this workspace? You will lose access until re-invited.')) return;
+    if (!(await confirmAction({ title: t('Leave this workspace?'), description: t('You will lose access until re-invited.'), confirm: t('Leave'), destructive: true }))) return;
     setBusy(true);
     try {
       await leaveWorkspace(workspaceId);

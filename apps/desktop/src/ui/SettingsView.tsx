@@ -1,4 +1,10 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { GROUPS, findSections } from './settingsSections';
+import { PreferencesPanel } from './PreferencesPanel';
+import { confirmAction } from './components/ConfirmDialog';
+import { reportError } from '@/core/feedback';
+import { toolName } from '@/i18n/labels';
+import { t } from '@/i18n';
 import { Switch } from '@/ui/components/switch';
 import { Input } from '@/ui/components/input';
 import { Button } from '@/ui/components/button';
@@ -51,24 +57,12 @@ interface ToolToggleState {
   is_enabled: boolean;
 }
 
-// ── Icons ─────────────────────────────────────────────────────────────────────
-
-function IconSettings({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </svg>
-  );
-}
-
-export { IconSettings };
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function SettingsView(): React.ReactElement {
   const [toolStates, setToolStates] = useState<ToolToggleState[]>([]);
   const [activeTab, setActiveTab] = useState('general');
+  const [query, setQuery] = useState('');
   const activeProfileId = useProfileStore((s) => s.activeProfileId);
   const profiles = useProfileStore((s) => s.profiles);
   const createProfile = useProfileStore((s) => s.createProfile);
@@ -116,7 +110,9 @@ export function SettingsView(): React.ReactElement {
 
   // ── Listen for tab switch events from sidebar ProfileSwitcher ──────────────
   useEffect(() => {
-    const handler = (tab: string): void => setActiveTab(tab);
+    const handler = (tab: string): void => {
+      if (findSections('', true).some((s) => s.id === tab)) setActiveTab(tab);
+    };
     eventBus.on('settings:open-tab', handler);
     return () => { eventBus.off('settings:open-tab', handler); };
   }, []);
@@ -159,7 +155,7 @@ export function SettingsView(): React.ReactElement {
         [...stateMap.entries()].map(([tool_id, is_enabled]) => ({ tool_id, is_enabled })),
       );
     } catch (err) {
-      console.error('[settings] failed to load tool states:', err);
+      reportError(t('The tool settings could not be loaded'), err, () => void loadToolStates());
       // Fallback: all enabled
       setToolStates(tools.map((t) => ({ tool_id: t.id, is_enabled: true })));
     }
@@ -193,7 +189,7 @@ export function SettingsView(): React.ReactElement {
         // Notify sidebar to re-render
         eventBus.emit('settings:tools-changed', undefined);
       } catch (err) {
-        console.error('[settings] failed to toggle tool:', err);
+        reportError(t('The tool was not switched'), err);
         // Revert on failure
         void loadToolStates();
       }
@@ -223,12 +219,7 @@ export function SettingsView(): React.ReactElement {
       void loadToolStates();
       setClearConfirmOpen(false);
     } catch (err) {
-      console.error('[settings] failed to clear profile data:', err);
-      eventBus.emit('notification:show', {
-        title: 'Clear failed',
-        body: err instanceof Error ? err.message : String(err),
-        type: 'error',
-      });
+      reportError(t('The data was not cleared'), err);
     } finally {
       setClearBusy(false);
     }
@@ -298,44 +289,43 @@ export function SettingsView(): React.ReactElement {
         </p>
       </div>
 
-      {/* ── Tabs ─────────────────────────────────────────────────────── */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-1 flex-col overflow-hidden">
-        <div className="border-b border-border px-6">
-          <TabsList className="h-10 bg-transparent p-0">
-            <TabsTrigger value="general" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-              General
-            </TabsTrigger>
-            <TabsTrigger value="profiles" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-              Profiles
-            </TabsTrigger>
-            <TabsTrigger value="tools" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-              Tools
-            </TabsTrigger>
-            <TabsTrigger value="backup" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-              Backup
-            </TabsTrigger>
-            <TabsTrigger value="sync" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-              Sync
-            </TabsTrigger>
-            <TabsTrigger value="sharing" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-              Sharing
-            </TabsTrigger>
-            <TabsTrigger value="account" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-              Account
-            </TabsTrigger>
-            <TabsTrigger value="security" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-              Security
-            </TabsTrigger>
-            <TabsTrigger value="ai" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-              AI
-            </TabsTrigger>
-            {isAdmin ? (
-              <TabsTrigger value="admin" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-                Admin
-              </TabsTrigger>
-            ) : null}
+      {/* ── Sections ─────────────────────────────────────────────── */}
+      <Tabs
+        value={activeTab}
+        onValueChange={setActiveTab}
+        orientation="vertical"
+        className="flex flex-1 overflow-hidden"
+      >
+        <nav className="w-52 shrink-0 overflow-y-auto border-r border-border p-3" aria-label="Settings sections">
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search settings…"
+            aria-label="Search settings"
+            className="mb-2"
+          />
+          <TabsList className="flex h-auto w-full flex-col items-stretch bg-transparent p-0">
+            {GROUPS.map((group) => {
+              const sections = findSections(query, isAdmin).filter((s) => s.group === group.id);
+              return sections.length === 0 ? null : (
+                <React.Fragment key={group.id}>
+                  <p role="presentation" className="px-2 pb-1 pt-3 text-xs font-medium text-muted-foreground">
+                    {group.title()}
+                  </p>
+                  {sections.map((section) => (
+                    <TabsTrigger key={section.id} value={section.id} className="justify-start">
+                      {section.title()}
+                    </TabsTrigger>
+                  ))}
+                </React.Fragment>
+              );
+            })}
           </TabsList>
-        </div>
+          {findSections(query, isAdmin).length === 0 && (
+            <p className="px-2 py-4 text-sm text-muted-foreground">No setting matches.</p>
+          )}
+        </nav>
 
         <div className="flex-1 overflow-y-auto p-6">
           {/* ── General tab ─────────────────────────────────────────── */}
@@ -365,6 +355,8 @@ export function SettingsView(): React.ReactElement {
                 </p>
               </div>
 
+              <PreferencesPanel />
+
               <Separator />
 
               <div>
@@ -374,8 +366,11 @@ export function SettingsView(): React.ReactElement {
                 </p>
               </div>
 
-              <Separator />
+            </section>
+          </TabsContent>
 
+          <TabsContent value="danger">
+            <section className="max-w-lg space-y-6">
               {/* ── Danger zone ──────────────────────────────────────── */}
               <div>
                 <h2 className="text-lg font-semibold text-destructive">Danger Zone</h2>
@@ -581,7 +576,7 @@ export function SettingsView(): React.ReactElement {
                         <Icon className="h-4 w-4" />
                       </div>
                       <div>
-                        <p className="text-sm font-medium text-foreground">{tool.name}</p>
+                        <p className="text-sm font-medium text-foreground">{toolName(tool.id, tool.name)}</p>
                         {tool.shortcut && (
                           <p className="text-xs text-muted-foreground">Ctrl+{tool.shortcut}</p>
                         )}
@@ -778,11 +773,11 @@ function SyncStatusPanel(): React.ReactElement | null {
 
   if (!deviceToken && !userToken) return null;
 
-  const uploadEverything = (): void => {
+  const uploadEverything = async (): Promise<void> => {
     const question =
       'Upload every entry of this workspace to the server again? ' +
       'Use this on the device with the most complete data if the server has lost entries.';
-    if (!window.confirm(question)) return;
+    if (!(await confirmAction({ title: t('Upload everything again?'), description: question, confirm: t('Upload') }))) return;
     void syncEngine.uploadEverythingAgain();
   };
 
@@ -910,7 +905,7 @@ function BackupSettingsPanel(): React.ReactElement {
     const question =
       `Restore the backup ${name}? The app restarts and replaces your data with the backup. ` +
       'The current state is kept as a "before-restore" backup.';
-    if (!window.confirm(question)) return;
+    if (!(await confirmAction({ title: t('Restore backup?'), description: question, confirm: t('Restore'), destructive: true }))) return;
     setBusy(true);
     try {
       await restoreFromBackup(name);
@@ -1250,7 +1245,7 @@ function ShareLinksPanel(): React.ReactElement {
       <div>
         <h2 className="text-lg font-semibold text-foreground">Share Links</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Mint a token-gated portal URL scoped to a single workspace. Recipients
+          Create a portal link for a single workspace. Recipients
           see read-only data unless you grant uploads or submissions. Zero CDN —
           all assets are served by your backend.
         </p>
@@ -1305,7 +1300,7 @@ function ShareLinksPanel(): React.ReactElement {
           <p className="text-xs text-muted-foreground">Leave blank for no expiry.</p>
         </div>
         <Button onClick={() => void onCreate()} disabled={creating || !newWorkspaceId}>
-          {creating ? 'Creating…' : 'Mint share link'}
+          {creating ? 'Creating…' : 'Create share link'}
         </Button>
         {lastMintedToken && (
           <div className="rounded-md border border-green-500/30 bg-green-500/5 p-3 text-xs">
@@ -1494,22 +1489,18 @@ function AccountPanel(): React.ReactElement {
     }
   };
 
-  const handleConvertToEnterprise = (): void => {
+  const handleConvertToEnterprise = async (): Promise<void> => {
     if (!profile) return;
-    if (!window.confirm(
-      'Convert this profile to Enterprise mode?\n\nYou will be prompted to sign in to a SyncroLWS server. ' +
+    if (!(await confirmAction({ title: t('Convert to Enterprise mode?'), description: 'You will be prompted to sign in to a SyncroLWS server. ' +
       'Use the admin account defined in the backend .env (OWNER_BOOTSTRAP_EMAIL / OWNER_BOOTSTRAP_PASSWORD). ' +
-      'Local data stays on this device — sync becomes server-driven once signed in.',
-    )) return;
+      'Local data stays on this device — sync becomes server-driven once signed in.', confirm: t('Convert') }))) return;
     updateProfile(profile.id, { mode: 'enterprise' });
   };
 
-  const handleConvertToPersonal = (): void => {
+  const handleConvertToPersonal = async (): Promise<void> => {
     if (!profile) return;
-    if (!window.confirm(
-      'Switch this profile back to Personal mode?\n\nThis signs you out of the server. ' +
-      'Local data is kept; sync via device pairing remains available.',
-    )) return;
+    if (!(await confirmAction({ title: t('Switch back to Personal mode?'), description: 'This signs you out of the server. ' +
+      'Local data is kept; sync via device pairing remains available.', confirm: t('Switch') }))) return;
     clearUserSession(profile.id);
     updateProfile(profile.id, { mode: 'personal' });
   };

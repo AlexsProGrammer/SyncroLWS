@@ -60,7 +60,9 @@ export default function App(): React.ReactElement {
   const detailMode = useDetail((s) => s.mode);
   const conflictsOpen = useConflictsDialog((s) => s.open);
   const language = usePrefs((s) => s.language);
-  useEffect(() => void setLanguage(language), [language]);
+  // Everything is drawn again once the texts of a new language are there.
+  const [shownLanguage, setShownLanguage] = useState(language);
+  useEffect(() => void setLanguage(language).then(() => setShownLanguage(language)), [language]);
 
   // Opened entries are part of the history, and going back closes or reopens them.
   useEffect(() => {
@@ -372,7 +374,7 @@ export default function App(): React.ReactElement {
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+    <div key={shownLanguage} className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
       <Sidebar active={activeView} onNavigate={setActiveView} />
 
       <main className={`flex min-w-0 flex-1 flex-col overflow-hidden ${detailEntity && detailMode === 'page' ? 'hidden' : ''}`}>

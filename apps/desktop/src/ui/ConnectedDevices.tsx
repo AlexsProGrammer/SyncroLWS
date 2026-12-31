@@ -1,4 +1,6 @@
 /** The devices that sync this profile. */
+import { confirmAction } from './components/ConfirmDialog';
+import { t } from '@/i18n';
 import * as React from 'react';
 import { useSyncStore } from '@/store/syncStore';
 import { disconnectDevice, listDevices, type DeviceRow } from '@/core/pairing';
@@ -26,7 +28,12 @@ export function ConnectedDevices(): React.ReactElement | null {
   }, [load]);
 
   async function disconnect(device: DeviceRow): Promise<void> {
-    if (!window.confirm(`Disconnect “${device.name}”? It keeps its data but stops syncing.`)) return;
+    if (!(await confirmAction({
+      title: t('Disconnect “{{name}}”?', { name: device.name }),
+      description: t('It keeps its data but stops syncing.'),
+      confirm: t('Disconnect'),
+      destructive: true,
+    }))) return;
     try {
       await disconnectDevice(serverUrl, token, device.id);
       await load();

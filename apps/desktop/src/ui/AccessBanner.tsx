@@ -1,4 +1,6 @@
 /** Says why the open workspace cannot be edited, and what can be done. */
+import { confirmAction } from './components/ConfirmDialog';
+import { t } from '@/i18n';
 import * as React from 'react';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { useProfileStore } from '@/store/profileStore';
@@ -44,8 +46,8 @@ export function AccessBanner(): React.ReactElement | null {
             Keep a local copy
           </Button>
           <Button size="sm" variant="outline" disabled={busy}
-            onClick={() => {
-              if (window.confirm('Remove this workspace from this device?')) {
+            onClick={async () => {
+              if (await confirmAction({ title: t('Remove this workspace from this device?'), confirm: t('Remove'), destructive: true })) {
                 void run(() => useWorkspaceStore.getState().deleteWorkspace(activeId));
               }
             }}>
