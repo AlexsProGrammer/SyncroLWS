@@ -13,6 +13,7 @@ import {
 } from '@/ui/components/dialog';
 import { getAllTools } from '@/registry/ToolRegistry';
 import { getDB, closeProfileDB, loadProfileDB } from '@/core/db';
+import { getServerUrlError } from '@/core/serverUrl';
 import { eventBus } from '@/core/events';
 import { useProfileStore, type Profile } from '@/store/profileStore';
 import { useSyncStore } from '@/store/syncStore';
@@ -241,6 +242,12 @@ export function SettingsView(): React.ReactElement {
       setConnectionMessage('Please enter a sync URL first.');
       return;
     }
+    const urlError = getServerUrlError(syncUrl);
+    if (urlError) {
+      setConnectionStatus('error');
+      setConnectionMessage(urlError);
+      return;
+    }
 
     setConnectionStatus('testing');
     setConnectionMessage('');
@@ -287,6 +294,12 @@ export function SettingsView(): React.ReactElement {
     if (!syncUrl || !pairEmail || !pairPassword || !pairDeviceName.trim() || !activeProfileId) {
       setPairStatus('error');
       setPairError('All fields are required.');
+      return;
+    }
+    const urlError = getServerUrlError(syncUrl);
+    if (urlError) {
+      setPairStatus('error');
+      setPairError(urlError);
       return;
     }
     setPairStatus('working');

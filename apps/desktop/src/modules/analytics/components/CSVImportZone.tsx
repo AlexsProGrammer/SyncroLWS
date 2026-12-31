@@ -24,7 +24,7 @@ type ImportState =
  * 1. Opens the native OS file picker (CSV filter, Tauri dialog plugin).
  * 2. Generates a UUID to identify the new dataset.
  * 3. Resolves the active workspace DB path and calls the Rust command
- *    `stream_csv_to_sqlite` — all heavy I/O stays off the JS thread.
+ *    `stream_file_to_sqlite` — all heavy I/O stays off the JS thread.
  * 4. Calls `onComplete` on success so the parent reloads the dataset list.
  *
  * All processing is strictly local — no data leaves the device (DSGVO).
@@ -71,18 +71,12 @@ export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactEl
     console.log(`[analytics] importing → dataset ${datasetId}`);
 
     try {
-      // Resolve absolute workspace root path, then build the SQLite path
-      const workspacePath = await invoke<string>('get_workspace_path', {
-        profileUuid: profileId,
-        workspaceUuid: workspaceId,
-      });
-      const dbPath = `${workspacePath}/data.sqlite`;
-
       // Hand the file streaming work off to the Rust thread — UI stays free
       const rowCount = await invoke<number>('stream_file_to_sqlite', {
         filePath,
         datasetId,
-        dbPath,
+        profileUuid: profileId,
+        workspaceUuid: workspaceId,
       });
 
       console.log(`[analytics] import complete: ${rowCount} rows → ${datasetId}`);

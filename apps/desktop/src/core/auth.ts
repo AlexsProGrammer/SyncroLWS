@@ -11,6 +11,7 @@
 import { useSyncStore } from '@/store/syncStore';
 import { useProfileStore } from '@/store/profileStore';
 import { eventBus } from '@/core/events';
+import { getServerUrlError } from '@/core/serverUrl';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -100,6 +101,8 @@ export async function login(
 ): Promise<LoginResult> {
   if (!serverUrl) throw new Error('Server URL is required.');
   if (!email || !password) throw new Error('Email and password are required.');
+  const urlError = getServerUrlError(serverUrl);
+  if (urlError) throw new Error(urlError);
 
   const data = await postUnauthenticated<{
     token: string;

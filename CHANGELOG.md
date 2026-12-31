@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.4.0] — 2026-12-31
+
+> **Before you rebuild the backend image:** back up the database. Every container start runs
+> `run-migrations.sh`, which currently empties `base_entities` (audit finding C1, fixed in a later
+> release). This release makes the image buildable again, so a rebuild now reaches that script.
+
+> **Server addresses:** the desktop app now accepts plain `http://` only for `localhost` and
+> `127.0.0.1`. Servers on another machine, including in a home network, need HTTPS.
+
+### Fixed
+
+- Production builds work again: added the missing `analytics_config` data schema and corrected chart tooltip and analytics types.
+- The built desktop app can reach the server: the Content Security Policy now has `connect-src`, and also covers images, media, workers and fonts.
+- A clear message appears when a server address needs HTTPS.
+- The committed `tsconfig.tsbuildinfo` is removed, and a `.dockerignore` keeps local build output and `.env` files out of the image.
+
+### Security
+
+- Release builds no longer include devtools; `withGlobalTauri` is off.
+- The analytics import builds the database path in Rust from validated IDs. The unused `stream_csv_to_sqlite` command is removed.
+- Updated vulnerable packages (`express`, `multer`, TipTap and others); all TipTap packages of one major version now match.
+- `rusqlite` is pinned to 0.32.
+
+### Added
+
+- Tests for desktop (Vitest, in-memory SQLite) and backend (temporary Postgres database), including a sync test with two devices. Run with `npm test`; needs `TEST_DATABASE_URL`, and the two-device test is skipped without it.
+- CI on every push: lint, tests, desktop build, Docker build, `cargo check` and an audit for critical production vulnerabilities. Dependabot update pull requests.
+
+### Changed
+
+- The Express app moved to `apps/backend/src/app.ts`; `index.ts` only starts it.
+- All packages are now version 0.4.0.
+
+### Known issues
+
+- `npm audit` still reports `zod` (the fix is the zod 4 major upgrade), and `minio` through `decode-uri-component` and `stream-json`. The affected functions are not used by this code.
+- The development-only `vite` 5 has a critical advisory; the fix is a major upgrade.
+
 ## [0.3.0] — 2026-05-29
 
 ### Added — Categorical Encoder & String Enum Mapping Engine
