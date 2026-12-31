@@ -11,7 +11,11 @@ import { applyFilters, useFilters } from '@/core/filters';
 import { useCurrentList } from '@/store/detailStore';
 import { useEntityList } from '@/ui/hooks/useEntityList';
 import { VirtualList } from '@/ui/components/VirtualList';
-import { createEntity, type AspectWithCore } from '@/core/entityStore';
+import { createEntity, updateAspect, updateCore, type AspectWithCore } from '@/core/entityStore';
+import { AspectEditor } from './AspectEditor';
+import { useDraft } from '@/ui/hooks/useDraft';
+import { Input } from '@/ui/components/input';
+import { Button } from '@/ui/components/button';
 import { NOTE_TEMPLATES, type NoteTemplate } from './templates';
 import { t } from '@/i18n';
 import { formatDate } from '@/i18n/format';
@@ -44,6 +48,42 @@ function rowFrom(item: AspectWithCore): NoteListItem {
   };
 }
 
+/** The open note beside the list. */
+function NotePane({ note, onTagClick }: { note: AspectWithCore; onTagClick: (tag: string) => void }): React.ReactElement {
+  const failed = (): { error: string } => ({ error: t("The change couldn't be saved. Please try again.") });
+  const title = useDraft(note.core.title, (value) => void run(() => updateCore(note.core.id, { title: value }), failed()));
+  return (
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+        <Input
+          aria-label={t('Title')}
+          placeholder={t('Untitled')}
+          value={title.value}
+          onChange={(e) => title.change(e.target.value)}
+          onFocus={title.focus}
+          onBlur={title.blur}
+          className="h-9 font-medium"
+        />
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => eventBus.emit('nav:open-detail-sheet', { id: note.core.id, initialAspectType: 'note' })}
+        >
+          {t('Details')}
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <AspectEditor
+          core={note.core}
+          aspect={note.aspect}
+          onChange={(patch) => void run(() => updateAspect(note.aspect.id, { data: patch }), failed())}
+          onTagClick={onTagClick}
+        />
+      </div>
+    </div>
+  );
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 type SortBy = 'updated' | 'created' | 'title';
@@ -72,9 +112,9 @@ export function NotesView({ toolInstanceId }: { toolInstanceId?: string }): Reac
   );
   useCurrentList(filteredNotes.map((n) => n.id));
 
-  const openNote = useCallback((id: string): void => {
-    eventBus.emit('nav:open-detail-sheet', { id, initialAspectType: 'note' });
-  }, []);
+  const [selected, setSelected] = useState<string | null>(null);
+  const openNote = setSelected;
+  const open = items.find((item) => item.core.id === selected);
 
   useEffect(() => {
     const handler = ({ id, type }: { id: string; type: string }): void => {
@@ -184,7 +224,21 @@ export function NotesView({ toolInstanceId }: { toolInstanceId?: string }): Reac
                     </div>
                     <span className="truncate text-xs text-muted-foreground">{note.preview || t('Empty note')}</span>
                     <span className="truncate text-xs text-muted-foreground">
-                      {formatDate(note.updated_at)} {note.tags.map((tag) => `#${tag}`).join(' ')}
+                      {formatDate(note.updated_at)}{' '}
+                      {note.tags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          aria-label={t('Show notes tagged {{tag}}', { tag })}
+                          className="mr-1 hover:underline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFilters({ tag });
+                          }}
+                        >
+                          #{tag}
+                        </button>
+                      ))}
                     </span>
                   </div>
                 </EntityRowContextMenu>
@@ -194,9 +248,13 @@ export function NotesView({ toolInstanceId }: { toolInstanceId?: string }): Reac
               <p className="p-6 text-center text-sm text-muted-foreground">{t('No results for these filters.')}</p>
             )}
           </div>
-          <div className="flex flex-1 items-center justify-center px-8 text-center text-sm text-muted-foreground">
-            <p>{t('Select a note from the list to open it.')}</p>
-          </div>
+          {open ? (
+            <NotePane key={open.core.id} note={open} onTagClick={(tag) => setFilters({ tag })} />
+          ) : (
+            <div className="flex flex-1 items-center justify-center px-8 text-center text-sm text-muted-foreground">
+              <p>{t('Select a note from the list to open it.')}</p>
+            </div>
+          )}
         </div>
       )}
     </div>

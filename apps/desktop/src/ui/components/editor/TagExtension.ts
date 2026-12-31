@@ -6,7 +6,7 @@ export interface TagHighlightOptions {
   onTagClick?: (tag: string) => void;
 }
 
-const TAG_RE = /#([a-zA-Z][\w-]*)/g;
+const TAG_RE = /#(\p{L}[\p{L}\p{N}_-]*)/gu;
 const pluginKey = new PluginKey('tagHighlight');
 
 /**
