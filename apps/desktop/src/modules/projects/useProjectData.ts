@@ -1,4 +1,6 @@
 /** Everything the project page shows, read again after a change. */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { eventBus } from '@/core/events';
 import { getEntity } from '@/core/entityStore';
@@ -34,7 +36,7 @@ export async function loadProject(projectId: string): Promise<ProjectData | null
     try {
       calendar.push(...(await source.list(from, to)).filter((i) => members.has(i.entityId)));
     } catch (err) {
-      console.error(`[projects] calendar source "${source.id}" failed:`, err);
+      reportError(t('A calendar could not be read'), err);
     }
   }
   calendar.sort((a, b) => a.start.localeCompare(b.start));
@@ -71,7 +73,7 @@ export function useProjectData(projectId: string): ProjectData | null {
     const load = (): void =>
       void loadProject(projectId)
         .then((next) => !stale && setData(next))
-        .catch((err) => console.error('[projects] page failed:', err));
+        .catch((err) => reportError(t('The project could not be loaded'), err));
     const changed = (): void => {
       pending ??= setTimeout(() => {
         pending = null;

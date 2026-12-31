@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import React, { useEffect, useMemo, useState } from 'react';
 import { eventBus } from '@/core/events';
 import { ftsSearch, getWorkspaceDB } from '@/core/db';
@@ -116,7 +118,7 @@ export function SearchView(): React.ReactElement {
 
         if (!cancelled) setHits(mapped);
       } catch (err) {
-        console.error('[search-view] failed:', err);
+        reportError(t('The search failed'), err);
         if (!cancelled) setHits([]);
       } finally {
         if (!cancelled) setLoading(false);

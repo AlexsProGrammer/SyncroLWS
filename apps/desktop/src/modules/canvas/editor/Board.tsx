@@ -6,6 +6,7 @@
  * normal files, so they reach other devices. No external requests: fonts are
  * copied into the app (`vite.config.ts`).
  */
+import { reportError } from '@/core/feedback';
 import { t } from '@/i18n';
 import { usePrefs } from '@/store/prefsStore';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -145,7 +146,7 @@ function Editor({ board }: { board: Board }): React.ReactElement {
           base: base.current,
         });
       } catch (err) {
-        console.error('[canvas] save failed:', err);
+        reportError(t('The drawing was not saved. Draw something or reopen it to try again.'), err);
         notify(t("The drawing couldn't be saved. Please try again."), 'error');
       }
     });
@@ -255,7 +256,7 @@ export function CanvasBoard({ toolInstanceId }: CanvasViewProps): React.ReactEle
     openBoard(toolInstanceId).then(
       (next) => !cancelled && setBoard(next),
       (err: unknown) => {
-        console.error('[canvas] open failed:', err);
+        reportError(t('The drawing could not be opened'), err);
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       },
     );

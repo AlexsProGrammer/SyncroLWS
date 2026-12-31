@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import { toolName } from '@/i18n/labels';
 import { create } from 'zustand';
 import { getDB, loadWorkspaceDB, closeWorkspaceDB, setProfileSetting, getProfileSetting, executeWriteAtomic } from '@/core/db';
@@ -186,7 +188,7 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
     switchWorkspace: async (id: string) => {
       const ws = get().workspaces.find((w) => w.id === id);
       if (!ws) {
-        console.error(`[workspace] cannot switch — workspace ${id} not found`);
+        reportError(t('The workspace was not found'), new Error(`[workspace] cannot switch — workspace ${id} not found`));
         return;
       }
 
@@ -206,7 +208,7 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
         void get().loadWorkspaceTools();
         eventBus.emit('workspace:switched', { id, name: ws.name });
       } catch (err) {
-        console.error('[workspace] failed to switch:', err);
+        reportError(t('The workspace could not be opened'), err);
         set({ loading: false });
       }
     },

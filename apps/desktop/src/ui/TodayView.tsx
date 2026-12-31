@@ -2,6 +2,8 @@
  * The start page. It shows what the tools report for today (`todayItems` in
  * their `capabilities.ts`) and knows nothing else about them.
  */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { getEntities } from '@/core/entityStore';
 import { eventBus } from '@/core/events';
@@ -45,7 +47,7 @@ export function TodayView(): React.ReactElement {
       setItems(next);
       setEntities(new Map(found.map((e) => [e.core.id, e])));
     } catch (err) {
-      console.error('[today] load failed:', err);
+      reportError(t('The start page could not be loaded'), err);
     }
   }, []);
 

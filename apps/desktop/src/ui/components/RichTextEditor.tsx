@@ -1,3 +1,4 @@
+import { reportError } from '@/core/feedback';
 import { promptText } from './ConfirmDialog';
 import { t } from '@/i18n';
 import * as React from 'react';
@@ -249,7 +250,7 @@ export function RichTextEditor({
         // Draw the marks again; this is no change of the text.
         if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('wikiLink', true));
       })
-      .catch((err) => console.error('[links] titles failed:', err));
+      .catch((err) => reportError(t('The link titles could not be loaded'), err));
   }, [editor, f.wikiLinks]);
 
   React.useEffect(() => {

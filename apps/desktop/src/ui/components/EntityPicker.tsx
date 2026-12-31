@@ -1,4 +1,6 @@
 /** One search dialog for choosing an entry, for all tools. */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { eventBus } from '@/core/events';
 import { searchTargets } from '@/core/links';
@@ -30,7 +32,7 @@ export function EntityPicker({
     const timer = setTimeout(() => {
       void searchTargets(query, type || undefined)
         .then((found) => !stale && setItems(found))
-        .catch((err) => console.error('[picker] search failed:', err));
+        .catch((err) => reportError(t('The search failed'), err));
     }, 100);
     return () => {
       stale = true;

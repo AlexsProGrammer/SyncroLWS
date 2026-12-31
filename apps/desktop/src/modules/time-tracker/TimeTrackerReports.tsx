@@ -3,6 +3,8 @@
  *
  * Uses recharts for charting and jspdf for PDF generation (all local, zero CDN).
  */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import { formatMoney } from '@/i18n/format';
 import { usePrefs } from '@/store/prefsStore';
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
@@ -123,7 +125,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
       });
       setLogs(rows.map(toItem));
     } catch (err) {
-      console.error('[time-tracker] report load failed:', err);
+      reportError(t('The report could not be loaded'), err);
     }
   }, [toolInstanceId, period]);
 

@@ -3,6 +3,8 @@
  * not in the list and does not match the filter costs at most one small lookup,
  * and nothing is rendered again.
  */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { eventBus } from '@/core/events';
 import { getEntities, listByAspect, type AspectWithCore } from '@/core/entityStore';
@@ -51,7 +53,7 @@ export function useEntityList({ type, instance, project, from, to }: EntityListF
       }
       if (seq === loads.current) publish(() => rows);
     } catch (err) {
-      console.error(`[list] loading "${type}" failed:`, err);
+      reportError(t('The list could not be loaded'), err);
     }
   }, [type, instance, project, from, to, publish]);
 
@@ -95,7 +97,7 @@ export function useEntityList({ type, instance, project, from, to }: EntityListF
 
   useEffect(() => {
     void reload();
-    const update = (id: string) => void refresh(id).catch((err) => console.error('[list] update failed:', err));
+    const update = (id: string) => void refresh(id).catch((err) => reportError(t('The list could not be updated'), err));
 
     const onCreated = ({ core, aspects }: { core: EntityCore; aspects: EntityAspect[] }) => {
       if (aspects.some((a) => a.aspect_type === type)) update(core.id);

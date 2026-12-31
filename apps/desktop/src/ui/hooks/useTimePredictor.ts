@@ -6,6 +6,8 @@
  * historical average duration and population standard deviation per project.
  * All computation stays on-device (DSGVO compliant).
  */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import { useState, useEffect, useRef } from 'react';
 import { getWorkspaceDB } from '@/core/db';
 import { useWorkspaceStore } from '@/store/workspaceStore';
@@ -97,7 +99,7 @@ export function useTimePredictor(inputVal: string): {
           })),
         );
       } catch (err) {
-        console.error('[useTimePredictor]', err);
+        reportError(t('The estimate could not be calculated'), err);
         setSuggestions([]);
       } finally {
         setLoading(false);

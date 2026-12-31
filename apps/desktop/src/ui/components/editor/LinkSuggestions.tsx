@@ -1,4 +1,6 @@
 /** The list that opens after `[[` or `@`. */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import type { Editor } from '@tiptap/core';
 import { searchTargets } from '@/core/links';
@@ -49,7 +51,7 @@ export function LinkSuggestions({
     let stale = false;
     void searchTargets(query, undefined, 8)
       .then((found) => !stale && setItems(found))
-      .catch((err) => console.error('[links] search failed:', err));
+      .catch((err) => reportError(t('The search for links failed'), err));
     return () => {
       stale = true;
     };

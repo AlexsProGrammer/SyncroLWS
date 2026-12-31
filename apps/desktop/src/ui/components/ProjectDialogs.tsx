@@ -2,6 +2,8 @@
  * Two questions about projects: what to do with time logs that only name one,
  * and what happens to the entries when a project is deleted.
  */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { runBackupNow } from '@/core/backup';
 import { getCurrentWorkspaceId } from '@/core/db';
@@ -54,7 +56,7 @@ export function ProjectMigration(): React.ReactElement | null {
     let stale = false;
     void migrateLogProjects()
       .then((open) => !stale && setNames(open))
-      .catch((err) => console.error('[projects] migration failed:', err));
+      .catch((err) => reportError(t('The old projects were not converted'), err));
     return () => {
       stale = true;
     };

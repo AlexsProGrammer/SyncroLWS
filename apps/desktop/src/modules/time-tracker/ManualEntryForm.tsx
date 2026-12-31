@@ -1,6 +1,7 @@
 /**
  * ManualEntryForm — Hybrid-entity edition. Creates a new entity with a time_log aspect.
  */
+import { reportError } from '@/core/feedback';
 import { formatMoney } from '@/i18n/format';
 import { usePrefs } from '@/store/prefsStore';
 import { t } from '@/i18n';
@@ -91,7 +92,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
       void onSaved();
       setTimeout(() => setSuccess(false), 2000);
     } catch (err) {
-      console.error('[time-tracker] manual entry save failed:', err);
+      reportError(t('The time entry was not saved'), err);
     } finally {
       setSaving(false);
     }

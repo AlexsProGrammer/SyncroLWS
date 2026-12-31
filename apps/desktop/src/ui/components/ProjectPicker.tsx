@@ -1,4 +1,6 @@
 /** Choosing the project of an entry, everywhere with the same control. */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { eventBus } from '@/core/events';
 import { getProjectOf, setProject } from '@/core/projects';
@@ -17,7 +19,7 @@ export function SharedNotice({ projectId }: { projectId: string | null }): React
     if (projectId) {
       void isShared(projectId)
         .then((yes) => !stale && setShared(yes))
-        .catch((err) => console.error('[share]', err));
+        .catch((err) => reportError(t('The share settings could not be loaded'), err));
     }
     return () => {
       stale = true;
@@ -75,7 +77,7 @@ export function useProjectOf(entityId: string): string | null {
     const load = (): void =>
       void getProjectOf(entityId)
         .then((id) => !stale && setProjectId(id))
-        .catch((err) => console.error('[projects]', err));
+        .catch((err) => reportError(t('The projects could not be loaded'), err));
     load();
     eventBus.on('core:updated', load);
     eventBus.on('sync:applied', load);

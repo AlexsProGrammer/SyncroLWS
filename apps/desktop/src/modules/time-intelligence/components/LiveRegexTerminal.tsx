@@ -4,6 +4,8 @@
  * Lets users define custom regex criteria and immediately see which life-bucket
  * each sample text maps to. All data stays local (DSGVO compliant).
  */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { Input } from '@/ui/components/input';
 import { Button } from '@/ui/components/button';
@@ -131,7 +133,7 @@ export function LiveRegexTerminal({ toolInstanceId }: { toolInstanceId?: string 
         setTimeout(() => setKeywordsApplied(false), 1500);
         setChanges(await planRebucket());
       } catch (err) {
-        console.error('[time-intelligence] saving keywords failed:', err);
+        reportError(t('The keywords were not saved'), err);
       }
     },
     [toolInstanceId, show],

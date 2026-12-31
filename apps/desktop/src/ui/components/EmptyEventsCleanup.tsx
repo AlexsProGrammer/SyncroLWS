@@ -3,6 +3,8 @@
  * "New event" entries of an earlier bug, and breaks of the focus timer. Nothing
  * is deleted without a click.
  */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { Button } from './button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './dialog';
@@ -51,7 +53,7 @@ export function EmptyEventsCleanup(): React.ReactElement | null {
           return;
         }
       }
-    })().catch((err) => console.error('[cleanup] check failed:', err));
+    })().catch((err) => reportError(t('The check for empty events failed'), err));
     return () => {
       stale = true;
     };

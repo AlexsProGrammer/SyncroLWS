@@ -4,6 +4,7 @@
  * Renders multi-scale statistical metrics computed natively from the local
  * SQLite workspace database. No data leaves the device (DSGVO compliant).
  */
+import { reportError } from '@/core/feedback';
 import { ToolToolbar } from '@/ui/components/ToolToolbar';
 import { t } from '@/i18n';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -158,7 +159,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
       setStats(result);
     } catch (err) {
       setError(String(err));
-      console.error('[time-intelligence] failed to load stats:', err);
+      reportError(t('The statistics could not be loaded'), err);
     } finally {
       setLoading(false);
     }
@@ -186,7 +187,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
         }
       }
     } catch (err) {
-      console.error('[time-intelligence] milestone check failed:', err);
+      reportError(t('The milestones could not be checked'), err);
     }
   }, [activeWorkspaceId, milestoneTargetCents]);
 

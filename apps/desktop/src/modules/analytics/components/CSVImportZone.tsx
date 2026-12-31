@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import React, { useState, useCallback } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
@@ -85,7 +87,7 @@ export function CSVImportZone({ onComplete, importRef }: CSVImportZoneProps): Re
       onComplete();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error('[analytics] import failed:', err);
+      reportError(t('The file was not imported'), err);
       setState({ status: 'error', message });
     }
   }, [onComplete]);

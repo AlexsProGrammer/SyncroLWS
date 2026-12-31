@@ -1,4 +1,6 @@
 /** What an entry links to, and what links to it. */
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import { eventBus } from '@/core/events';
 import { addRelation, removeRelation } from '@/core/entityStore';
@@ -16,7 +18,7 @@ export function LinksPanel({ entityId }: { entityId: string }): React.ReactEleme
     const load = (): void =>
       void loadLinks(entityId)
         .then((next) => !stale && setLinks(next))
-        .catch((err) => console.error('[links] load failed:', err));
+        .catch((err) => reportError(t('The links could not be loaded'), err));
     load();
     const events = ['relation:added', 'relation:removed', 'core:updated', 'core:deleted', 'sync:applied'] as const;
     for (const e of events) eventBus.on(e, load);

@@ -1,3 +1,4 @@
+import { reportError } from '@/core/feedback';
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useShortcutHelp, ShortcutHelp } from './ui/ShortcutHelp';
@@ -179,7 +180,7 @@ export default function App(): React.ReactElement {
         const wt = wts.find((w) => w.tool_id === tool.id);
         if (wt) useNav.getState().go(wt.id);
       } catch (err) {
-        console.error('[app] nav:open-entity failed:', err);
+        reportError(t('The entry could not be opened'), err);
       }
     };
     eventBus.on('nav:open-entity', onOpenEntity);
@@ -294,7 +295,7 @@ export default function App(): React.ReactElement {
       toast({ title, description: body, variant });
     };
     eventBus.on('notification:show', onNotification);
-    void announceRestoreResult().catch((err) => console.error('[backup]', err));
+    void announceRestoreResult().catch((err) => reportError(t('The restore result could not be read'), err));
     return () => { eventBus.off('notification:show', onNotification); };
   }, []);
 

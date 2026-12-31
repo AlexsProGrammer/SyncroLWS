@@ -1,3 +1,4 @@
+import { reportError } from '@/core/feedback';
 import { localDateKey } from '@/lib/date';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -73,7 +74,7 @@ export function MetricChart({ metric }: { metric: MetricSource }): React.ReactEl
 
   const load = useCallback(() => {
     metric.list().then(setPoints, (err: unknown) => {
-      console.error(`[module:analytics] metric "${metric.id}" failed:`, err);
+      reportError(t('A number could not be calculated'), err);
       setFailed(true);
     });
   }, [metric]);
@@ -138,7 +139,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
       setDatasets(rows);
       setLoadError(null);
     } catch (err) {
-      console.error('[module:analytics] Failed to load datasets:', err);
+      reportError(t('The data sets could not be loaded'), err);
       setLoadError('Could not load datasets from workspace database.');
     }
   }, []);
@@ -180,7 +181,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         try {
           setChartPoints(applyLocalPreprocessing(rawRows, axisConfig, headers));
         } catch (preprocessErr) {
-          console.error('[module:analytics] Preprocessing failed:', preprocessErr);
+          reportError(t('The data could not be prepared'), preprocessErr);
           setQueryError(
             'Preprocessing failed — check your regex pattern for syntax errors.',
           );
@@ -191,7 +192,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         setChartPoints(mapToChartPoints(rows, axisConfig));
       }
     } catch (err) {
-      console.error('[module:analytics] Aggregation query failed:', err);
+      reportError(t('The chart could not be calculated'), err);
       setQueryError(
         'Query failed — check your column selection and mapping configuration.',
       );
@@ -231,7 +232,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
       lastSavedConfigRef.current = JSON.stringify(config);
       setAxisConfig(config);
     } catch (err) {
-      console.error('[module:analytics] Failed to load axis config:', err);
+      reportError(t('The chart settings could not be loaded'), err);
       lastSavedConfigRef.current = JSON.stringify(DEFAULT_AXIS_CONFIG);
       setAxisConfig(DEFAULT_AXIS_CONFIG);
     }
@@ -276,7 +277,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         eventBus.emit('sync:dirty', undefined);
       }
     } catch (err) {
-      console.error('[module:analytics] Failed to persist axis config:', err);
+      reportError(t('The chart settings were not saved'), err);
     }
   }, [toolInstanceId]);
 

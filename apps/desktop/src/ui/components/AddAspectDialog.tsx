@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+import { reportError } from '@/core/feedback';
 import * as React from 'react';
 import {
   Dialog,
@@ -146,7 +148,7 @@ export function AddAspectDialog({
       onAdded?.(aspect);
       onOpenChange(false);
     } catch (err) {
-      console.error('[AddAspectDialog] attach failed:', err);
+      reportError(t('The entry was not extended'), err);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);

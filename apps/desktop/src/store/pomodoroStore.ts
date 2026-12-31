@@ -2,6 +2,7 @@
  * The pomodoro timer. It keeps running while the tool is closed or the app is
  * off: only the start of the phase is stored, the rest is calculated from it.
  */
+import { reportError } from '@/core/feedback';
 import { t } from '@/i18n';
 import { create } from 'zustand';
 import { getCurrentProfileId, getCurrentWorkspaceId, getProfileSetting, openWorkspaceDB, setProfileSetting } from '@/core/db';
@@ -154,7 +155,7 @@ async function savePartial(): Promise<void> {
     const ws = await openWorkspaceDB(s.workspaceId);
     await logFocus(ws, new Date(new Date(s.startedAt).getTime() + seconds * 1000), seconds);
   } catch (err) {
-    console.error('[pomodoro] saving the finished part failed:', err);
+    reportError(t('The finished focus time was not saved'), err);
   }
 }
 
@@ -266,7 +267,7 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
     try {
       await complete(endedAt);
     } catch (err) {
-      console.error('[pomodoro] persist failed:', err);
+      reportError(t('The timer state was not saved'), err);
     } finally {
       completing = false;
     }
