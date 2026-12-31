@@ -313,7 +313,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
       <div className="flex min-h-0 flex-1 gap-3">
       <aside className="hidden w-44 shrink-0 flex-col md:flex">
         <p className="text-xs font-medium text-muted-foreground">{t('Open tasks')}</p>
-        <p className="mb-1 text-[10px] text-muted-foreground">{t('Drag into the calendar to plan time.')}</p>
+        <p className="mb-1 text-xs text-muted-foreground">{t('Drag into the calendar to plan time.')}</p>
         <ul ref={taskList} className="flex-1 space-y-1 overflow-y-auto">
           {tasks.map((task) => (
             <li key={task.id} data-task-id={task.id} className="cursor-grab truncate rounded border border-border px-2 py-1 text-xs">

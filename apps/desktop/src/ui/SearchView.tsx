@@ -168,7 +168,7 @@ export function SearchView(): React.ReactElement {
         {/* Filter rail */}
         <aside className="w-64 shrink-0 overflow-y-auto border-r border-border p-4 text-sm">
           <section>
-            <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Aspect type
             </h2>
             <ul className="space-y-1">
@@ -186,7 +186,7 @@ export function SearchView(): React.ReactElement {
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <span className="flex-1">{p.label}</span>
-                      {active && <span className="text-[10px] text-muted-foreground">×</span>}
+                      {active && <span className="text-xs text-muted-foreground">×</span>}
                     </button>
                   </li>
                 );
@@ -196,7 +196,7 @@ export function SearchView(): React.ReactElement {
 
           {allTags.length > 0 && (
             <section className="mt-6">
-              <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Tags
               </h2>
               <div className="flex flex-wrap gap-1">
@@ -271,7 +271,7 @@ export function SearchView(): React.ReactElement {
                         {ToolIcon ? (
                           <ToolIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                         ) : (
-                          <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                             {r.primaryAspectType}
                           </span>
                         )}
@@ -289,7 +289,7 @@ export function SearchView(): React.ReactElement {
                               {r.tags.map((t) => (
                                 <span
                                   key={t}
-                                  className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                                  className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
                                 >
                                   #{t}
                                 </span>

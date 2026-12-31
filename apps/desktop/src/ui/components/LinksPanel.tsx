@@ -62,7 +62,7 @@ export function LinksPanel({ entityId }: { entityId: string }): React.ReactEleme
                 </button>
                 {/* A link in a text is removed by editing the text. */}
                 {relation.kind === 'wiki_link' ? (
-                  <span className="text-[10px] text-muted-foreground">mentioned</span>
+                  <span className="text-xs text-muted-foreground">mentioned</span>
                 ) : (
                   <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" title="Remove link" onClick={() => void removeRelation(relation.id)}>
                     ×

@@ -26,7 +26,7 @@ export function SharedNotice({ projectId }: { projectId: string | null }): React
     };
   }, [projectId]);
   return shared ? (
-    <p role="status" className="text-[11px] text-amber-600">
+    <p role="status" className="text-xs text-amber-600">
       {SHARED_TEXT}
     </p>
   ) : null;
@@ -137,7 +137,7 @@ export function ProjectChip({
         <button
           type="button"
           onClick={() => setEditing(true)}
-          className="max-w-full truncate rounded border border-dashed border-border px-1.5 text-[10px] text-muted-foreground hover:bg-accent"
+          className="max-w-full truncate rounded border border-dashed border-border px-1.5 text-xs text-muted-foreground hover:bg-accent"
           title="Change project"
         >
           {projectId ? (name ?? 'Project') : '+ project'}

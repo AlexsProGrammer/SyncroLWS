@@ -4,6 +4,7 @@
  * Lets users define custom regex criteria and immediately see which life-bucket
  * each sample text maps to. All data stays local (DSGVO compliant).
  */
+import { X as XIcon } from 'lucide-react';
 import { t } from '@/i18n';
 import { reportError } from '@/core/feedback';
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
@@ -57,13 +58,13 @@ function SampleResultRow({ sample }: SampleResultRowProps): React.ReactElement {
         <p className="font-mono text-xs text-foreground truncate">{sample}</p>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           {result.project && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               <span className="font-medium">project:</span>
               <code className="rounded bg-muted px-1 text-foreground">{result.project}</code>
             </span>
           )}
           {result.cleanText && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               <span className="font-medium">text:</span>
               <code className="rounded bg-muted px-1 text-foreground">{result.cleanText}</code>
             </span>
@@ -74,14 +75,14 @@ function SampleResultRow({ sample }: SampleResultRowProps): React.ReactElement {
             <Badge
               key={tag}
               variant="outline"
-              className={`text-[10px] px-1.5 py-0 h-4 ${tag.startsWith('bucket:') ? BUCKET_COLORS[result.bucket] : ''}`}
+              className={`text-xs px-1.5 py-0 h-4 ${tag.startsWith('bucket:') ? BUCKET_COLORS[result.bucket] : ''}`}
             >
               {tag}
             </Badge>
           ))}
         </div>
       </div>
-      <div className={`shrink-0 rounded-md border px-2 py-1 text-[11px] font-semibold ${BUCKET_COLORS[result.bucket]}`}>
+      <div className={`shrink-0 rounded-md border px-2 py-1 text-xs font-semibold ${BUCKET_COLORS[result.bucket]}`}>
         {result.bucket}
       </div>
     </div>
@@ -173,7 +174,7 @@ export function LiveRegexTerminal({ toolInstanceId }: { toolInstanceId?: string 
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
-              <span className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${BUCKET_COLORS.school_uni}`}>
+              <span className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${BUCKET_COLORS.school_uni}`}>
                 school_uni
               </span>
               <label className="text-xs text-muted-foreground">keywords (comma-separated)</label>
@@ -188,7 +189,7 @@ export function LiveRegexTerminal({ toolInstanceId }: { toolInstanceId?: string 
 
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
-              <span className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${BUCKET_COLORS.work}`}>
+              <span className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${BUCKET_COLORS.work}`}>
                 work
               </span>
               <label className="text-xs text-muted-foreground">keywords (comma-separated)</label>
@@ -201,8 +202,8 @@ export function LiveRegexTerminal({ toolInstanceId }: { toolInstanceId?: string 
             />
           </div>
 
-          <p className="text-[11px] text-muted-foreground">
-            <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${BUCKET_COLORS.life}`}>
+          <p className="text-xs text-muted-foreground">
+            <span className={`rounded-md border px-1.5 py-0.5 text-xs font-semibold ${BUCKET_COLORS.life}`}>
               life
             </span>{' '}
             is the default fallback when no keywords match and no{' '}
@@ -276,10 +277,7 @@ export function LiveRegexTerminal({ toolInstanceId }: { toolInstanceId?: string 
                 className="absolute right-2 top-2 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive"
                 aria-label="Remove sample"
               >
-                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
+                <XIcon className="h-3.5 w-3.5" aria-hidden />
               </button>
             </div>
           ))

@@ -787,7 +787,7 @@ function SyncStatusPanel(): React.ReactElement | null {
         <p className="text-sm font-medium text-foreground">Sync status</p>
         <div className="flex items-center gap-2">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
               online
                 ? 'bg-green-500/10 text-green-600'
                 : 'bg-amber-500/10 text-amber-600'

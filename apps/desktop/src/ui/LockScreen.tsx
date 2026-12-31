@@ -5,6 +5,7 @@
  * `useAppLockStore.locked === true`. The user must type the app password
  * to unlock. Wrong attempts trigger an incremental backoff (1s/2s/5s/...).
  */
+import { Lock as LockIcon } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Input } from '@/ui/components/input';
 import { Button } from '@/ui/components/button';
@@ -61,10 +62,7 @@ export function LockScreen(): React.ReactElement {
       <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-xl">
         <div className="mb-4 flex flex-col items-center text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
-              <rect x="3" y="11" width="18" height="11" rx="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
+            <LockIcon className="h-6 w-6" aria-hidden />
           </div>
           <h1 className="text-lg font-semibold text-foreground">SyncroLWS is locked</h1>
           <p className="mt-1 text-sm text-muted-foreground">

@@ -84,7 +84,7 @@ function MetricCard({
 }): React.ReactElement {
   return (
     <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4">
-      <p className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+      <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
         {label}
       </p>
       <p className={`text-2xl font-bold tabular-nums ${accent ?? 'text-foreground'}`}>
@@ -320,7 +320,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
               {/* Daily trend */}
               {hasData && (
                 <section>
-                  <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+                  <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
                     Daily Trend — last 30 days
                   </p>
                   <div className="rounded-xl border border-border bg-card p-3">
@@ -335,13 +335,13 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                         <XAxis
                           dataKey="day"
-                          tick={{ fontSize: 10 }}
+                          tick={{ fontSize: 12 }}
                           tickLine={false}
                           axisLine={false}
                           interval="preserveStartEnd"
                         />
                         <YAxis
-                          tick={{ fontSize: 10 }}
+                          tick={{ fontSize: 12 }}
                           tickLine={false}
                           axisLine={false}
                           unit="h"
@@ -374,15 +374,15 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
               {/* Bucket distribution */}
               {bucketChartData.length > 0 && (
                 <section>
-                  <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+                  <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
                     Life Bucket Distribution
                   </p>
                   <div className="rounded-xl border border-border bg-card p-3">
                     <ResponsiveContainer width="100%" height={140}>
                       <BarChart data={bucketChartData} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                        <XAxis dataKey="name" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} unit="h" width={32} />
+                        <XAxis dataKey="name" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
+                        <YAxis tick={{ fontSize: 12 }} tickLine={false} axisLine={false} unit="h" width={32} />
                         <Tooltip content={HoursTooltip} />
                         <Bar dataKey="Hours" radius={[4, 4, 0, 0]}>
                           {bucketChartData.map((entry, i) => (
@@ -413,7 +413,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
         >
           {stats && stats.projectTotals.length > 0 ? (
             <div>
-              <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+              <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
                 Project Breakdown — last 90 days
               </p>
               <div className="flex flex-col gap-2">
@@ -444,13 +444,13 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                         {p.billable_seconds > 0 && (
                           <Badge
                             variant="outline"
-                            className="h-4 border-green-500/30 px-1 text-[10px] text-green-500"
+                            className="h-4 border-green-500/30 px-1 text-xs text-green-500"
                           >
                             {fmtPct(p.billable_ratio)}
                           </Badge>
                         )}
                         {p.earned_cents > 0 && (
-                          <span className="text-[11px] text-green-500">
+                          <span className="text-xs text-green-500">
                             ${(p.earned_cents / 100).toFixed(0)}
                           </span>
                         )}
@@ -484,17 +484,17 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
             <>
               {hasData && (
                 <section>
-                  <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+                  <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
                     Weekly Velocity — last 12 weeks
                   </p>
                   <div className="rounded-xl border border-border bg-card p-3">
                     <ResponsiveContainer width="100%" height={180}>
                       <BarChart data={weeklyChartData} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                        <XAxis dataKey="week" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-                        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} unit="h" width={32} />
+                        <XAxis dataKey="week" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
+                        <YAxis tick={{ fontSize: 12 }} tickLine={false} axisLine={false} unit="h" width={32} />
                         <Tooltip content={HoursTooltip} />
-                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
                         <Bar dataKey="Total (h)" fill="#6366f1" radius={[3, 3, 0, 0]} />
                         <Bar dataKey="4w Avg (h)" fill="#f97316" radius={[3, 3, 0, 0]} opacity={0.7} />
                       </BarChart>
@@ -505,7 +505,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
 
               {stats.tagConcentration.length > 0 && (
                 <section>
-                  <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+                  <p className="mb-2 text-xs font-medium uppercase tracking-widest text-muted-foreground">
                     Tag Concentration
                   </p>
                   <div className="flex flex-col gap-1.5">
@@ -514,7 +514,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                         key={t.tag}
                         className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2"
                       >
-                        <Badge variant="outline" className="shrink-0 px-1.5 font-mono text-[10px]">
+                        <Badge variant="outline" className="shrink-0 px-1.5 font-mono text-xs">
                           #{t.tag}
                         </Badge>
                         <div className="flex-1 h-1.5 overflow-hidden rounded-full bg-muted">
@@ -531,7 +531,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                         <span className="shrink-0 text-xs tabular-nums text-foreground">
                           {fmtH(t.total_seconds)}
                         </span>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">{t.count}×</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{t.count}×</span>
                       </div>
                     ))}
                   </div>
@@ -556,7 +556,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
           <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
             <div className="flex-1">
               <p className="text-xs font-medium text-foreground">Alert threshold per client</p>
-              <p className="text-[11px] text-muted-foreground">Fire a desktop notification when accumulated billable earnings exceed this amount.</p>
+              <p className="text-xs text-muted-foreground">Fire a desktop notification when accumulated billable earnings exceed this amount.</p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="text-sm font-medium text-muted-foreground">$</span>
@@ -578,7 +578,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
           {/* Client milestone list */}
           {milestones.length > 0 ? (
             <div className="flex flex-col gap-2">
-              <p className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+              <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
                 Billable Earnings — last 365 days
               </p>
               {milestones.map((m) => {
@@ -595,7 +595,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                       <div className="flex items-center gap-2">
                         <p className="truncate text-sm font-medium text-foreground">{m.project}</p>
                         {exceeded && (
-                          <span className="shrink-0 rounded-full bg-green-500/15 px-1.5 py-0.5 text-[10px] font-medium text-green-500">
+                          <span className="shrink-0 rounded-full bg-green-500/15 px-1.5 py-0.5 text-xs font-medium text-green-500">
                             MILESTONE
                           </span>
                         )}
@@ -613,7 +613,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                       <p className="text-sm font-semibold tabular-nums text-foreground">
                         ${(m.earned_cents / 100).toFixed(0)}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">{m.entry_count} entries</p>
+                      <p className="text-xs text-muted-foreground">{m.entry_count} entries</p>
                     </div>
                   </div>
                 );

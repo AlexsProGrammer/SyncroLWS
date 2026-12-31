@@ -248,7 +248,7 @@ function WorkspaceTreeItem({
         {!sidebarCollapsed && <span className="truncate flex-1 text-left">{node.name}</span>}
         {!sidebarCollapsed && isShared && (
           <span
-            className="shrink-0 rounded px-1 text-[10px] font-medium uppercase tracking-wide bg-muted text-muted-foreground"
+            className="shrink-0 rounded px-1 text-xs font-medium uppercase tracking-wide bg-muted text-muted-foreground"
             title={role === 'removed' ? 'No longer shared with you' : `Your role: ${role}`}
           >
             {role === 'editor' ? 'E' : role === 'viewer' ? 'V' : '!'}
@@ -393,7 +393,7 @@ function ProfileSwitcher({ collapsed: sidebarCollapsed, onNavigate }: { collapse
               )}
             >
               <span
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
                 style={{ backgroundColor: p.color ?? '#6366f1' }}
               >
                 {p.name[0]?.toUpperCase()}
@@ -545,7 +545,7 @@ function AddToolModal({
                     </p>
                   </div>
                   {tool.shortcut && (
-                    <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                    <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-mono text-muted-foreground">
                       {formatKeys(`Mod+${tool.shortcut}`)}
                     </kbd>
                   )}
@@ -1052,7 +1052,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           {!collapsed && (
             <>
               <span className="flex-1 text-left">Search</span>
-              <kbd className="rounded border border-border bg-muted px-1 text-[10px] font-mono text-muted-foreground">
+              <kbd className="rounded border border-border bg-muted px-1 text-xs font-mono text-muted-foreground">
                 {keysOf('palette')}
               </kbd>
             </>
@@ -1064,7 +1064,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       <div className="flex flex-col px-2 pt-2 min-h-0 flex-shrink-0" style={{ maxHeight: '40%' }}>
         <div className="flex items-center justify-between px-2 pb-1">
           {!collapsed && (
-            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
               Workspaces
             </span>
           )}
@@ -1197,7 +1197,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                   <>
                     <span className="flex-1 text-left">{tool.name}</span>
                     {tool.shortcut && (
-                      <kbd className="rounded border border-border bg-muted px-1 text-[10px] font-mono text-muted-foreground">
+                      <kbd className="rounded border border-border bg-muted px-1 text-xs font-mono text-muted-foreground">
                         ^{tool.shortcut}
                       </kbd>
                     )}

@@ -63,7 +63,7 @@ function ProfileCard({ profile, selected, onClick }: ProfileCardProps): React.Re
       </span>
       <span
         className={[
-          'rounded-full px-2 py-0.5 text-[10px] font-medium',
+          'rounded-full px-2 py-0.5 text-xs font-medium',
           profile.mode === 'enterprise'
             ? 'bg-blue-500/15 text-blue-500'
             : 'bg-muted text-muted-foreground',

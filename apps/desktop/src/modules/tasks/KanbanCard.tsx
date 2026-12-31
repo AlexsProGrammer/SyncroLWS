@@ -67,7 +67,7 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
           {labels.map((label) => (
             <span
               key={label.id}
-              className="rounded-full px-2 py-0.5 text-[10px] font-medium text-white"
+              className="rounded-full px-2 py-0.5 text-xs font-medium text-white"
               style={{ backgroundColor: label.color }}
             >
               {label.name}
@@ -87,7 +87,7 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span
           className={cn(
-            'rounded px-1.5 py-0.5 text-[10px] font-medium',
+            'rounded px-1.5 py-0.5 text-xs font-medium',
             PRIORITY_COLORS[data.priority ?? 'medium'] ?? PRIORITY_COLORS.medium,
           )}
         >
@@ -97,7 +97,7 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
         {data.due_date && (
           <span
             className={cn(
-              'text-[10px]',
+              'text-xs',
               new Date(data.due_date) < new Date()
                 ? 'font-semibold text-red-700 dark:text-red-400'
                 : 'text-muted-foreground',
@@ -112,27 +112,27 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
           <ProjectChip entityId={core.id} projectId={facts.projectId} name={facts.projectName} />
         )}
         {!!facts?.seconds && (
-          <span className="text-[10px] text-muted-foreground" title={t('Tracked time')}>
+          <span className="text-xs text-muted-foreground" title={t('Tracked time')}>
             <Clock className="mr-1 inline h-3 w-3" aria-hidden />
             {formatHours(facts.seconds)}
           </span>
         )}
         {facts?.planned && (
-          <span className="text-[10px] text-muted-foreground" title={t('Planned in the calendar')}>
+          <span className="text-xs text-muted-foreground" title={t('Planned in the calendar')}>
             <CalendarClock className="mr-1 inline h-3 w-3" aria-hidden />
             {formatDate(facts.planned, { weekday: 'short' })} {formatTime(facts.planned)}
           </span>
         )}
 
         {totalChecklist > 0 && (
-          <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <CheckSquare className="h-3 w-3" aria-hidden />
             {checkedCount}/{totalChecklist}
           </span>
         )}
 
         {data.assigned_to && (
-          <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+          <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
             {data.assigned_to}
           </span>
         )}

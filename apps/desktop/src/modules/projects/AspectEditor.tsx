@@ -111,7 +111,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           <div className="flex items-center gap-2">
             <label className="text-xs font-medium text-muted-foreground">Milestones</label>
             {milestones.length > 0 && (
-              <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+              <Badge variant="outline" className="h-4 px-1.5 text-xs">
                 {doneCount}/{milestones.length}
               </Badge>
             )}

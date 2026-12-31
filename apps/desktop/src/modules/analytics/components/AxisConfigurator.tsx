@@ -1,3 +1,4 @@
+import { ChevronDown as ChevronDownIcon, Plus as PlusIcon, X as XIcon } from 'lucide-react';
 import React from 'react';
 import { Input } from '@/ui/components/input';
 import { Switch } from '@/ui/components/switch';
@@ -61,15 +62,7 @@ const SELECT_CLS =
 
 function ChevronDown(): React.ReactElement {
   return (
-    <svg
-      className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <ChevronDownIcon className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" aria-hidden />
   );
 }
 
@@ -146,7 +139,7 @@ function PreprocessPanel({
     <div className="mt-1.5 rounded-md border border-border bg-background p-2.5 flex flex-col gap-2 shadow-sm">
       {/* Enable toggle */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-foreground">Enable preprocessing</span>
+        <span className="text-xs font-medium text-foreground">Enable preprocessing</span>
         <Switch
           checked={config.enabled}
           onCheckedChange={(v) => onChange({ ...config, enabled: v })}
@@ -157,7 +150,7 @@ function PreprocessPanel({
         <>
           {/* Regex pattern */}
           <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               Regex pattern — named groups become formula variables
             </span>
             <Input
@@ -171,7 +164,7 @@ function PreprocessPanel({
 
           {/* Formula expression */}
           <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               Formula expression — use captured group names, e.g. hour + (minutes / 60)
             </span>
             <Input
@@ -205,7 +198,7 @@ function PreprocessButton({
       onClick={onToggle}
       title="Configure data preprocessing"
       className={[
-        'shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded border transition-colors',
+        'shrink-0 text-xs font-medium px-1.5 py-0.5 rounded border transition-colors',
         'focus:outline-none focus:ring-1 focus:ring-ring',
         active
           ? 'border-primary/60 bg-primary/10 text-primary'
@@ -231,8 +224,8 @@ function DateSortPanel({
   return (
     <div className="mt-1.5 rounded-md border border-border bg-background p-2.5 flex flex-col gap-2 shadow-sm">
       <div className="flex flex-col gap-0.5">
-        <span className="text-[11px] font-medium text-foreground">Date / timestamp format</span>
-        <span className="text-[10px] text-muted-foreground">
+        <span className="text-xs font-medium text-foreground">Date / timestamp format</span>
+        <span className="text-xs text-muted-foreground">
           Tokens: DD · MM · YY / YYYY · HH · mm · SS
         </span>
         <Input
@@ -242,12 +235,12 @@ function DateSortPanel({
           placeholder="DD.MM.YY"
           spellCheck={false}
         />
-        <span className="text-[10px] text-muted-foreground mt-0.5">
+        <span className="text-xs text-muted-foreground mt-0.5">
           e.g. DD.MM.YY · MM/DD/YYYY · YYYY-MM-DD · DD.MM.YYYY HH:mm:SS
         </span>
       </div>
       {format && (
-        <p className="text-[10px] text-muted-foreground border-t border-border pt-1.5">
+        <p className="text-xs text-muted-foreground border-t border-border pt-1.5">
           X values are parsed and sorted chronologically. Clear to sort alphabetically.
         </p>
       )}
@@ -270,7 +263,7 @@ function DateSortButton({
       onClick={onToggle}
       title="Configure date / time axis sorting"
       className={[
-        'shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded border transition-colors',
+        'shrink-0 text-xs font-medium px-1.5 py-0.5 rounded border transition-colors',
         'focus:outline-none focus:ring-1 focus:ring-ring',
         active
           ? 'border-primary/60 bg-primary/10 text-primary'
@@ -358,7 +351,7 @@ export function AxisConfigurator({
 
   return (
     <div className="flex flex-col gap-2 px-6 py-3 border-b border-border bg-muted/30">
-      <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
         Axis Configuration
       </p>
 
@@ -470,9 +463,7 @@ export function AxisConfigurator({
                   'focus:outline-none focus:ring-1 focus:ring-ring'
                 }
               >
-                <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth={2}>
-                  <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
-                </svg>
+                <XIcon className="w-3 h-3" aria-hidden />
               </button>
             </div>
 
@@ -500,14 +491,12 @@ export function AxisConfigurator({
           type="button"
           onClick={addSeries}
           className={
-            'mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground ' +
+            'mt-0.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground ' +
             'hover:text-foreground border border-dashed border-border rounded px-2 py-1.5 ' +
             'transition-colors hover:bg-muted/50 focus:outline-none focus:ring-1 focus:ring-ring'
           }
         >
-          <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth={2}>
-            <path d="M8 2v12M2 8h12" strokeLinecap="round" />
-          </svg>
+          <PlusIcon className="w-3 h-3" aria-hidden />
           Add Series Metric
         </button>
       </div>

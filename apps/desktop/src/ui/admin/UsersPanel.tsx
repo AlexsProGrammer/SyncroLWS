@@ -188,7 +188,7 @@ export function UsersPanel(): React.ReactElement {
                     <div className="font-medium">{u.display_name}</div>
                     <div className="text-xs text-muted-foreground">{u.email}</div>
                     {u.must_change_password ? (
-                      <div className="mt-0.5 text-[10px] uppercase tracking-wide text-amber-600">Must change pw</div>
+                      <div className="mt-0.5 text-xs uppercase tracking-wide text-amber-600">Must change pw</div>
                     ) : null}
                   </td>
                   <td className="p-2">

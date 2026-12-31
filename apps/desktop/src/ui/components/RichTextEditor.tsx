@@ -561,7 +561,7 @@ function ColorMenu({
               aria-label={opt.name}
               onClick={() => { onPick(opt.value); setOpen(false); }}
               className={cn(
-                'flex h-7 w-7 items-center justify-center rounded border border-border text-[10px]',
+                'flex h-7 w-7 items-center justify-center rounded border border-border text-xs',
                 current === opt.value && 'ring-2 ring-primary ring-offset-1',
               )}
               style={{ background: opt.value ?? 'transparent' }}

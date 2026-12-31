@@ -79,7 +79,7 @@ export function EntityPicker({
             ))}
           </select>
         </div>
-        <p className="text-[11px] text-muted-foreground">{title ? 'Results' : 'Latest entries'}</p>
+        <p className="text-xs text-muted-foreground">{title ? 'Results' : 'Latest entries'}</p>
         <ul className="max-h-64 overflow-y-auto">
           {items
             .filter((e) => e.core.id !== exclude)
@@ -87,7 +87,7 @@ export function EntityPicker({
               <li key={entity.core.id}>
                 <button type="button" onClick={() => pick(entity.core.id)} className="flex w-full justify-between gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent">
                   <span className="truncate">{entity.core.title || 'Untitled'}</span>
-                  <span className="text-[10px] text-muted-foreground">{entity.aspects[0]?.aspect_type}</span>
+                  <span className="text-xs text-muted-foreground">{entity.aspects[0]?.aspect_type}</span>
                 </button>
               </li>
             ))}

@@ -416,7 +416,7 @@ html {
 .rich-text-editor th,
 .rich-text-editor td {
   border: 1px solid hsl(var(--border));
-  padding: 0.4rem 0.6rem;
+  padding: 0.4rem 0.75rem;
   text-align: left;
   min-width: 60px;
 }
@@ -538,7 +538,7 @@ html {
 /* Events */
 .calendar-wrapper .fc-event {
   border-radius: 0.25rem;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   padding: 1px 4px;
   cursor: pointer;
   transition: opacity 0.15s;
@@ -553,7 +553,7 @@ html {
   border-color: hsl(var(--border) / 0.5);
 }
 .calendar-wrapper .fc-timegrid-slot-label {
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   color: hsl(var(--muted-foreground));
 }
 
@@ -586,7 +586,7 @@ html {
 /* More-events link */
 .calendar-wrapper .fc-more-link {
   color: hsl(var(--primary));
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
 }
 

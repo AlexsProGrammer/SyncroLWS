@@ -98,7 +98,7 @@ export function LinkSuggestions({
             className={`flex w-full justify-between gap-2 px-3 py-1.5 text-left ${i === active ? 'bg-accent' : ''}`}
           >
             <span className="truncate">{entity.core.title || 'Untitled'}</span>
-            <span className="text-[10px] text-muted-foreground">{entity.aspects[0]?.aspect_type}</span>
+            <span className="text-xs text-muted-foreground">{entity.aspects[0]?.aspect_type}</span>
           </button>
         </li>
       ))}

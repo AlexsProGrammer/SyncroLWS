@@ -93,8 +93,8 @@ export function MetricChart({ metric }: { metric: MetricSource }): React.ReactEl
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={points ?? []}>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-              <XAxis dataKey="x" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
+              <XAxis dataKey="x" tick={{ fontSize: 12 }} />
+              <YAxis tick={{ fontSize: 12 }} />
               <Tooltip />
               <Bar dataKey="y" name={metric.unit} fill="hsl(var(--primary))" />
             </ComposedChart>
@@ -469,11 +469,11 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                     margin={{ top: 20, right: 24, bottom: 28, left: 8 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(128,128,128,0.2)" />
-                    <XAxis dataKey="x" tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="x" tick={{ fontSize: 12 }} />
                     <YAxis
                       yAxisId="primary"
                       orientation="left"
-                      tick={{ fontSize: 11 }}
+                      tick={{ fontSize: 12 }}
                     />
                     <Tooltip />
                     <Legend />

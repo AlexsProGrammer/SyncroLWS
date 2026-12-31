@@ -426,7 +426,7 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
             ? formatDuration(payload.duration_seconds)
             : t('in progress')}
         </p>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {formatDate(payload.start, { month: 'short', day: 'numeric' })} {formatTime(payload.start)}
           {payload.end ? ` → ${formatTime(payload.end)}` : ''}
         </p>
