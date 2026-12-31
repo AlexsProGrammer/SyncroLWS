@@ -1,10 +1,36 @@
-import { Sun } from 'lucide-react';
+import {
+  ArrowRight as IconArrowRight,
+  ChevronDown as IconChevronDown,
+  ChevronLeft,
+  Copy as IconCopy,
+  Folder as IconFolder,
+  FolderPlus as IconFolderPlus,
+  LogOut as IconLogOut,
+  Moon as IconMoon,
+  MoreHorizontal as IconMore,
+  Pencil as IconEdit,
+  Pin,
+  Plus as IconPlus,
+  Search as IconSearch,
+  Settings as IconSettings,
+  Sun,
+  Trash2 as IconTrash,
+  Users as IconUsers,
+} from 'lucide-react';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { eventBus } from '@/core/events';
 import { getAllTools, getTool, type Tool } from '@/registry/ToolRegistry';
 import { getDB, getWorkspaceDB } from '@/core/db';
 import { deleteToolInstanceData, moveToolInstanceData } from '@/core/entityStore';
+import { arrangeTools, useSidebar, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from '@/store/sidebarStore';
+import { TEMPLATES, type TemplateId } from '@/core/templates';
+import { TemplatePicker } from './TemplatePicker';
+import { promptText } from './components/ConfirmDialog';
+import { reportError, run } from '@/core/feedback';
+import { formatKeys, keysOf } from '@/core/shortcuts';
+import { toolDescription, toolName } from '@/i18n/labels';
+import { t } from '@/i18n';
 import { ToolDataDialog } from './components/ToolDataDialog';
 import { useProfileStore, type Profile } from '@/store/profileStore';
 import { invoke } from '@tauri-apps/api/core';
@@ -35,148 +61,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/ui/components/dropdown-menu';
-
-// ── Icons ─────────────────────────────────────────────────────────────────────
-
-function IconSearch({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="11" cy="11" r="8" />
-      <line x1="21" y1="21" x2="16.65" y2="16.65" />
-    </svg>
-  );
-}
-
-function IconSettings({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </svg>
-  );
-}
-
-function IconChevron({ className, collapsed }: { className?: string; collapsed: boolean }): React.ReactElement {
-  return (
-    <svg
-      className={cn('transition-transform duration-200', collapsed && 'rotate-180', className)}
-      viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
-    >
-      <polyline points="15 18 9 12 15 6" />
-    </svg>
-  );
-}
-
-function IconPlus({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <line x1="12" y1="5" x2="12" y2="19" />
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-  );
-}
-
-function IconFolder({ className, style }: { className?: string; style?: React.CSSProperties }): React.ReactElement {
-  return (
-    <svg className={className} style={style} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-    </svg>
-  );
-}
-
-function IconUser({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-    </svg>
-  );
-}
-
-function IconChevronDown({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="6 9 12 15 18 9" />
-    </svg>
-  );
-}
-
-function IconFolderPlus({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-      <line x1="12" y1="11" x2="12" y2="17" />
-      <line x1="9" y1="14" x2="15" y2="14" />
-    </svg>
-  );
-}
-
-function IconEdit({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-    </svg>
-  );
-}
-
-function IconCopy({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-    </svg>
-  );
-}
-
-function IconArrowRight({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <line x1="5" y1="12" x2="19" y2="12" />
-      <polyline points="12 5 19 12 12 19" />
-    </svg>
-  );
-}
-
-function IconTrash({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="3 6 5 6 21 6" />
-      <path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6" />
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
-    </svg>
-  );
-}
-
-function IconMoreVertical({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="5" r="1" />
-      <circle cx="12" cy="12" r="1" />
-      <circle cx="12" cy="19" r="1" />
-    </svg>
-  );
-}
-function IconUsers({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-    </svg>
-  );
-}
-function IconLogOut({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-      <polyline points="16 17 21 12 16 7" />
-      <line x1="21" y1="12" x2="9" y2="12" />
-    </svg>
-  );
-}
 
 // ── Sidebar component ─────────────────────────────────────────────────────────
 
@@ -339,7 +223,7 @@ function WorkspaceTreeItem({
         onDrop={handleDropOnFolder}
         onClick={() => isFolder ? setExpanded((v) => !v) : onSelect(node.id)}
         className={cn(
-          'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors',
+          'flex w-full items-center gap-1.5 rounded-md py-1.5 pl-2 pr-6 text-sm transition-colors',
           dragOver && 'ring-2 ring-primary/50 bg-accent',
           !isFolder && activeId === node.id
             ? 'bg-accent text-accent-foreground font-medium'
@@ -375,10 +259,12 @@ function WorkspaceTreeItem({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 opacity-0 transition-opacity group-hover/ws:opacity-100 text-muted-foreground hover:text-foreground hover:bg-accent"
+              className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-accent"
               onClick={(e) => e.stopPropagation()}
+              aria-label={`Actions for ${node.name}`}
+              title="Actions"
             >
-              <IconMoreVertical className="h-3 w-3" />
+              <IconMore className="h-3 w-3" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
@@ -538,30 +424,6 @@ function ProfileSwitcher({ collapsed: sidebarCollapsed, onNavigate }: { collapse
 
 // ── Theme toggle ──────────────────────────────────────────────────────────────
 
-function IconSun({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="5" />
-      <line x1="12" y1="1" x2="12" y2="3" />
-      <line x1="12" y1="21" x2="12" y2="23" />
-      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-      <line x1="1" y1="12" x2="3" y2="12" />
-      <line x1="21" y1="12" x2="23" y2="12" />
-      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-    </svg>
-  );
-}
-
-function IconMoon({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-    </svg>
-  );
-}
-
 /** Icon-only theme toggle shown beside settings (hidden when sidebar collapsed). */
 function ThemeToggleIcon(): React.ReactElement {
   const theme = useThemeStore((s) => s.theme);
@@ -583,7 +445,7 @@ function ThemeToggleIcon(): React.ReactElement {
       {theme === 'dark' ? (
         <IconMoon className="h-4 w-4" />
       ) : (
-        <IconSun className="h-4 w-4" />
+        <Sun className="h-4 w-4" />
       )}
     </button>
   );
@@ -626,8 +488,9 @@ function AddToolModal({
     try {
       const id = await createToolInstance({
         toolId: tool.id,
-        name: tool.name,
+        name: toolName(tool.id, tool.name),
         description: tool.manifest?.description,
+        shortcut: tool.shortcut,
       });
 
       eventBus.emit('workspace:tool-added', {
@@ -639,7 +502,7 @@ function AddToolModal({
       onToolAdded();
       onClose();
     } catch (err) {
-      console.error('[sidebar] add tool failed:', err);
+      reportError(t('The tool was not added'), err);
     }
   };
 
@@ -676,14 +539,14 @@ function AddToolModal({
                     <Icon className="h-4.5 w-4.5" />
                   </div>
                   <div className="flex-1 overflow-hidden">
-                    <p className="text-sm font-medium text-foreground">{tool.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {tool.manifest?.description ?? `${tool.id} module`}
+                    <p className="text-sm font-medium text-foreground">{toolName(tool.id, tool.name)}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {toolDescription(tool.id, tool.manifest?.description ?? '')}
                     </p>
                   </div>
                   {tool.shortcut && (
                     <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
-                      ^{tool.shortcut}
+                      {formatKeys(`Mod+${tool.shortcut}`)}
                     </kbd>
                   )}
                 </button>
@@ -700,6 +563,8 @@ function AddToolModal({
 
 export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElement {
   const [collapsed, setCollapsed] = useState(false);
+  const arrangement = useSidebar();
+  const [showHidden, setShowHidden] = useState(false);
   const { enabledTools } = useEnabledTools();
   const [showAddTool, setShowAddTool] = useState(false);
   const [workspaceTools, setWorkspaceTools] = useState<WorkspaceTool[]>([]);
@@ -855,10 +720,14 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [newWsName, setNewWsName] = useState('');
   const [newWsColor, setNewWsColor] = useState('#6366f1');
+  const [newWsTemplate, setNewWsTemplate] = useState<{ id: TemplateId; tools: string[] }>({
+    id: 'work',
+    tools: TEMPLATES[0]!.tools,
+  });
 
   const handleCreateWorkspace = async (): Promise<void> => {
     if (!newWsName.trim()) return;
-    await createWorkspace({ name: newWsName.trim(), color: newWsColor });
+    await createWorkspace({ name: newWsName.trim(), color: newWsColor, tools: newWsTemplate.tools });
     setNewWsName('');
     setNewWsColor('#6366f1');
     setShowCreateWs(false);
@@ -902,11 +771,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
     try {
       await deleteWorkspace(confirmDeleteWs.id);
     } catch (err) {
-      eventBus.emit('notification:show', {
-        title: 'The workspace was not deleted',
-        body: err instanceof Error ? err.message : String(err),
-        type: 'error',
-      });
+      reportError(t('The workspace was not deleted'), err);
     }
     setConfirmDeleteWs(null);
   };
@@ -937,12 +802,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       setTransferWs(null);
       setTransferTargetProfileId(null);
     } catch (err) {
-      console.error('[sidebar] workspace transfer failed:', err);
-      eventBus.emit('notification:show', {
-        title: 'The workspace was not transferred',
-        body: err instanceof Error ? err.message : String(err),
-        type: 'error',
-      });
+      reportError(t('The workspace was not transferred'), err);
     } finally {
       setTransferring(false);
     }
@@ -976,12 +836,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       await removeToolInstance(toolInstanceId);
       void loadWorkspaceTools();
     } catch (err) {
-      console.error('[sidebar] remove tool failed:', err);
-      eventBus.emit('notification:show', {
-        title: 'The tool was not removed',
-        body: err instanceof Error ? err.message : String(err),
-        type: 'error',
-      });
+      reportError(t('The tool was not removed'), err);
     }
   };
 
@@ -998,8 +853,11 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       });
       if (duplicate) {
         eventBus.emit('notification:show', {
-          title: 'Shortcut conflict',
-          body: `Ctrl+${shortcutInput} is already used by "${duplicate.name}".`,
+          title: t('Shortcut conflict'),
+          body: t('{{keys}} is already used by “{{name}}”.', {
+            keys: formatKeys(`Mod+${shortcutInput}`),
+            name: duplicate.name,
+          }),
           type: 'warning',
         });
         return;
@@ -1011,7 +869,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       setShortcutInput('');
       void loadWorkspaceTools();
     } catch (err) {
-      console.error('[sidebar] save shortcut failed:', err);
+      reportError(t('The shortcut was not saved'), err);
     }
   };
 
@@ -1025,13 +883,137 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
     }
   };
 
+  const arranged = arrangeTools(workspaceTools, arrangement);
+
+  const renderTool = (wt: WorkspaceTool): React.ReactElement | null => {
+    const tool = getTool(wt.tool_id);
+    if (!tool) return null;
+    const Icon = tool.icon;
+    const shortcut = getToolShortcut(wt);
+    const keys = shortcut ? formatKeys(`Mod+${shortcut}`) : '';
+    const pinned = arrangement.pinned.includes(wt.id);
+    return (
+      <div key={wt.id} className="group flex items-center gap-0.5">
+        <button
+          onClick={() => handleToolNav(wt.id)}
+          title={keys ? `${wt.name} (${keys})` : wt.name}
+          aria-label={wt.name}
+          aria-current={active === wt.id ? 'page' : undefined}
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors',
+            active === wt.id
+              ? 'bg-accent text-accent-foreground font-medium'
+              : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+          )}
+        >
+          <Icon className="h-4 w-4 shrink-0" />
+          {!collapsed && (
+            <>
+              <span className="flex-1 text-left truncate">{wt.name}</span>
+              {pinned && <Pin className="h-3 w-3 shrink-0" aria-label="Pinned" />}
+              {keys && (
+                <kbd className="rounded border border-border bg-muted px-1 text-xs font-mono text-muted-foreground">
+                  {keys}
+                </kbd>
+              )}
+            </>
+          )}
+        </button>
+        {!collapsed && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-accent"
+                aria-label={`Actions for ${wt.name}`}
+                title="Actions"
+              >
+                <IconMore className="h-3.5 w-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem onClick={() => arrangement.togglePinned(wt.id)}>
+                {pinned ? 'Remove from favourites' : 'Pin to favourites'}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() =>
+                  void promptText({
+                    title: t('Group'),
+                    label: t('Name of the group, or empty for none'),
+                    value: arrangement.groups[wt.id] ?? '',
+                  }).then((name) => name !== null && arrangement.setGroup(wt.id, name))
+                }
+              >
+                Move to group…
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => arrangement.toggleHidden(wt.id)}>
+                {arrangement.hidden.includes(wt.id) ? 'Show in sidebar' : 'Hide from sidebar'}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => {
+                  setEditShortcutToolId(wt.id);
+                  setShortcutInput(shortcut ?? '');
+                }}
+              >
+                <IconEdit className="mr-2 h-3.5 w-3.5" />
+                Edit shortcut
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => setToolDialog({ mode: 'remove', id: wt.id, toolId: wt.tool_id, name: wt.name })}
+              >
+                <IconPlus className="mr-2 h-3.5 w-3.5 rotate-45" />
+                Remove tool
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => setToolDialog({ mode: 'reset', id: wt.id, toolId: wt.tool_id, name: wt.name })}
+              >
+                <IconTrash className="mr-2 h-3.5 w-3.5" />
+                Reset data
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+    );
+  };
+
+  const section = (title: string): React.ReactElement | null =>
+    collapsed ? null : (
+      <p className="px-2 pt-2 text-xs font-medium text-muted-foreground">{title}</p>
+    );
+
   return (
     <aside
       className={cn(
-        'flex flex-col border-r border-border bg-card transition-all duration-200',
-        collapsed ? 'w-14' : 'w-56',
+        'relative flex shrink-0 flex-col border-r border-border bg-card',
+        collapsed && 'w-14',
       )}
+      style={collapsed ? undefined : { width: arrangement.width }}
     >
+      {!collapsed && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Sidebar width"
+          aria-valuenow={arrangement.width}
+          aria-valuemin={MIN_SIDEBAR_WIDTH}
+          aria-valuemax={MAX_SIDEBAR_WIDTH}
+          tabIndex={0}
+          className="absolute inset-y-0 right-0 z-10 w-1 cursor-col-resize hover:bg-primary/40 focus-visible:bg-primary"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) arrangement.setWidth(e.clientX);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') arrangement.setWidth(arrangement.width - 16);
+            if (e.key === 'ArrowRight') arrangement.setWidth(arrangement.width + 16);
+          }}
+        />
+      )}
       {/* Logo / app name */}
       <div className="flex h-14 items-center gap-2.5 border-b border-border px-3">
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary">
@@ -1071,7 +1053,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
             <>
               <span className="flex-1 text-left">Search</span>
               <kbd className="rounded border border-border bg-muted px-1 text-[10px] font-mono text-muted-foreground">
-                ⌃K
+                {keysOf('palette')}
               </kbd>
             </>
           )}
@@ -1144,78 +1126,28 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
       <nav className="flex flex-1 flex-col gap-0.5 px-2 overflow-y-auto">
         {activeWorkspaceId && workspaceTools.length > 0 ? (
           <>
-            {workspaceTools.map((wt) => {
-              const tool = getTool(wt.tool_id);
-              if (!tool) return null;
-              const Icon = tool.icon;
-              const shortcut = getToolShortcut(wt);
-              return (
-                <div key={wt.id} className="group relative flex items-center">
-                  <button
-                    onClick={() => handleToolNav(wt.id)}
-                    title={collapsed ? `${wt.name}${shortcut ? ` (Ctrl+${shortcut})` : ''}` : undefined}
-                    className={cn(
-                      'flex flex-1 items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors',
-                      active === wt.id
-                        ? 'bg-accent text-accent-foreground font-medium'
-                        : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-                    )}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {!collapsed && (
-                      <>
-                        <span className="flex-1 text-left truncate">{wt.name}</span>
-                        {shortcut && (
-                          <kbd className="mr-5 rounded border border-border bg-muted px-1 text-[10px] font-mono text-muted-foreground">
-                            ^{shortcut}
-                          </kbd>
-                        )}
-                      </>
-                    )}
-                  </button>
-                  {!collapsed && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          className="absolute right-1 rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-100 text-muted-foreground hover:text-foreground hover:bg-accent"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <IconMoreVertical className="h-3.5 w-3.5" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem
-                          onClick={() => {
-                            setEditShortcutToolId(wt.id);
-                            setShortcutInput((() => {
-                              try { return JSON.parse(wt.config || '{}').shortcut ?? ''; }
-                              catch { return ''; }
-                            })());
-                          }}
-                        >
-                          <IconEdit className="mr-2 h-3.5 w-3.5" />
-                          Edit Shortcut
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          onClick={() => setToolDialog({ mode: 'remove', id: wt.id, toolId: wt.tool_id, name: wt.name })}
-                        >
-                          <IconPlus className="mr-2 h-3.5 w-3.5 rotate-45" />
-                          Remove Tool
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          className="text-destructive focus:text-destructive"
-                          onClick={() => setToolDialog({ mode: 'reset', id: wt.id, toolId: wt.tool_id, name: wt.name })}
-                        >
-                          <IconTrash className="mr-2 h-3.5 w-3.5" />
-                          Reset Data
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                </div>
-              );
-            })}
+            {arranged.pinned.length > 0 && section(t('Favourites'))}
+            {arranged.pinned.map(renderTool)}
+            {arranged.groups.map((group) => (
+              <React.Fragment key={group.name}>
+                {section(group.name)}
+                {group.items.map(renderTool)}
+              </React.Fragment>
+            ))}
+            {arranged.pinned.length + arranged.groups.length > 0 && arranged.rest.length > 0 && section(t('Tools'))}
+            {arranged.rest.map(renderTool)}
+            {arranged.hidden.length > 0 && !collapsed && (
+              <>
+                <button
+                  onClick={() => setShowHidden((v) => !v)}
+                  aria-expanded={showHidden}
+                  className="px-2 pt-2 text-left text-xs text-muted-foreground hover:text-foreground"
+                >
+                  {t('Hidden ({{count}})', { count: arranged.hidden.length })}
+                </button>
+                {showHidden && arranged.hidden.map(renderTool)}
+              </>
+            )}
             {/* Add tool button */}
             {!viewOnly && <button
               onClick={() => setShowAddTool(true)}
@@ -1293,6 +1225,19 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           <IconSearch className="h-4 w-4 shrink-0" />
           {!collapsed && <span className="flex-1 text-left">Search &amp; Tags</span>}
         </button>
+        <button
+          onClick={() => onNavigate('trash')}
+          title="Trash"
+          className={cn(
+            'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-sm transition-colors',
+            active === 'trash'
+              ? 'bg-accent text-accent-foreground font-medium'
+              : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+          )}
+        >
+          <IconTrash className="h-4 w-4 shrink-0" />
+          {!collapsed && <span className="flex-1 text-left">Trash</span>}
+        </button>
         <div className="flex w-full items-center gap-0.5">
           <button
             onClick={() => onNavigate('settings')}
@@ -1314,7 +1259,7 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="flex w-full items-center justify-center rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
         >
-          <IconChevron className="h-4 w-4" collapsed={!collapsed} />
+          <ChevronLeft className={cn('h-4 w-4 transition-transform', collapsed && 'rotate-180')} />
         </button>
       </div>
 
@@ -1348,6 +1293,11 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
                 className="h-7 w-7 cursor-pointer rounded border border-border"
               />
             </div>
+            <TemplatePicker
+              template={newWsTemplate.id}
+              tools={newWsTemplate.tools}
+              onChange={(id, tools) => setNewWsTemplate({ id, tools })}
+            />
             <Button onClick={() => void handleCreateWorkspace()} className="w-full" disabled={!newWsName.trim()}>
               Create
             </Button>
@@ -1393,13 +1343,13 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
           </DialogHeader>
           <div className="space-y-3 mt-2">
             <p className="text-sm text-muted-foreground">
-              Enter a number (1–9) for Ctrl+Number shortcut, or leave empty to remove.
+              Enter a number (0–9) for the Ctrl+number shortcut, or leave empty to remove.
             </p>
             <Input
               placeholder="e.g. 1"
               value={shortcutInput}
               onChange={(e) => {
-                const v = e.target.value.replace(/[^1-9]/g, '').slice(0, 1);
+                const v = e.target.value.replace(/[^0-9]/g, '').slice(0, 1);
                 setShortcutInput(v);
               }}
               autoFocus
@@ -1577,13 +1527,14 @@ export function Sidebar({ active, onNavigate }: SidebarProps): React.ReactElemen
               variant="destructive"
               onClick={async () => {
                 if (!leaveTargetWs) return;
-                try {
-                  const { leaveWorkspace } = await import('@/core/sharing');
-                  await leaveWorkspace(leaveTargetWs.id);
-                  await useWorkspaceStore.getState().reconcileShares();
-                } catch (err) {
-                  console.error('[sidebar] leave failed:', err);
-                }
+                await run(
+                  async () => {
+                    const { leaveWorkspace } = await import('@/core/sharing');
+                    await leaveWorkspace(leaveTargetWs.id);
+                    await useWorkspaceStore.getState().reconcileShares();
+                  },
+                  { error: t('The workspace was not left') },
+                );
                 setLeaveTargetWs(null);
               }}
             >

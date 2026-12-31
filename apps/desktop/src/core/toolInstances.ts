@@ -35,6 +35,8 @@ export async function createToolInstance(input: {
   name: string;
   description?: string;
   sortOrder?: number;
+  /** Ctrl+number; left out if another tool in the workspace has it. */
+  shortcut?: string;
 }, ws?: WorkspaceHandle): Promise<string> {
   assertCanMutate(ws?.workspaceId);
   const db = ws?.db ?? getWorkspaceDB();
@@ -42,15 +44,22 @@ export async function createToolInstance(input: {
   const now = new Date().toISOString();
   await executeWriteAtomic(async () => {
     const [count] = await db.select<{ n: number }[]>(`SELECT COUNT(*) AS n FROM workspace_tools`);
+    const taken = await db.select<{ config: string }[]>(
+      `SELECT config FROM workspace_tools WHERE deleted_at IS NULL`,
+    );
+    const free =
+      input.shortcut !== undefined &&
+      !taken.some((r) => (JSON.parse(r.config || '{}') as { shortcut?: string }).shortcut === input.shortcut);
     await db.execute(
       `INSERT INTO workspace_tools
          (id, tool_id, name, description, config, sort_order, created_at, updated_at, dirty)
-       VALUES (?, ?, ?, ?, '{}', ?, ?, ?, 1)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       [
         id,
         input.toolId,
         input.name,
         input.description ?? '',
+        JSON.stringify(free ? { shortcut: input.shortcut } : {}),
         input.sortOrder ?? count?.n ?? 0,
         now,
         now,

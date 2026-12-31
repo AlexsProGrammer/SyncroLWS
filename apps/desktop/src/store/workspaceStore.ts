@@ -1,3 +1,4 @@
+import { toolName } from '@/i18n/labels';
 import { create } from 'zustand';
 import { getDB, loadWorkspaceDB, closeWorkspaceDB, setProfileSetting, getProfileSetting, executeWriteAtomic } from '@/core/db';
 import { eventBus } from '@/core/events';
@@ -60,6 +61,8 @@ interface WorkspaceActions {
     icon?: string;
     color?: string;
     parent_id?: string | null;
+    /** Tool ids to start with; all of them if left out. */
+    tools?: string[];
   }) => Promise<Workspace>;
   /** Switch to an existing workspace by ID. */
   switchWorkspace: (id: string) => Promise<void>;
@@ -149,15 +152,18 @@ export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>()(
 
         // Auto-seed default tools into the new workspace
         try {
-          const tools = getAllTools();
+          const tools = data.tools
+            ? data.tools.flatMap((toolId) => getAllTools().find((tool) => tool.id === toolId) ?? [])
+            : getAllTools();
           let firstInstanceId = '';
           for (let i = 0; i < tools.length; i++) {
             const tool = tools[i]!;
             const instanceId = await createToolInstance({
               toolId: tool.id,
-              name: tool.name,
+              name: toolName(tool.id, tool.name),
               description: tool.manifest?.description,
               sortOrder: i,
+              shortcut: tool.shortcut,
             });
             if (i === 0) firstInstanceId = instanceId;
           }
