@@ -1,7 +1,10 @@
 import React from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { AlertCircle, CalendarClock, CheckSquare, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { t } from '@/i18n';
+import { formatDate, formatTime } from '@/i18n/format';
 import { formatHours } from '@/lib/duration';
 import { ProjectChip } from '@/ui/components/ProjectPicker';
 import type { EntityCore, EntityAspect, TaskAspectData } from '@syncrohws/shared-types';
@@ -31,11 +34,14 @@ interface KanbanCardProps {
 }
 
 const PRIORITY_COLORS: Record<string, string> = {
-  low: 'bg-slate-500/20 text-slate-500',
-  medium: 'bg-blue-500/20 text-blue-500',
-  high: 'bg-orange-500/20 text-orange-500',
-  urgent: 'bg-red-500/20 text-red-500',
+  low: 'bg-slate-500/20 text-slate-700 dark:text-slate-300',
+  medium: 'bg-blue-500/20 text-blue-700 dark:text-blue-300',
+  high: 'bg-orange-500/20 text-orange-800 dark:text-orange-300',
+  urgent: 'bg-red-500/20 text-red-700 dark:text-red-300',
 };
+
+const priorityName = (priority: string): string =>
+  ({ low: t('Low'), medium: t('Medium'), high: t('High'), urgent: t('Urgent') })[priority] ?? priority;
 
 // ── Card ──────────────────────────────────────────────────────────────────────
 
@@ -49,6 +55,7 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
   return (
     <div
       onClick={onClick}
+      onKeyDown={(e) => e.key === 'Enter' && onClick?.()}
       className={cn(
         'group cursor-pointer rounded-lg border bg-card p-3 shadow-sm transition-shadow hover:shadow-md',
         isOverlay && 'rotate-2 shadow-lg',
@@ -70,7 +77,7 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
       )}
 
       <p className="text-sm font-medium leading-snug text-foreground">
-        {core.title || 'Untitled task'}
+        {core.title || t('Untitled task')}
       </p>
 
       {core.description && (
@@ -84,7 +91,7 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
             PRIORITY_COLORS[data.priority ?? 'medium'] ?? PRIORITY_COLORS.medium,
           )}
         >
-          {data.priority ?? 'medium'}
+          {priorityName(data.priority ?? 'medium')}
         </span>
 
         {data.due_date && (
@@ -92,11 +99,12 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
             className={cn(
               'text-[10px]',
               new Date(data.due_date) < new Date()
-                ? 'font-semibold text-red-500'
+                ? 'font-semibold text-red-700 dark:text-red-400'
                 : 'text-muted-foreground',
             )}
           >
-            {new Date(data.due_date).toLocaleDateString()}
+            {new Date(data.due_date) < new Date() && <AlertCircle className="mr-1 inline h-3 w-3" aria-label={t('Overdue')} />}
+            {formatDate(data.due_date)}
           </span>
         )}
 
@@ -104,22 +112,21 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
           <ProjectChip entityId={core.id} projectId={facts.projectId} name={facts.projectName} />
         )}
         {!!facts?.seconds && (
-          <span className="text-[10px] text-muted-foreground" title="Tracked time">
-            ⏱ {formatHours(facts.seconds)}
+          <span className="text-[10px] text-muted-foreground" title={t('Tracked time')}>
+            <Clock className="mr-1 inline h-3 w-3" aria-hidden />
+            {formatHours(facts.seconds)}
           </span>
         )}
         {facts?.planned && (
-          <span className="text-[10px] text-muted-foreground" title="Planned in the calendar">
-            🗓 {new Date(facts.planned).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+          <span className="text-[10px] text-muted-foreground" title={t('Planned in the calendar')}>
+            <CalendarClock className="mr-1 inline h-3 w-3" aria-hidden />
+            {formatDate(facts.planned, { weekday: 'short' })} {formatTime(facts.planned)}
           </span>
         )}
 
         {totalChecklist > 0 && (
           <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-              <polyline points="9,11 12,14 22,4" />
-              <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" />
-            </svg>
+            <CheckSquare className="h-3 w-3" aria-hidden />
             {checkedCount}/{totalChecklist}
           </span>
         )}
@@ -142,8 +149,8 @@ export function KanbanCard({ item, isOverlay, onClick, facts }: KanbanCardProps)
 
       {core.tags.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
-          {core.tags.map((t) => (
-            <span key={t} className="text-[9px] text-primary/70">#{t}</span>
+          {core.tags.map((tag) => (
+            <span key={tag} className="text-xs text-primary">#{tag}</span>
           ))}
         </div>
       )}

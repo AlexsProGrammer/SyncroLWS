@@ -4,6 +4,8 @@
  * Renders multi-scale statistical metrics computed natively from the local
  * SQLite workspace database. No data leaves the device (DSGVO compliant).
  */
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { t } from '@/i18n';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   AreaChart,
@@ -20,7 +22,7 @@ import {
   type TooltipContentProps,
 } from 'recharts';
 import { useWorkspaceStore } from '@/store/workspaceStore';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/ui/components/tabs';
+import { Tabs, TabsContent } from '@/ui/components/tabs';
 import { Badge } from '@/ui/components/badge';
 import { Button } from '@/ui/components/button';
 import type { ToolViewProps } from '@/registry/ToolRegistry';
@@ -106,22 +108,6 @@ function HoursTooltip({ active, payload, label }: TooltipContentProps): React.Re
   );
 }
 
-function IconRefresh({ className }: { className?: string }): React.ReactElement {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-      <path d="M21 3v5h-5" />
-    </svg>
-  );
-}
 
 // ── Notification helper (Web Notifications API — no cloud, DSGVO compliant) ─
 
@@ -155,6 +141,7 @@ const MILESTONE_POLL_MS = 5 * 60 * 1000;
 export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): React.ReactElement {
   const [stats, setStats] = useState<TimeWindowStats | null>(null);
   const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState('overview');
   const [error, setError] = useState<string | null>(null);
   // Milestone daemon state
   const [milestones, setMilestones] = useState<ClientMilestone[]>([]);
@@ -259,34 +246,25 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
 
   return (
     <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-      <Tabs defaultValue="overview" className="flex flex-1 min-h-0 flex-col overflow-hidden">
-        {/* ── Tab bar ──────────────────────────────────────────────── */}
-        <div className="flex items-center justify-between border-b border-border px-4 pt-3 pb-0 shrink-0">
-          <TabsList className="h-9">
-            <TabsTrigger value="overview" className="text-xs">Overview</TabsTrigger>
-            <TabsTrigger value="projects" className="text-xs">Projects</TabsTrigger>
-            <TabsTrigger value="patterns" className="text-xs">Patterns</TabsTrigger>
-            <TabsTrigger value="milestones" className="text-xs">Milestones</TabsTrigger>
-            <TabsTrigger value="regex" className="text-xs">Regex Lab</TabsTrigger>
-          </TabsList>
-          <div className="flex items-center gap-2 pr-1 pb-1">
-            {stats && (
-              <span className="text-[11px] text-muted-foreground">
-                {stats.computedMs.toFixed(0)} ms
-              </span>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void loadStats()}
-              disabled={loading}
-              className="h-7 w-7 p-0"
-              title="Refresh metrics"
-            >
-              <IconRefresh className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            </Button>
-          </div>
-        </div>
+      <ToolToolbar
+        instances={{ toolId: 'time-intelligence', instanceId: toolInstanceId }}
+        views={{
+          value: tab,
+          onChange: setTab,
+          options: [
+            { id: 'overview', label: t('Overview') },
+            { id: 'projects', label: t('Projects') },
+            { id: 'patterns', label: t('Patterns') },
+            { id: 'milestones', label: t('Milestones') },
+            { id: 'regex', label: t('Advanced text rules') },
+          ],
+        }}
+        menu={[{ label: t('Recalculate'), onSelect: () => void loadStats() }]}
+      />
+      <Tabs value={tab} onValueChange={setTab} className="flex flex-1 min-h-0 flex-col overflow-hidden">
+        {stats && (
+          <p className="px-4 pt-2 text-right text-xs text-muted-foreground">{t('Calculated in {{ms}} ms', { ms: stats.computedMs.toFixed(0) })}</p>
+        )}
 
         {/* ── Overview ─────────────────────────────────────────────── */}
         <TabsContent

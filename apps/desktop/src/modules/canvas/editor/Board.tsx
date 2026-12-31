@@ -6,6 +6,8 @@
  * normal files, so they reach other devices. No external requests: fonts are
  * copied into the app (`vite.config.ts`).
  */
+import { t } from '@/i18n';
+import { usePrefs } from '@/store/prefsStore';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Excalidraw, CaptureUpdateAction } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
@@ -144,7 +146,7 @@ function Editor({ board }: { board: Board }): React.ReactElement {
         });
       } catch (err) {
         console.error('[canvas] save failed:', err);
-        notify('The drawing could not be saved.', 'error');
+        notify(t("The drawing couldn't be saved. Please try again."), 'error');
       }
     });
   }, [ws, instance, board.title]);
@@ -222,6 +224,7 @@ function Editor({ board }: { board: Board }): React.ReactElement {
 
   return (
     <Excalidraw
+      langCode={usePrefs.getState().language === 'de' ? 'de-DE' : 'en'}
       excalidrawAPI={setApi}
       initialData={{
         elements: board.snapshot.elements,
@@ -262,7 +265,7 @@ export function CanvasBoard({ toolInstanceId }: CanvasViewProps): React.ReactEle
   }, [toolInstanceId, workspace]);
 
   if (error) return <p className="p-4 text-sm text-destructive">{error}</p>;
-  if (!board) return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
+  if (!board) return <p className="p-4 text-sm text-muted-foreground">{t('Loading…')}</p>;
   return (
     <div className="h-full w-full">
       <Editor key={`${board.ws.workspaceId}:${board.instance}`} board={board} />

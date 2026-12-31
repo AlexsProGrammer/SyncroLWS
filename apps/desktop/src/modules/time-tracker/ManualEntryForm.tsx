@@ -1,6 +1,9 @@
 /**
  * ManualEntryForm — Hybrid-entity edition. Creates a new entity with a time_log aspect.
  */
+import { formatMoney } from '@/i18n/format';
+import { usePrefs } from '@/store/prefsStore';
+import { t } from '@/i18n';
 import React, { useState, useCallback } from 'react';
 import { createEntity } from '@/core/entityStore';
 import { findProjectByName } from '@/core/projects';
@@ -181,7 +184,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
           {previewCost !== null && (
             <div className="text-right">
               <p className="text-xs text-muted-foreground">Estimated cost</p>
-              <p className="font-mono text-lg font-semibold text-green-500">${previewCost}</p>
+              <p className="font-mono text-lg font-semibold text-green-700 dark:text-green-400">{formatMoney(Number(previewCost) * 100)}</p>
             </div>
           )}
         </div>
@@ -197,7 +200,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
         {billable && (
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-muted-foreground">
-              Hourly Rate ($)
+              {t('Hourly rate ({{currency}})', { currency: usePrefs.getState().currency })}
             </label>
             <input
               type="number"

@@ -14,6 +14,9 @@ import { secondsSince, useNow } from '@/lib/useNow';
 import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
 import { Badge } from '@/ui/components/badge';
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { reportError } from '@/core/feedback';
+import { t } from '@/i18n';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { listen } from '@tauri-apps/api/event';
 import type { PomodoroAspectData } from '@syncrohws/shared-types';
@@ -76,7 +79,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
   const [pipActive, setPipActive] = useState(false);
   const pipWindowRef = useRef<WebviewWindow | null>(null);
 
-  const tasks = useEntityList({ type: 'task' }).items.filter((t) => t.core.id === taskId || !isTaskDone(t.aspect.data));
+  const tasks = useEntityList({ type: 'task' }).items.filter((task) => task.core.id === taskId || !isTaskDone(task.aspect.data));
   const now = useNow(phase !== 'idle', 500);
   const remaining =
     phase === 'idle' || !startedAt
@@ -148,12 +151,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
       pipWindowRef.current = pip;
       setPipActive(true);
     } catch (err) {
-      console.error('[pomodoro] PiP window failed:', err);
-      eventBus.emit('notification:show', {
-        title: 'Picture-in-Picture',
-        body: 'Could not open PiP window.',
-        type: 'warning',
-      });
+      reportError(t("The small timer window couldn't be opened."), err);
     }
   }, [getPipData]);
 
@@ -179,13 +177,22 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
   const handleSkip = (): void => void skip();
 
   return (
+    <div className="flex flex-1 flex-col overflow-hidden">
+    <ToolToolbar
+      instances={{ toolId: 'pomodoro', instanceId: toolInstanceId }}
+      menu={[
+        { label: showConfig ? t('Hide timer settings') : t('Timer settings'), onSelect: () => setShowConfig(!showConfig) },
+        { label: pipActive ? t('Close the small window') : t('Show in a small window'), onSelect: () => void (pipActive ? closePip() : openPip()) },
+      ]}
+      primaryAction={{ label: t('Start focus'), onClick: handleStart, disabled: phase !== 'idle' }}
+    />
     <div className="flex flex-1 flex-col items-center overflow-auto p-6">
       <div className="mb-6 flex items-center gap-3">
         <Badge variant="outline">
-          Session {currentInterval}/{config.intervalsBeforeLong}
+          {t('Session {{current}}/{{total}}', { current: currentInterval, total: config.intervalsBeforeLong })}
         </Badge>
         <Badge variant="secondary">
-          {completedToday} focus session{completedToday !== 1 ? 's' : ''} today
+          {t('{{count}} focus sessions today', { count: completedToday })}
         </Badge>
       </div>
 
@@ -193,7 +200,8 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
 
       <div className="mt-4 w-72">
         <Input
-          placeholder="What are you focusing on?"
+          placeholder={t('What are you focusing on?')}
+          aria-label={t('What are you focusing on?')}
           value={label}
           onChange={(e) => setLabel(e.target.value)}
           disabled={phase !== 'idle'}
@@ -202,55 +210,34 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
       </div>
 
       <select
-        aria-label="Task"
+        aria-label={t('Task')}
         className="mt-2 h-8 w-72 rounded-md border border-border bg-background px-2 text-xs"
         value={taskId ?? ''}
         onChange={(e) => setTask(e.target.value || null)}
         disabled={phase !== 'idle'}
       >
-        <option value="">No task</option>
-        {tasks.map((t) => (
-          <option key={t.core.id} value={t.core.id}>
-            {t.core.title || 'Untitled task'}
+        <option value="">{t('No task')}</option>
+        {tasks.map((task) => (
+          <option key={task.core.id} value={task.core.id}>
+            {task.core.title || t('Untitled task')}
           </option>
         ))}
       </select>
 
-      <div className="mt-6 flex items-center gap-3">
-        {phase === 'idle' ? (
-          <Button size="lg" onClick={handleStart} className="px-8">Start Focus</Button>
-        ) : (
-          <>
-            <Button variant="outline" size="sm" onClick={handleStop}>Stop</Button>
-            <Button variant="secondary" size="sm" onClick={handleSkip}>Skip</Button>
-          </>
-        )}
-        <Button variant="ghost" size="sm" onClick={() => setShowConfig(!showConfig)}>
-          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.68 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-          </svg>
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => void (pipActive ? closePip() : openPip())}
-          title="Picture-in-Picture"
-        >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-            <rect x="2" y="3" width="20" height="14" rx="2" />
-            <rect x="12" y="9" width="8" height="6" rx="1" fill="currentColor" opacity="0.3" />
-          </svg>
-        </Button>
-      </div>
+      {phase !== 'idle' && (
+        <div className="mt-6 flex items-center gap-3">
+          <Button variant="outline" size="sm" onClick={handleStop}>{t('Stop')}</Button>
+          <Button variant="secondary" size="sm" onClick={handleSkip}>{t('Skip')}</Button>
+        </div>
+      )}
 
       {showConfig && (
         <div className="mt-6 grid w-72 grid-cols-2 gap-3 rounded-lg border border-border bg-card p-4">
-          <label className="col-span-2 text-xs font-medium text-muted-foreground">Timer Settings</label>
+          <p className="col-span-2 text-xs font-medium text-muted-foreground">{t('Timer settings')}</p>
 
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">Focus (min)</label>
-            <Input type="number" min={1} max={120}
+            <label className="mb-1 block text-xs text-muted-foreground">{t('Focus (min)')}</label>
+            <Input aria-label={t('Focus (min)')} type="number" min={1} max={120}
               value={config.focusMinutes}
               onChange={(e) => {
                 const v = Math.max(1, Math.min(120, Number(e.target.value) || 1));
@@ -260,8 +247,8 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">Short Break</label>
-            <Input type="number" min={1} max={30}
+            <label className="mb-1 block text-xs text-muted-foreground">{t('Short break')}</label>
+            <Input aria-label={t('Short break')} type="number" min={1} max={30}
               value={config.shortBreakMinutes}
               onChange={(e) => {
                 const v = Math.max(1, Math.min(30, Number(e.target.value) || 1));
@@ -271,8 +258,8 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">Long Break</label>
-            <Input type="number" min={1} max={60}
+            <label className="mb-1 block text-xs text-muted-foreground">{t('Long break')}</label>
+            <Input aria-label={t('Long break')} type="number" min={1} max={60}
               value={config.longBreakMinutes}
               onChange={(e) => {
                 const v = Math.max(1, Math.min(60, Number(e.target.value) || 1));
@@ -282,8 +269,8 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">Intervals</label>
-            <Input type="number" min={1} max={10}
+            <label className="mb-1 block text-xs text-muted-foreground">{t('Intervals')}</label>
+            <Input aria-label={t('Intervals')} type="number" min={1} max={10}
               value={config.intervalsBeforeLong}
               onChange={(e) => {
                 const v = Math.max(1, Math.min(10, Number(e.target.value) || 1));
@@ -311,6 +298,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
         ))}
       </div>
     </div>
+    </div>
   );
 }
 
@@ -332,7 +320,7 @@ const PIP_INITIAL: PipState = {
   color: '#6366f1',
   offset: 0,
   time: '00:00',
-  label: 'Ready',
+  label: t('Ready'),
 };
 
 export function PomodoroPip(): React.ReactElement {
@@ -385,7 +373,7 @@ export function PomodoroPip(): React.ReactElement {
           <div style={{ fontSize: '28px', fontWeight: 'bold', fontVariantNumeric: 'tabular-nums' }}>
             {state.time}
           </div>
-          <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '1px', marginTop: '2px', color: state.color }}>
+          <div style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '1px', marginTop: '2px', color: state.color }}>
             {state.label}
           </div>
         </div>

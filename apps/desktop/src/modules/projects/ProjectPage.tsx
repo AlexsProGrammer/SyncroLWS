@@ -1,5 +1,9 @@
 /** One project with everything that belongs to it. */
 import * as React from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { run } from '@/core/feedback';
+import { t } from '@/i18n';
+import { formatDate, formatDateTime } from '@/i18n/format';
 import { eventBus } from '@/core/events';
 import { addFileEntry } from '@/core/files';
 import { getActions, getQuickCreators, runAction } from '@/registry/capabilities';
@@ -15,10 +19,6 @@ import { aspectOf, summarise, useProjectData, type ProjectData } from './useProj
 const open = (id: string, initialAspectType?: AspectType): void =>
   eventBus.emit('nav:open-detail-sheet', { id, initialAspectType });
 
-function fail(title: string, err: unknown): void {
-  eventBus.emit('notification:show', { title, body: err instanceof Error ? err.message : String(err), type: 'error' });
-}
-
 export function ProjectPage({ projectId, onBack }: { projectId: string; onBack: () => void }): React.ReactElement {
   const data = useProjectData(projectId);
   const [tab, setTab] = React.useState('overview');
@@ -27,20 +27,28 @@ export function ProjectPage({ projectId, onBack }: { projectId: string; onBack: 
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-border p-3">
         <Button variant="ghost" size="sm" onClick={onBack}>
-          ← Projects
+          <ArrowLeft className="mr-1 h-4 w-4" aria-hidden />
+          {t('Projects')}
         </Button>
-        <h2 className="truncate text-sm font-semibold">{data?.project.core.title || 'Untitled Project'}</h2>
+        <h2 className="truncate text-sm font-semibold">{data?.project.core.title || t('Untitled Project')}</h2>
         <SharedNotice projectId={projectId} />
         <Button variant="outline" size="sm" className="ml-auto" onClick={() => open(projectId, 'project')}>
-          Details
+          {t('Details')}
         </Button>
       </div>
       {data && (
         <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
           <TabsList className="m-3 mb-0 justify-start">
-            {['overview', 'tasks', 'notes', 'files', 'calendar', 'time'].map((t) => (
-              <TabsTrigger key={t} value={t} className="capitalize">
-                {t}
+            {[
+              ['overview', t('Overview')],
+              ['tasks', t('Tasks')],
+              ['notes', t('Notes')],
+              ['files', t('Files')],
+              ['calendar', t('Calendar')],
+              ['time', t('Time')],
+            ].map(([id, label]) => (
+              <TabsTrigger key={id} value={id!}>
+                {label}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -57,13 +65,13 @@ export function ProjectPage({ projectId, onBack }: { projectId: string; onBack: 
           </TabsContent>
           <TabsContent value="files" className="min-h-0 flex-1 overflow-y-auto p-3">
             <label className="mb-2 block text-xs text-muted-foreground">
-              + New file{' '}
+              {t('New file')}{' '}
               <input
                 type="file"
                 multiple
                 onChange={(e) => {
                   for (const file of e.target.files ?? []) {
-                    void addFileEntry(file, { projectId }).catch((err) => fail('The file could not be added', err));
+                    void run(() => addFileEntry(file, { projectId }), { error: t("The file couldn't be added. Please try again.") });
                   }
                   e.target.value = '';
                 }}
@@ -78,7 +86,7 @@ export function ProjectPage({ projectId, onBack }: { projectId: string; onBack: 
                 <li key={item.id}>
                   <button className="flex w-full gap-3 px-3 py-2 text-left text-sm hover:bg-accent" onClick={() => open(item.entityId, item.aspectType)}>
                     <span className="w-44 shrink-0 text-xs text-muted-foreground">
-                      {item.allDay ? new Date(`${item.start.slice(0, 10)}T00:00`).toLocaleDateString() : new Date(item.start).toLocaleString()}
+                      {item.allDay ? formatDate(`${item.start.slice(0, 10)}T00:00`) : formatDateTime(item.start)}
                     </span>
                     <span className="truncate">{item.title}</span>
                   </button>
@@ -88,15 +96,15 @@ export function ProjectPage({ projectId, onBack }: { projectId: string; onBack: 
           </TabsContent>
           <TabsContent value="time" className="min-h-0 flex-1 overflow-y-auto p-3">
             <p className="mb-2 text-sm">
-              Total: <strong>{formatHours(summarise(data).seconds)}</strong>
+              {t('Total: {{time}}', { time: formatHours(summarise(data).seconds) })}
             </p>
             <ul className="divide-y divide-border rounded-md border border-border">
               {data.logs.map((log) => (
                 <li key={log.aspectId}>
                   <button className="flex w-full gap-3 px-3 py-2 text-left text-sm hover:bg-accent" onClick={() => open(log.entityId, 'time_log')}>
-                    <span className="w-44 shrink-0 text-xs text-muted-foreground">{new Date(log.start).toLocaleString()}</span>
-                    <span className="flex-1 truncate">{log.title || 'Time log'}</span>
-                    <span className="font-mono text-xs">{log.seconds ? formatHours(log.seconds) : 'running'}</span>
+                    <span className="w-44 shrink-0 text-xs text-muted-foreground">{formatDateTime(log.start)}</span>
+                    <span className="flex-1 truncate">{log.title || t('Time log')}</span>
+                    <span className="font-mono text-xs">{log.seconds ? formatHours(log.seconds) : t('running')}</span>
                   </button>
                 </li>
               ))}
@@ -133,15 +141,15 @@ function Overview({ data }: { data: ProjectData }): React.ReactElement {
         ))}
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
-        <Stat label="Progress" value={`${progress}%`} />
-        <Stat label="Tasks done" value={`${s.done}/${s.tasks}`} />
-        <Stat label="Milestones done" value={`${s.milestonesDone}/${s.milestones}`} />
-        <Stat label="Tracked time" value={formatHours(s.seconds)} />
-        <Stat label="Open tasks" value={String(s.open)} />
-        <Stat label="Overdue tasks" value={String(s.overdue)} />
+        <Stat label={t('Progress')} value={`${progress}%`} />
+        <Stat label={t('Tasks done')} value={`${s.done}/${s.tasks}`} />
+        <Stat label={t('Milestones done')} value={`${s.milestonesDone}/${s.milestones}`} />
+        <Stat label={t('Tracked time')} value={formatHours(s.seconds)} />
+        <Stat label={t('Open tasks')} value={String(s.open)} />
+        <Stat label={t('Overdue tasks')} value={String(s.overdue)} />
       </div>
       <div>
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Latest activity</p>
+        <p className="mb-1 text-xs font-medium text-muted-foreground">{t('Latest activity')}</p>
         <Entries entries={s.latest} />
       </div>
     </div>
@@ -156,20 +164,21 @@ function New({ type, projectId }: { type: AspectType; projectId: string }): Reac
     const title = text.trim();
     if (!title) return;
     setText('');
-    void creator.create(title, { projectId }).catch((err) => fail(`${creator.label} could not be created`, err));
+    void run(() => creator.create(title, { projectId }), { error: t("It couldn't be created. Please try again.") });
   };
   return (
     <div className="mb-2 flex gap-2">
-      <Input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder={`New ${creator.label.toLowerCase()}…`} className="h-8" />
+      <Input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder={t('New {{kind}}', { kind: creator.label })}
+        aria-label={t('New {{kind}}', { kind: creator.label })} className="h-8" />
       <Button size="sm" onClick={add} disabled={!text.trim()}>
-        + New
+        {t('New')}
       </Button>
     </div>
   );
 }
 
 function Entries({ entries, type }: { entries: HybridEntity[]; type?: AspectType }): React.ReactElement {
-  if (entries.length === 0) return <p className="text-sm text-muted-foreground">Nothing yet.</p>;
+  if (entries.length === 0) return <p className="text-sm text-muted-foreground">{t('Nothing here yet.')}</p>;
   return (
     <ul className="divide-y divide-border rounded-md border border-border">
       {entries.map((entity) => (
@@ -177,8 +186,8 @@ function Entries({ entries, type }: { entries: HybridEntity[]; type?: AspectType
           <li>
             <button className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent" onClick={() => open(entity.core.id, type ?? entity.aspects[0]?.aspect_type)}>
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: entity.core.color }} />
-              <span className="truncate">{entity.core.title || 'Untitled'}</span>
-              <span className="ml-auto text-[10px] text-muted-foreground">{new Date(entity.core.updated_at).toLocaleDateString()}</span>
+              <span className="truncate">{entity.core.title || t('Untitled')}</span>
+              <span className="ml-auto text-xs text-muted-foreground">{formatDate(entity.core.updated_at)}</span>
             </button>
           </li>
         </EntityRowContextMenu>

@@ -16,6 +16,8 @@ import { getWorkspaceDB } from '@/core/db';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { CSVImportZone } from './components/CSVImportZone';
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { t } from '@/i18n';
 import { AxisConfigurator, DEFAULT_AXIS_CONFIG } from './components/AxisConfigurator';
 import type { AxisConfig, YSeriesItem } from './components/AxisConfigurator';
 import { buildAggregationQuery, mapToChartPoints, applyLocalPreprocessing } from './utils/aggregationEngine';
@@ -116,6 +118,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
 
   // null = currently loading (block saves); string = JSON of last persisted config
   const lastSavedConfigRef = useRef<string | null>(null);
+  const importRef = useRef<(() => void) | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -312,6 +315,11 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
   const selectedHeaders = selected ? parseHeaders(selected.headers) : [];
 
   return (
+    <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+    <ToolToolbar
+      instances={{ toolId: 'analytics', instanceId: toolInstanceId }}
+      primaryAction={{ label: t('Import file'), onClick: () => importRef.current?.() }}
+    />
     <div className="flex flex-1 min-h-0 overflow-hidden bg-background">
       {/* ── Sidebar: dataset list ─────────────────────────────────────────── */}
       <aside className="w-60 flex-shrink-0 border-r border-border flex flex-col">
@@ -382,7 +390,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         </div>
 
         <div className="border-t border-border p-3">
-          <CSVImportZone onComplete={() => void loadDatasets()} />
+          <CSVImportZone importRef={importRef} onComplete={() => void loadDatasets()} />
         </div>
       </aside>
 
@@ -529,6 +537,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
           </>
         )}
       </main>
+    </div>
     </div>
   );
 }

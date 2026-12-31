@@ -8,7 +8,6 @@ import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
 import {
   createEntity,
   listByAspect,
-  softDeleteEntity,
   updateAspect,
   updateCore,
   type AspectWithCore,
@@ -16,6 +15,15 @@ import {
 import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
 import { Badge } from '@/ui/components/badge';
+import { Pencil, Pin, Trash2 } from 'lucide-react';
+import { ToolToolbar } from '@/ui/components/ToolToolbar';
+import { EmptyState } from '@/ui/components/EmptyState';
+import { IconButton } from '@/ui/components/IconButton';
+import { deleteWithUndo } from '@/core/trash';
+import { run, reportError } from '@/core/feedback';
+import { applyFilters, useFilters } from '@/core/filters';
+import { useCurrentList } from '@/store/detailStore';
+import { t } from '@/i18n';
 import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import {
   Dialog,
@@ -48,9 +56,9 @@ const PRESET_COLORS = [
 
 export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
   const [bookmarks, setBookmarks] = useState<AspectWithCore[]>([]);
-  const [search, setSearch] = useState('');
-  const [filterTag, setFilterTag] = useState<string | null>(null);
-  const [showPinnedOnly, setShowPinnedOnly] = useState(false);
+  const [filters, setFilters] = useFilters(toolInstanceId ?? 'bookmarks');
+  const [pinnedOnly, setPinnedOnly] = useState('');
+  const [sort, setSort] = useState('pinned');
   const [showCreateDialog, setShowCreateDialog] = useState(false);
 
   // Create form
@@ -68,7 +76,7 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
       const items = await listByAspect('bookmark', { tool_instance_id: toolInstanceId ?? null });
       setBookmarks(items);
     } catch (err) {
-      console.error('[bookmarks] load failed:', err);
+      reportError(t("The bookmarks couldn't be loaded. Please try again."), err);
     }
   }, [toolInstanceId]);
 
@@ -104,7 +112,7 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
       setNewPinned(false);
       setShowCreateDialog(false);
     } catch (err) {
-      console.error('[bookmarks] create failed:', err);
+      reportError(t("The bookmark couldn't be saved. Please try again."), err);
     }
   }, [newUrl, newTitle, newDescription, newColor, newTags, newPinned, toolInstanceId]);
 
@@ -116,19 +124,13 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
         data: { pinned: !(dataOf(item).pinned ?? false) },
       });
     } catch (err) {
-      console.error('[bookmarks] pin toggle failed:', err);
+      reportError(t("The bookmark couldn't be saved. Please try again."), err);
     }
   }, []);
 
   // ── Delete ────────────────────────────────────────────────────────────────
 
-  const deleteBookmark = useCallback(async (id: string) => {
-    try {
-      await softDeleteEntity(id);
-    } catch (err) {
-      console.error('[bookmarks] delete failed:', err);
-    }
-  }, []);
+  const deleteBookmark = useCallback((id: string) => deleteWithUndo(id, 'bookmark'), []);
 
   // ── Open in detail sheet ──────────────────────────────────────────────────
 
@@ -148,100 +150,53 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
 
   // (Removed inline edit dialog — now uses universal sheet.)
 
-  // ── All tags ──────────────────────────────────────────────────────────────
-
   const allTags = Array.from(new Set(bookmarks.flatMap((b) => b.core.tags))).sort();
 
-  // ── Filter ────────────────────────────────────────────────────────────────
-
-  let filtered = bookmarks;
-  if (showPinnedOnly) filtered = filtered.filter((b) => dataOf(b).pinned);
-  if (filterTag) filtered = filtered.filter((b) => b.core.tags.includes(filterTag));
-  if (search) {
-    const s = search.toLowerCase();
-    filtered = filtered.filter((b) => {
-      const url = dataOf(b).url ?? '';
-      return (
-        b.core.title.toLowerCase().includes(s) ||
-        url.toLowerCase().includes(s) ||
-        b.core.description.toLowerCase().includes(s) ||
-        b.core.tags.some((t) => t.toLowerCase().includes(s))
-      );
+  const filtered = applyFilters(bookmarks, filters, (b) => ({
+    text: `${b.core.title} ${dataOf(b).url ?? ''} ${b.core.description} ${b.core.tags.join(' ')}`,
+    tags: b.core.tags,
+    project: b.core.parent_id,
+    date: b.core.created_at,
+  }))
+    .filter((b) => !pinnedOnly || !!dataOf(b).pinned)
+    .sort((a, b) => {
+      if (sort === 'title') return a.core.title.localeCompare(b.core.title);
+      if (sort === 'newest') return b.core.created_at.localeCompare(a.core.created_at);
+      return Number(dataOf(b).pinned ?? false) - Number(dataOf(a).pinned ?? false);
     });
-  }
-
-  // Sort: pinned first
-  filtered = [...filtered].sort((a, b) => {
-    const ap = dataOf(a).pinned ?? false;
-    const bp = dataOf(b).pinned ?? false;
-    return ap === bp ? 0 : ap ? -1 : 1;
-  });
+  useCurrentList(filtered.map((b) => b.core.id));
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden p-4">
-      {/* ── Toolbar ────────────────────────────────────────── */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Input
-            placeholder="Search bookmarks…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-8 w-56 text-xs"
-          />
-          <span className="text-xs text-muted-foreground">{filtered.length} bookmarks</span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant={showPinnedOnly ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={() => setShowPinnedOnly(!showPinnedOnly)}
-            className="h-7 text-xs"
-          >
-            ⭐ Pinned
-          </Button>
-          <Button size="sm" onClick={() => setShowCreateDialog(true)} className="h-7">
-            + Add Bookmark
-          </Button>
-        </div>
-      </div>
-
-      {/* ── Tag filter bar ─────────────────────────────────── */}
-      {allTags.length > 0 && (
-        <div className="mb-3 flex flex-wrap gap-1">
-          <button
-            onClick={() => setFilterTag(null)}
-            className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
-              !filterTag ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            All
-          </button>
-          {allTags.map((tag) => (
-            <button
-              key={tag}
-              onClick={() => setFilterTag(filterTag === tag ? null : tag)}
-              className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
-                filterTag === tag
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {tag}
-            </button>
-          ))}
-        </div>
-      )}
+    <div className="flex flex-1 flex-col overflow-hidden">
+      <ToolToolbar
+        instances={{ toolId: 'bookmarks', instanceId: toolInstanceId }}
+        filters={{
+          value: filters,
+          onChange: setFilters,
+          text: true,
+          tags: allTags,
+          project: true,
+          date: true,
+          extra: [{ label: t('All bookmarks'), value: pinnedOnly, onChange: setPinnedOnly, options: [{ id: 'pinned', label: t('Pinned') }] }],
+        }}
+        sort={{
+          value: sort,
+          onChange: setSort,
+          options: [
+            { id: 'pinned', label: t('Pinned first') },
+            { id: 'newest', label: t('Newest') },
+            { id: 'title', label: t('Title') },
+          ],
+        }}
+        primaryAction={{ label: t('Bookmark'), onClick: () => setShowCreateDialog(true) }}
+      />
 
       {/* ── Bookmark grid ──────────────────────────────────── */}
-      <div className="flex-1 overflow-auto">
-        {filtered.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 py-16 text-center">
-            <span className="text-4xl">🔖</span>
-            <p className="text-sm text-muted-foreground">
-              {search || filterTag ? 'No bookmarks match your filter' : 'No bookmarks yet — add one!'}
-            </p>
-          </div>
+      <div className="flex flex-1 flex-col overflow-auto p-4">
+        {bookmarks.length === 0 ? (
+          <EmptyState text={t('Bookmarks keep web links with tags, ready to find again.')} action={t('Add a bookmark')} onAction={() => setShowCreateDialog(true)} />
+        ) : filtered.length === 0 ? (
+          <EmptyState text={t('No results for these filters.')} />
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
             {filtered.map((item) => {
@@ -260,7 +215,7 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
                   style={{ borderLeftColor: item.core.color, borderLeftWidth: '3px' }}
                 >
                   {data.pinned && (
-                    <span className="absolute right-2 top-2 text-xs text-yellow-500">⭐</span>
+                    <Pin className="absolute right-2 top-2 h-3.5 w-3.5 fill-current text-yellow-600" aria-label={t('Pinned')} />
                   )}
 
                   <div onClick={() => openDetail(item.core.id)} className="cursor-pointer">
@@ -273,7 +228,7 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
                     >
                       {item.core.title}
                     </a>
-                    <p className="mt-0.5 text-[10px] text-muted-foreground">{getDomain(url)}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{getDomain(url)}</p>
                   </div>
 
                   {item.core.description && (
@@ -288,43 +243,23 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
                   {item.core.tags.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {item.core.tags.map((tag) => (
-                        <Badge key={tag} variant="outline" className="text-[9px]">
+                        <Badge key={tag} variant="outline" className="text-xs">
                           {tag}
                         </Badge>
                       ))}
                     </div>
                   )}
 
-                  <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                    <button
-                      onClick={() => void togglePin(item)}
-                      className="rounded p-1 text-muted-foreground hover:text-yellow-500"
-                      title={data.pinned ? 'Unpin' : 'Pin'}
-                    >
-                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill={data.pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={2}>
-                        <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                      </svg>
-                    </button>
-                    <button
-                      onClick={() => openDetail(item.core.id)}
-                      className="rounded p-1 text-muted-foreground hover:text-foreground"
-                      title="Edit"
-                    >
-                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                      </svg>
-                    </button>
-                    <button
-                      onClick={() => void deleteBookmark(item.core.id)}
-                      className="rounded p-1 text-muted-foreground hover:text-destructive"
-                      title="Delete"
-                    >
-                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                        <polyline points="3 6 5 6 21 6" />
-                        <path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6" />
-                      </svg>
-                    </button>
+                  <div className="flex items-center gap-1">
+                    <IconButton label={data.pinned ? t('Unpin') : t('Pin')} aria-pressed={!!data.pinned} onClick={() => void togglePin(item)}>
+                      <Pin className={`h-3.5 w-3.5 ${data.pinned ? 'fill-current' : ''}`} aria-hidden />
+                    </IconButton>
+                    <IconButton label={t('Edit')} onClick={() => openDetail(item.core.id)}>
+                      <Pencil className="h-3.5 w-3.5" aria-hidden />
+                    </IconButton>
+                    <IconButton label={t('Delete')} className="hover:text-destructive" onClick={() => void deleteBookmark(item.core.id)}>
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                    </IconButton>
                   </div>
                 </div>
                 </EntityRowContextMenu>
@@ -338,33 +273,36 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
       <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Add Bookmark</DialogTitle>
+            <DialogTitle>{t('Add a bookmark')}</DialogTitle>
           </DialogHeader>
 
           <div className="mt-2 space-y-3">
             <div>
-              <label className="mb-1 block text-xs text-muted-foreground">URL</label>
-              <Input value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="https://…" autoFocus />
+              <label className="mb-1 block text-xs text-muted-foreground">{t('Address')}</label>
+              <Input value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="https://…" autoFocus aria-label={t('Address')} />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-muted-foreground">Title</label>
-              <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Auto-detected from domain" />
+              <label className="mb-1 block text-xs text-muted-foreground">{t('Title')}</label>
+              <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder={t('Taken from the address')} aria-label={t('Title')} />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-muted-foreground">Description</label>
-              <Input value={newDescription} onChange={(e) => setNewDescription(e.target.value)} placeholder="Optional" />
+              <label className="mb-1 block text-xs text-muted-foreground">{t('Description')}</label>
+              <Input value={newDescription} onChange={(e) => setNewDescription(e.target.value)} placeholder={t('Optional')} aria-label={t('Description')} />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-muted-foreground">Tags (comma separated)</label>
-              <Input value={newTags} onChange={(e) => setNewTags(e.target.value)} placeholder="dev, docs, tools" />
+              <label className="mb-1 block text-xs text-muted-foreground">{t('Tags (separated by commas)')}</label>
+              <Input value={newTags} onChange={(e) => setNewTags(e.target.value)} placeholder="dev, docs, tools" aria-label={t('Tags')} />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs text-muted-foreground">Color</label>
+              <label className="mb-1 block text-xs text-muted-foreground">{t('Color')}</label>
               <div className="flex flex-wrap gap-1.5">
                 {PRESET_COLORS.map((c) => (
                   <button
                     key={c}
+                    type="button"
+                    aria-label={c}
+                    aria-pressed={newColor === c}
                     onClick={() => setNewColor(c)}
                     className="h-6 w-6 rounded-full border-2 transition-transform hover:scale-110"
                     style={{
@@ -378,11 +316,11 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
 
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <input type="checkbox" checked={newPinned} onChange={(e) => setNewPinned(e.target.checked)} />
-              Pin to top
+              {t('Pin to top')}
             </label>
 
             <Button onClick={() => void createBookmark()} className="w-full" disabled={!newUrl.trim()}>
-              Save Bookmark
+              {t('Save bookmark')}
             </Button>
           </div>
         </DialogContent>

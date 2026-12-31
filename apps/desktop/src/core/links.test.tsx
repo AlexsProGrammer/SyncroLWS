@@ -12,6 +12,7 @@ import { findTrigger } from '@/ui/components/editor/LinkSuggestions';
 import { openByTitle } from '@/ui/components/openByTitle';
 import { dropFiles } from '@/ui/components/fileDrop';
 import { eventBus } from '@/core/events';
+import * as dialogs from '@/ui/components/ConfirmDialog';
 
 vi.mock('@/core/files', () => ({ addFileEntry: vi.fn(async () => 'f') }));
 
@@ -91,7 +92,7 @@ describe('old [[Title]] links', () => {
   it('offers to create a missing note, and opens the tab the target has', async () => {
     const opened: unknown[] = [];
     eventBus.on('nav:open-detail-sheet', (e) => opened.push(e));
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirm = vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(true);
     const task = await make('Real task', '', 'task');
     await openByTitle('real task');
     expect(opened.at(-1)).toEqual({ id: task, initialAspectType: 'task' });

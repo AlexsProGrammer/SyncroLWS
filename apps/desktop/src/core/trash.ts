@@ -1,5 +1,6 @@
 /** Deleted entries: undo right away, restore later, or delete for good. */
-import { getWorkspaceDB } from './db';
+import { getCurrentWorkspaceId, getWorkspaceDB, openWorkspaceDB } from './db';
+import { removeIfUnused } from './fileStore';
 import { purgeEntity, restoreEntity, softDeleteEntity } from './entityStore';
 import { assertCanMutate } from './permissions';
 import { run } from './feedback';
@@ -34,7 +35,21 @@ export async function listTrash(search = ''): Promise<TrashEntry[]> {
 }
 
 export const restoreFromTrash = restoreEntity;
-export const purgeFromTrash = purgeEntity;
+/** Delete for good, together with the file content nothing else names. */
+export async function purgeFromTrash(id: string): Promise<void> {
+  const rows = await getWorkspaceDB().select<{ data: string }[]>(
+    `SELECT data FROM entity_aspects WHERE entity_id = ? AND aspect_type = 'file_attachment'`,
+    [id],
+  );
+  await purgeEntity(id);
+  const workspaceId = getCurrentWorkspaceId();
+  if (rows.length === 0 || !workspaceId) return;
+  const ws = await openWorkspaceDB(workspaceId);
+  for (const { data } of rows) {
+    const { hash } = JSON.parse(data) as { hash?: string };
+    if (hash) await removeIfUnused(ws, hash);
+  }
+}
 
 /** Remove what was deleted more than 30 days ago. Returns how many. */
 export async function emptyExpiredTrash(now = Date.now()): Promise<number> {
@@ -48,7 +63,7 @@ export async function emptyExpiredTrash(now = Date.now()): Promise<number> {
     `SELECT id FROM base_entities WHERE deleted_at IS NOT NULL AND deleted_at < ?`,
     [before],
   );
-  for (const { id } of rows) await purgeEntity(id);
+  for (const { id } of rows) await purgeFromTrash(id);
   return rows.length;
 }
 

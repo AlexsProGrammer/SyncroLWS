@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface CSVImportZoneProps {
+  importRef?: React.MutableRefObject<(() => void) | null>;
   /** Called after a successful import so the parent can refresh the dataset list. */
   onComplete: () => void;
 }
@@ -29,7 +30,7 @@ type ImportState =
  *
  * All processing is strictly local — no data leaves the device (DSGVO).
  */
-export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactElement {
+export function CSVImportZone({ onComplete, importRef }: CSVImportZoneProps): React.ReactElement {
   const [state, setState] = useState<ImportState>({ status: 'idle' });
 
   const handleImport = useCallback(async () => {
@@ -88,6 +89,9 @@ export function CSVImportZone({ onComplete }: CSVImportZoneProps): React.ReactEl
       setState({ status: 'error', message });
     }
   }, [onComplete]);
+
+  // The toolbar's main action starts the same import.
+  if (importRef) importRef.current = () => void handleImport();
 
   return (
     <div className="flex flex-col gap-2">

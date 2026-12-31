@@ -3,6 +3,8 @@
  *
  * Uses recharts for charting and jspdf for PDF generation (all local, zero CDN).
  */
+import { formatMoney } from '@/i18n/format';
+import { usePrefs } from '@/store/prefsStore';
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { listByAspect } from '@/core/entityStore';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
@@ -158,7 +160,8 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
   // ── Export CSV ────────────────────────────────────────────────────────────
 
   const exportCSV = useCallback(() => {
-    const headers = ['Date', 'Start', 'End', 'Duration (h)', 'Description', 'Project', 'Billable', 'Rate ($/h)', 'Cost ($)'];
+    const currency = usePrefs.getState().currency;
+    const headers = ['Date', 'Start', 'End', 'Duration (h)', 'Description', 'Project', 'Billable', `Rate (${currency}/h)`, `Cost (${currency})`];
     const rows = filteredLogs.map((l) => {
       const p = l.payload;
       const hours = (p.duration_seconds ?? 0) / 3600;
@@ -205,7 +208,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
     doc.setFontSize(10);
     doc.text(`Total time: ${formatDuration(stats.totalSeconds)}`, 14, 48);
     doc.text(`Billable time: ${formatDuration(stats.billableSeconds)}`, 14, 55);
-    doc.text(`Total earnings: $${stats.totalEarnings.toFixed(2)}`, 14, 62);
+    doc.text(`Total earnings: ${formatMoney(stats.totalEarnings * 100)}`, 14, 62);
     doc.text(`Entries: ${stats.entryCount}`, 14, 69);
 
     // Table header
@@ -231,7 +234,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
       const p = l.payload;
       const hours = ((p.duration_seconds ?? 0) / 3600).toFixed(2);
       const rate = p.hourly_rate_cents / 100;
-      const cost = p.billable ? ((p.duration_seconds ?? 0) / 3600 * rate).toFixed(2) : '—';
+      const cost = p.billable ? formatMoney((p.duration_seconds ?? 0) / 3600 * rate * 100) : '—';
       const row = [
         new Date(p.start).toLocaleDateString(),
         new Date(p.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -240,7 +243,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
         p.description.slice(0, 35),
         p.project.slice(0, 20),
         p.billable ? 'Yes' : 'No',
-        `$${cost}`,
+        cost,
       ];
       x = 14;
       for (let i = 0; i < row.length; i++) {
@@ -310,7 +313,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
       <div className="grid grid-cols-4 gap-3">
         <StatCard label="Total Time" value={formatDuration(stats.totalSeconds)} />
         <StatCard label="Billable" value={formatDuration(stats.billableSeconds)} className="text-green-500" />
-        <StatCard label="Earnings" value={`$${stats.totalEarnings.toFixed(2)}`} className="text-green-500" />
+        <StatCard label="Earnings" value={formatMoney(stats.totalEarnings * 100)} className="text-green-700 dark:text-green-400" />
         <StatCard label="Entries" value={String(stats.entryCount)} />
       </div>
 
