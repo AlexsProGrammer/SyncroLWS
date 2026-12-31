@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.11.0] — 2026-12-31
+
+Interconnectivity (plan 08): tools work together through one interface.
+
+> Links in text are now stored in a new format. Update **all** your devices and the server
+> before you edit notes; older versions drop these links when they save a text.
+
+> **Existing data is changed** when a workspace is opened, after a backup: `[[Title]]` links with
+> exactly one matching entry become permanent links. Time logs with a project name are linked to
+> the project of that name, or you are asked. Without a successful backup nothing is changed.
+
+### Added
+
+- Today is the start page: events, due and overdue tasks, habits, running timer, hours, latest
+  notes, and a quick input.
+- Projects hold entries: a project picker everywhere and a project page with tabs and an overview.
+  Choosing a shared project shows that the entry becomes visible through its link.
+- One "Link to…" search dialog, "Linked to" / "Linked from" on every entry, `[[` and `@`
+  suggestions in the editor. Links survive renaming. Files can be dropped on an entry.
+- "Start timer" on tasks, projects and events; the pomodoro timer can count for a task.
+- The calendar shows sources you can switch per calendar, plans tasks by drag and drop, ticks
+  them off, and logs the time of past events.
+- Analytics offers app data: hours per project, finished tasks, habit rate.
+- A tool offers its actions, events, Today items and metrics in `capabilities.ts`
+  (`docs/tool-interface.md`).
+
+### Changed
+
+- Long lists only draw what is visible and tools load when needed (start file 1.5 MB, was 4.0 MB).
+- Pomodoro breaks are no longer saved; stopped sessions are. Old break entries can be deleted.
+
+### Fixed
+
+- Renewing a device token could lock the device out when bookkeeping of the same request ran late.
+
 ## [0.10.0] — 2026-12-31
 
 Tool repairs (plan 07): every existing tool does what it shows.
