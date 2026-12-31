@@ -48,4 +48,11 @@ export function toItem(row: AspectWithCore): TimeLogItem {
   };
 }
 
+/** New start and end with the matching duration; null if the end is before the start. */
+export function timesPatch(start: string, end: string | null): Pick<TimeLogPayload, 'start' | 'end' | 'duration_seconds'> | null {
+  if (!end) return { start, end: null, duration_seconds: null };
+  const seconds = Math.floor((new Date(end).getTime() - new Date(start).getTime()) / 1000);
+  return seconds >= 0 ? { start, end, duration_seconds: seconds } : null;
+}
+
 export { formatDuration } from '@/lib/duration';

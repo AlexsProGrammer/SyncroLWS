@@ -89,6 +89,17 @@ export async function listProjectEntries(projectId: string, type?: AspectType): 
   return type ? entries.filter((e) => e.aspects.some((a) => a.aspect_type === type)) : entries;
 }
 
+/** The hourly rate a project sets for its time logs, in cents. 0 if it has none. */
+export async function projectRate(projectId: string | null | undefined, ws?: WorkspaceHandle): Promise<number> {
+  if (!projectId) return 0;
+  const [row] = await (ws?.db ?? getWorkspaceDB()).select<{ rate: number | null }[]>(
+    `SELECT json_extract(data, '$.hourly_rate_cents') AS rate FROM entity_aspects
+      WHERE entity_id = ? AND aspect_type = 'project' AND deleted_at IS NULL LIMIT 1`,
+    [projectId],
+  );
+  return Number(row?.rate) || 0;
+}
+
 export interface ProjectRef {
   id: string;
   title: string;

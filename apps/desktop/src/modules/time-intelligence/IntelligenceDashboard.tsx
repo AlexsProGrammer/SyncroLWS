@@ -35,6 +35,7 @@ import {
   type TimeWindowStats,
   type ClientMilestone,
 } from '@/core/time/metrics';
+import { Reports } from './components/Reports';
 import { LiveRegexTerminal } from './components/LiveRegexTerminal';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -256,6 +257,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
           onChange: setTab,
           options: [
             { id: 'overview', label: t('Overview') },
+            { id: 'reports', label: t('Reports') },
             { id: 'projects', label: t('Projects') },
             { id: 'patterns', label: t('Patterns') },
             { id: 'milestones', label: t('Milestones') },
@@ -268,6 +270,10 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
         {stats && (
           <p className="px-4 pt-2 text-right text-xs text-muted-foreground">{t('Calculated in {{ms}} ms', { ms: stats.computedMs.toFixed(0) })}</p>
         )}
+
+        <TabsContent value="reports" className="data-[state=active]:flex flex-1 min-h-0 flex-col overflow-auto p-4">
+          <Reports />
+        </TabsContent>
 
         {/* ── Overview ─────────────────────────────────────────────── */}
         <TabsContent

@@ -7,7 +7,7 @@ import { t } from '@/i18n';
 import { create } from 'zustand';
 import { getCurrentProfileId, getCurrentWorkspaceId, getProfileSetting, openWorkspaceDB, setProfileSetting } from '@/core/db';
 import { addRelation, createEntity, getEntity } from '@/core/entityStore';
-import { getProjectOf } from '@/core/projects';
+import { getProjectOf, projectRate } from '@/core/projects';
 import type { WorkspaceHandle } from '@/core/db';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { eventBus } from '@/core/events';
@@ -128,7 +128,7 @@ async function logFocus(ws: WorkspaceHandle, endedAt: Date, seconds: number): Pr
     duration_seconds: seconds,
     window_title: '',
     billable: false,
-    hourly_rate_cents: 0,
+    hourly_rate_cents: await projectRate(projectId, ws),
     project: project?.core.title ?? '',
     manual: false,
   };
