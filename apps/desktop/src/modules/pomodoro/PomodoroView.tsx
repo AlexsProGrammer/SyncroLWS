@@ -1,50 +1,22 @@
 /**
- * PomodoroView — Hybrid-entity edition.
- * Persists each completed phase as an entity with a `pomodoro_session` aspect,
- * and (for focus phases) a sibling `time_log` entity linked via a reference relation.
+ * PomodoroView — shows and controls the timer of `pomodoroStore`, which logs
+ * each completed phase and keeps running while this view is closed.
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { eventBus } from '@/core/events';
-import {
-  createEntity,
-  listByAspect,
-  addRelation,
-} from '@/core/entityStore';
+import { listByAspect } from '@/core/entityStore';
+import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
+import { phaseLabel, usePomodoroStore, type Phase } from '@/store/pomodoroStore';
+import { localDateKey } from '@/lib/date';
+import { secondsSince, useNow } from '@/lib/useNow';
 import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
 import { Badge } from '@/ui/components/badge';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { listen } from '@tauri-apps/api/event';
-import type { PomodoroAspectData, TimeLogAspectData } from '@syncrohws/shared-types';
-
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-type Phase = 'focus' | 'short_break' | 'long_break' | 'idle';
-
-interface PomodoroConfig {
-  focusMinutes: number;
-  shortBreakMinutes: number;
-  longBreakMinutes: number;
-  intervalsBeforeLong: number;
-}
-
-const DEFAULT_CONFIG: PomodoroConfig = {
-  focusMinutes: 25,
-  shortBreakMinutes: 5,
-  longBreakMinutes: 15,
-  intervalsBeforeLong: 4,
-};
+import type { PomodoroAspectData } from '@syncrohws/shared-types';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function phaseLabel(phase: Phase): string {
-  switch (phase) {
-    case 'focus': return 'Focus';
-    case 'short_break': return 'Short Break';
-    case 'long_break': return 'Long Break';
-    case 'idle': return 'Ready';
-  }
-}
 
 function phaseColor(phase: Phase): string {
   switch (phase) {
@@ -95,29 +67,28 @@ function CircularTimer({
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
-  const [config, setConfig] = useState<PomodoroConfig>(DEFAULT_CONFIG);
-  const [phase, setPhase] = useState<Phase>('idle');
-  const [remaining, setRemaining] = useState(DEFAULT_CONFIG.focusMinutes * 60);
-  const [totalSeconds, setTotalSeconds] = useState(DEFAULT_CONFIG.focusMinutes * 60);
-  const [currentInterval, setCurrentInterval] = useState(1);
+  const { config, phase, startedAt, totalSeconds, interval: currentInterval, label } = usePomodoroStore();
+  const { setConfig, setLabel, start, stop, skip } = usePomodoroStore.getState();
   const [completedToday, setCompletedToday] = useState(0);
-  const [label, setLabel] = useState('');
   const [showConfig, setShowConfig] = useState(false);
   const [pipActive, setPipActive] = useState(false);
-
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const phaseStartRef = useRef<string | null>(null);
   const pipWindowRef = useRef<WebviewWindow | null>(null);
+
+  const now = useNow(phase !== 'idle', 500);
+  const remaining =
+    phase === 'idle' || !startedAt
+      ? config.focusMinutes * 60
+      : Math.max(0, totalSeconds - secondsSince(startedAt, now));
 
   // ── Load today's completed focus sessions ─────────────────────────────────
 
   const loadTodayCount = useCallback(async () => {
     try {
       const items = await listByAspect('pomodoro_session', { tool_instance_id: toolInstanceId ?? null });
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localDateKey();
       const count = items.filter((i) => {
         const d = i.aspect.data as Partial<PomodoroAspectData>;
-        return d.phase === 'focus' && (d.started_at ?? '').slice(0, 10) === today;
+        return d.phase === 'focus' && !!d.started_at && localDateKey(new Date(d.started_at)) === today;
       }).length;
       setCompletedToday(count);
     } catch {
@@ -128,49 +99,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
   useEffect(() => {
     void loadTodayCount();
   }, [loadTodayCount]);
-
-  // ── Timer tick ────────────────────────────────────────────────────────────
-
-  const stopTimer = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-  }, []);
-
-  const startPhase = useCallback(
-    (nextPhase: Phase) => {
-      stopTimer();
-      let seconds: number;
-      switch (nextPhase) {
-        case 'focus': seconds = config.focusMinutes * 60; break;
-        case 'short_break': seconds = config.shortBreakMinutes * 60; break;
-        case 'long_break': seconds = config.longBreakMinutes * 60; break;
-        default:
-          setPhase('idle');
-          setRemaining(config.focusMinutes * 60);
-          setTotalSeconds(config.focusMinutes * 60);
-          return;
-      }
-      setPhase(nextPhase);
-      setRemaining(seconds);
-      setTotalSeconds(seconds);
-      phaseStartRef.current = new Date().toISOString();
-
-      eventBus.emit('pomodoro:started', { phase: nextPhase as 'focus' | 'short_break' | 'long_break', label });
-
-      intervalRef.current = setInterval(() => {
-        setRemaining((prev) => {
-          if (prev <= 1) {
-            stopTimer();
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    },
-    [config, label, stopTimer],
-  );
+  useEntityEvents(loadTodayCount, { aspectType: 'pomodoro_session' });
 
   // ── Picture-in-Picture via Tauri WebviewWindow ─────────────────────────────
   const getPipData = useCallback(() => {
@@ -240,110 +169,11 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
     }
   }, []);
 
-  // ── Handle timer reaching 0 ──────────────────────────────────────────────
-
-  useEffect(() => {
-    if (remaining > 0 || phase === 'idle') return;
-
-    void (async () => {
-      const now = new Date().toISOString();
-      const startedAt = phaseStartRef.current || now;
-
-      const sessionData: PomodoroAspectData = {
-        focus_minutes: config.focusMinutes,
-        short_break_minutes: config.shortBreakMinutes,
-        long_break_minutes: config.longBreakMinutes,
-        intervals_before_long: config.intervalsBeforeLong,
-        current_interval: currentInterval,
-        phase: phase as 'focus' | 'short_break' | 'long_break',
-        started_at: startedAt,
-        completed_sessions: phase === 'focus' ? completedToday + 1 : completedToday,
-      };
-
-      try {
-        const session = await createEntity({
-          core: {
-            title: label || `${phaseLabel(phase)} session`,
-            tags: ['pomodoro'],
-          },
-          aspects: [{ aspect_type: 'pomodoro_session', data: sessionData, tool_instance_id: toolInstanceId ?? null }],
-        });
-
-        eventBus.emit('pomodoro:completed', { phase: phase as 'focus' | 'short_break' | 'long_break', label });
-
-        if (phase === 'focus') {
-          // Compute duration
-          const startMs = new Date(startedAt).getTime();
-          const endMs = new Date(now).getTime();
-          const durationSeconds = Math.max(0, Math.floor((endMs - startMs) / 1000));
-
-          const timeLogData: TimeLogAspectData = {
-            start: startedAt,
-            end: now,
-            duration_seconds: durationSeconds,
-            window_title: '',
-            billable: false,
-            hourly_rate_cents: 0,
-            project: '',
-            manual: false,
-          };
-
-          const timeLog = await createEntity({
-            core: {
-              title: label || 'Focus session',
-              tags: ['pomodoro'],
-            },
-            aspects: [{ aspect_type: 'time_log', data: timeLogData, tool_instance_id: toolInstanceId ?? null }],
-          });
-
-          // Link via relation
-          await addRelation(session.core.id, timeLog.core.id, 'reference', { source: 'pomodoro' });
-
-          setCompletedToday((c) => c + 1);
-
-          const nextInterval = currentInterval >= config.intervalsBeforeLong ? 1 : currentInterval + 1;
-          setCurrentInterval(nextInterval);
-
-          const nextPhase: Phase =
-            currentInterval >= config.intervalsBeforeLong ? 'long_break' : 'short_break';
-          startPhase(nextPhase);
-        } else {
-          startPhase('focus');
-        }
-      } catch (err) {
-        console.error('[pomodoro] persist failed:', err);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remaining]);
-
-  // ── Clean up on unmount ───────────────────────────────────────────────────
-
-  useEffect(() => stopTimer, [stopTimer]);
-
   // ── Action handlers ───────────────────────────────────────────────────────
 
-  const handleStart = (): void => startPhase('focus');
-
-  const handleStop = (): void => {
-    stopTimer();
-    setPhase('idle');
-    setRemaining(config.focusMinutes * 60);
-    setTotalSeconds(config.focusMinutes * 60);
-    setCurrentInterval(1);
-    eventBus.emit('pomodoro:stopped', undefined as unknown as void);
-  };
-
-  const handleSkip = (): void => {
-    stopTimer();
-    if (phase === 'focus') {
-      const nextPhase: Phase =
-        currentInterval >= config.intervalsBeforeLong ? 'long_break' : 'short_break';
-      startPhase(nextPhase);
-    } else {
-      startPhase('focus');
-    }
-  };
+  const handleStart = (): void => void start('focus', toolInstanceId ?? null);
+  const handleStop = (): void => void stop();
+  const handleSkip = (): void => void skip();
 
   return (
     <div className="flex flex-1 flex-col items-center overflow-auto p-6">
@@ -356,7 +186,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
         </Badge>
       </div>
 
-      <CircularTimer remaining={remaining} total={totalSeconds} phase={phase} />
+      <CircularTimer remaining={remaining} total={phase === 'idle' ? remaining : totalSeconds} phase={phase} />
 
       <div className="mt-4 w-72">
         <Input
@@ -406,8 +236,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
               value={config.focusMinutes}
               onChange={(e) => {
                 const v = Math.max(1, Math.min(120, Number(e.target.value) || 1));
-                setConfig((c) => ({ ...c, focusMinutes: v }));
-                if (phase === 'idle') { setRemaining(v * 60); setTotalSeconds(v * 60); }
+                void setConfig({ focusMinutes: v });
               }}
               disabled={phase !== 'idle'} className="h-8 text-sm"
             />
@@ -418,7 +247,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
               value={config.shortBreakMinutes}
               onChange={(e) => {
                 const v = Math.max(1, Math.min(30, Number(e.target.value) || 1));
-                setConfig((c) => ({ ...c, shortBreakMinutes: v }));
+                void setConfig({ shortBreakMinutes: v });
               }}
               disabled={phase !== 'idle'} className="h-8 text-sm"
             />
@@ -429,7 +258,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
               value={config.longBreakMinutes}
               onChange={(e) => {
                 const v = Math.max(1, Math.min(60, Number(e.target.value) || 1));
-                setConfig((c) => ({ ...c, longBreakMinutes: v }));
+                void setConfig({ longBreakMinutes: v });
               }}
               disabled={phase !== 'idle'} className="h-8 text-sm"
             />
@@ -440,7 +269,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
               value={config.intervalsBeforeLong}
               onChange={(e) => {
                 const v = Math.max(1, Math.min(10, Number(e.target.value) || 1));
-                setConfig((c) => ({ ...c, intervalsBeforeLong: v }));
+                void setConfig({ intervalsBeforeLong: v });
               }}
               disabled={phase !== 'idle'} className="h-8 text-sm"
             />

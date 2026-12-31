@@ -2,14 +2,16 @@
 import { useSyncStore } from '@/store/syncStore';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 
-export function assertCanMutate(): void {
+/** `workspaceId`: for a write to a workspace that is not the open one. */
+export function assertCanMutate(workspaceId?: string): void {
   let readonly = false;
   let role: string | undefined;
   try {
     readonly = !!useSyncStore.getState().readonly;
     const ws = useWorkspaceStore.getState();
-    if (ws.activeWorkspaceId) {
-      role = ws.membership.find((m) => m.workspace_id === ws.activeWorkspaceId)?.role;
+    const target = workspaceId ?? ws.activeWorkspaceId;
+    if (target) {
+      role = ws.membership.find((m) => m.workspace_id === target)?.role;
     }
   } catch {
     return; // stores unavailable — fall through (e.g. unit tests)

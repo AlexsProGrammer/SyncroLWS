@@ -3,18 +3,23 @@
  */
 import React, { useState, useCallback } from 'react';
 import { createEntity } from '@/core/entityStore';
+import { resolveToolInstance } from '@/core/toolInstances';
+import { parseTimeLogDescription } from '../time-intelligence/utils/logParser';
+import { localDateKey } from '@/lib/date';
+import { manualTimes } from './manualTimes';
 import { Button } from '@/ui/components/button';
 import { Switch } from '@/ui/components/switch';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';
 
 interface ManualEntryFormProps {
   onSaved: () => void | Promise<void>;
+  toolInstanceId?: string;
 }
 
-export function ManualEntryForm({ onSaved }: ManualEntryFormProps): React.ReactElement {
+export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProps): React.ReactElement {
   const [description, setDescription] = useState('');
   const [project, setProject] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localDateKey());
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
   const [billable, setBillable] = useState(false);
@@ -25,7 +30,7 @@ export function ManualEntryForm({ onSaved }: ManualEntryFormProps): React.ReactE
   const reset = useCallback(() => {
     setDescription('');
     setProject('');
-    setDate(new Date().toISOString().slice(0, 10));
+    setDate(localDateKey());
     setStartTime('09:00');
     setEndTime('10:00');
     setBillable(false);
@@ -38,30 +43,34 @@ export function ManualEntryForm({ onSaved }: ManualEntryFormProps): React.ReactE
     setSuccess(false);
 
     try {
-      const startISO = new Date(`${date}T${startTime}:00`).toISOString();
-      const endISO = new Date(`${date}T${endTime}:00`).toISOString();
-      const startMs = new Date(startISO).getTime();
-      const endMs = new Date(endISO).getTime();
-      const durationSeconds = Math.max(0, Math.floor((endMs - startMs) / 1000));
+      const { start, end, seconds } = manualTimes(date, startTime, endTime);
+      // The bucket tag is what the statistics count by.
+      const parsed = parseTimeLogDescription(description.trim());
 
       const rateCents = billable && hourlyRate
         ? Math.round(parseFloat(hourlyRate) * 100)
         : 0;
 
       const data: TimeLogAspectData = {
-        start: startISO,
-        end: endISO,
-        duration_seconds: durationSeconds,
+        start: start.toISOString(),
+        end: end.toISOString(),
+        duration_seconds: seconds,
         window_title: '',
         billable,
         hourly_rate_cents: rateCents,
-        project: project.trim(),
+        project: project.trim() || parsed.project,
         manual: true,
       };
 
       await createEntity({
-        core: { title: description.trim(), tags: [] },
-        aspects: [{ aspect_type: 'time_log', data }],
+        core: { title: parsed.cleanText || description.trim(), tags: parsed.tags },
+        aspects: [
+          {
+            aspect_type: 'time_log',
+            data,
+            tool_instance_id: await resolveToolInstance('time-tracker', toolInstanceId),
+          },
+        ],
       });
 
       setSuccess(true);
@@ -73,34 +82,16 @@ export function ManualEntryForm({ onSaved }: ManualEntryFormProps): React.ReactE
     } finally {
       setSaving(false);
     }
-  }, [description, project, date, startTime, endTime, billable, hourlyRate, reset, onSaved]);
+  }, [description, project, date, startTime, endTime, billable, hourlyRate, reset, onSaved, toolInstanceId]);
 
-  const previewDuration = (() => {
-    try {
-      const s = new Date(`${date}T${startTime}:00`).getTime();
-      const e = new Date(`${date}T${endTime}:00`).getTime();
-      const diff = Math.max(0, Math.floor((e - s) / 1000));
-      const h = Math.floor(diff / 3600);
-      const m = Math.floor((diff % 3600) / 60);
-      return `${h}h ${m}m`;
-    } catch {
-      return '—';
-    }
-  })();
-
-  const previewCost = (() => {
-    if (!billable || !hourlyRate) return null;
-    try {
-      const s = new Date(`${date}T${startTime}:00`).getTime();
-      const e = new Date(`${date}T${endTime}:00`).getTime();
-      const hours = Math.max(0, (e - s) / 3600000);
-      const rate = parseFloat(hourlyRate);
-      if (isNaN(rate)) return null;
-      return (hours * rate).toFixed(2);
-    } catch {
-      return null;
-    }
-  })();
+  const preview = date && startTime && endTime ? manualTimes(date, startTime, endTime) : null;
+  const previewDuration = preview
+    ? `${Math.floor(preview.seconds / 3600)}h ${Math.floor((preview.seconds % 3600) / 60)}m`
+    : '—';
+  const previewCost =
+    preview && billable && !Number.isNaN(parseFloat(hourlyRate))
+      ? ((preview.seconds / 3600) * parseFloat(hourlyRate)).toFixed(2)
+      : null;
 
   return (
     <div className="mx-auto max-w-lg">
@@ -163,6 +154,11 @@ export function ManualEntryForm({ onSaved }: ManualEntryFormProps): React.ReactE
           <div className="flex-1">
             <p className="text-xs text-muted-foreground">Duration</p>
             <p className="font-mono text-lg font-semibold text-foreground">{previewDuration}</p>
+            {preview?.nextDay && (
+              <p className="text-xs text-amber-600">
+                Ends the next day, {preview.end.toLocaleDateString()}
+              </p>
+            )}
           </div>
           {previewCost !== null && (
             <div className="text-right">

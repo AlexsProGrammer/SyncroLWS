@@ -3,8 +3,8 @@ import { eventBus } from '@/core/events';
 import type { HybridEntity } from '@syncrohws/shared-types';
 
 export { TimeTrackerView } from './TimeTrackerView';
-export type { TimeLogItem } from './TimeTrackerView';
-export { formatDuration } from './TimeTrackerView';
+export type { TimeLogItem } from './timeLog';
+export { formatDuration } from './timeLog';
 export { ManualEntryForm } from './ManualEntryForm';
 export { TimeTrackerReports } from './TimeTrackerReports';
 

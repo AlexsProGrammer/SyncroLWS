@@ -26,6 +26,8 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'create_workspace_folder':
       case 'get_workspace_path':
         return `/test/profiles/${profileUuid}/workspaces/${workspaceUuid}`;
+      case 'create_backup':
+        return undefined;
       case 'execute_batch': {
         const { profileId, workspaceId, statements } = args as unknown as {
           profileId: string;
