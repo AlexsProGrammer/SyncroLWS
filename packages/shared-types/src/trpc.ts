@@ -76,6 +76,18 @@ export const SyncRelationSchema = EntityRelationSchema.extend({
 });
 export type SyncRelation = z.infer<typeof SyncRelationSchema>;
 
+/**
+ * 2: `latest_revision` never skips rows of a cut-off table, deleted rows are not
+ * brought back by old pushes, and invalid rows are refused one by one.
+ */
+export const SYNC_PROTOCOL = 2;
+
+/** Sent over `GET /events` after a push. Carries no content. */
+export interface SyncNotification {
+  workspace_id: string;
+  revision: number;
+}
+
 // ── Pull ───────────────────────────────────────────────────────────────────────
 
 export const SyncPullInputSchema = z.object({
@@ -94,6 +106,8 @@ export const SyncPullResultSchema = z.object({
   latest_revision: z.number().int().nonnegative(),
   /** True when more rows are available beyond this batch. */
   has_more: z.boolean(),
+  /** {@link SYNC_PROTOCOL} of the server. Not sent by servers before 0.7.0. */
+  protocol: z.number().int().optional(),
 });
 export type SyncPullResult = z.infer<typeof SyncPullResultSchema>;
 
@@ -126,8 +140,20 @@ export const SyncPushInputSchema = z.object({
   aspects: z.array(PushAspectInputSchema).default([]),
   relations: z.array(PushRelationInputSchema).default([]),
   deletes: z.array(PushDeleteInputSchema).default([]),
+  /** "Upload everything again": bring back rows that were deleted on the server. */
+  restore: z.boolean().optional(),
 });
 export type SyncPushInput = z.infer<typeof SyncPushInputSchema>;
+
+/** What the server parses: a bad row must not fail the whole request. */
+export const SyncPushEnvelopeSchema = z.object({
+  workspace_id: z.string(),
+  cores: z.array(z.unknown()).default([]),
+  aspects: z.array(z.unknown()).default([]),
+  relations: z.array(z.unknown()).default([]),
+  deletes: z.array(z.unknown()).default([]),
+  restore: z.boolean().optional(),
+});
 
 export const SyncPushAckSchema = z.object({
   kind: z.enum(['core', 'aspect', 'relation', 'delete']),
@@ -141,15 +167,22 @@ export const SyncPushConflictSchema = z.object({
   id: z.string().uuid(),
   /** The current server revision the client must reconcile against. */
   server_revision: z.number().int().nonnegative(),
+  /** The row was deleted on the server. */
+  deleted: z.boolean().optional(),
 });
 
 export const SyncPushResultSchema = z.object({
   accepted: z.array(SyncPushAckSchema),
   conflicts: z.array(SyncPushConflictSchema),
-  /** Rows the caller may not write. Not sent by servers before 0.6.0. */
+  /** Rows the server did not save. Not sent by servers before 0.6.0. */
   rejected: z
     .array(
-      z.object({ kind: z.enum(['core', 'aspect', 'relation', 'delete']), id: z.string().uuid() }),
+      z.object({
+        kind: z.enum(['core', 'aspect', 'relation', 'delete']),
+        id: z.string(),
+        /** Not sent by servers before 0.7.0. */
+        reason: z.string().optional(),
+      }),
     )
     .optional(),
 });

@@ -8,6 +8,7 @@ import { runMigrations } from './db/migrate';
 import { pool } from './db/client';
 import { ensureBucket } from './storage';
 import { startMaintenance } from './maintenance';
+import { closeEventStreams } from './routes/events';
 import type { Server } from 'node:http';
 
 function shutDownOn(signal: NodeJS.Signals, server: Server, stopJobs: () => void): void {
@@ -16,6 +17,8 @@ function shutDownOn(signal: NodeJS.Signals, server: Server, stopJobs: () => void
     stopJobs();
     // Docker kills after 10 s; give up a little earlier.
     setTimeout(() => process.exit(1), 9_000).unref();
+    // Open streams would keep the server from closing.
+    void closeEventStreams();
     server.close(() => {
       void pool.end().finally(() => process.exit(0));
     });

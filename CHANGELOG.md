@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.7.0] — 2026-12-31
+
+Sync engine (plan 04): every row reaches every device, edits are no longer lost, and changes
+appear within seconds.
+
+> **Upgrade the server first** (`docker compose up -d --build`), then **all your desktop apps**.
+> Older apps keep working with the new server, but still overwrite offline edits and ignore
+> entries the server refuses.
+
+> **The first sync after the update downloads each workspace once more**, to fetch rows that
+> were skipped in the past. Unsent changes are kept.
+
+### Fixed
+
+- Large workspaces are downloaded completely. Before, rows could be skipped for good.
+- A change on one device no longer replaces an unsent change on another.
+- Text typed while an upload is running is no longer marked as saved and then lost.
+- Switching workspace during a sync no longer writes rows of one workspace into the other.
+- Two uploads at the same time can no longer make another device miss a row.
+- An old upload no longer brings a deleted entry back, and deleting an entry on the server
+  also removes its aspects and links.
+- One invalid entry no longer blocks all other uploads.
+- Deleted canvas shapes no longer stay stuck as unsent changes.
+- Lists refresh when data arrives from another device.
+
+### Added
+
+- Conflicts: a button appears when an entry was changed in two places. Compare both versions
+  and keep yours, take theirs, or keep both.
+- Live updates through `GET /events`. Polling stays as a fallback.
+- All workspaces of a profile are synced, not only the open one.
+- **Settings → Sync** shows download progress and lists entries the server refused, with the
+  reason.
+
+### Changed
+
+- Large uploads need far fewer database queries.
+
+### Known limitations
+
+- A change that arrives in the moment between typing into a description and its automatic
+  save is overwritten without a conflict.
+- The canvas does not show shapes from other devices yet (plan 06).
+
 ## [0.6.0] — 2026-12-31
 
 Server security (plan 03): users can only reach their own data, and the server can be run on the internet.

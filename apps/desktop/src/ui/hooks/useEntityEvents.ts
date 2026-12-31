@@ -36,6 +36,18 @@ export function useEntityEvents(
       handler();
     };
 
+    // Rows from other devices. A large download writes many pages in a row, so
+    // events close together lead to one reload.
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    const onSynced = ({ aspectTypes }: { aspectTypes: AspectType[] }): void => {
+      if (aspectType && aspectTypes.length > 0 && !aspectTypes.includes(aspectType)) return;
+      pending ??= setTimeout(() => {
+        pending = null;
+        handler();
+      }, 50);
+    };
+
+    eventBus.on('sync:applied', onSynced);
     eventBus.on('core:created', onCore);
     eventBus.on('core:updated', onCore);
     eventBus.on('core:deleted', onCore);
@@ -46,6 +58,8 @@ export function useEntityEvents(
     eventBus.on('relation:removed', onRelation);
 
     return () => {
+      if (pending) clearTimeout(pending);
+      eventBus.off('sync:applied', onSynced);
       eventBus.off('core:created', onCore);
       eventBus.off('core:updated', onCore);
       eventBus.off('core:deleted', onCore);

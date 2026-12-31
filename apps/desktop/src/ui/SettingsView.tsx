@@ -892,6 +892,8 @@ function SyncStatusPanel(): React.ReactElement | null {
   const pendingChanges = useSyncStore((s) => s.pendingChanges);
   const lastError = useSyncStore((s) => s.lastError);
   const online = useSyncStore((s) => s.online);
+  const downloaded = useSyncStore((s) => s.downloaded);
+  const refused = useSyncStore((s) => s.refused);
   const userToken = useSyncStore((s) => s.userToken);
   const [, force] = useState(0);
 
@@ -954,6 +956,24 @@ function SyncStatusPanel(): React.ReactElement | null {
         <dt>Pending changes</dt>
         <dd className="font-mono text-foreground">{pendingChanges}</dd>
       </dl>
+      {downloaded !== null && (
+        <p className="text-xs text-muted-foreground">Downloading… {downloaded} rows so far</p>
+      )}
+      {refused.length > 0 && (
+        <details className="text-xs text-amber-600">
+          <summary className="cursor-pointer font-medium">
+            {refused.length === 1 ? '1 entry' : `${refused.length} entries`} couldn’t be synced
+          </summary>
+          <ul className="mt-1 max-h-40 space-y-0.5 overflow-auto">
+            {refused.map((r, i) => (
+              <li key={i} className="break-words">
+                <span className="text-foreground">{r.title}</span>: {r.reason}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-muted-foreground">They are sent again after the next edit.</p>
+        </details>
+      )}
       {lastError && (
         <p className="text-xs font-medium text-red-500 break-all">
           Error: {lastError}

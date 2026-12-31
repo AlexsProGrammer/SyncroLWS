@@ -47,6 +47,11 @@ docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 
 Put a reverse proxy with HTTPS in front of port 3033.
 
+`GET /events` is a long-lived stream for live updates. The proxy must not buffer it or close it
+after less than 60 seconds of silence (the server sends a heartbeat every 25 seconds). nginx
+follows the `X-Accel-Buffering: no` header the server sends. Without the stream, desktop apps
+still sync by polling.
+
 ## Check existing share links once
 
 Before 0.6.0, any admin or device could create links for any workspace. List the

@@ -40,7 +40,9 @@ export async function startTwoDevices() {
     vi.resetModules();
     const db = await import('@/core/db');
     const store = await import('@/core/entityStore');
-    const { syncEngine } = await import('@/core/sync');
+    const sync = await import('@/core/sync');
+    const { syncEngine } = sync;
+    const { eventBus } = await import('@/core/events');
     const failOnError = () => {
       const { lastError } = useSyncStore.getState();
       if (lastError) throw new Error(`[device ${index}] sync failed: ${lastError}`);
@@ -59,6 +61,13 @@ export async function startTwoDevices() {
 
     return {
       store,
+      db,
+      /** The whole sync module of this device. */
+      engine: sync,
+      events: eventBus,
+      syncState: () => useSyncStore.getState(),
+      workspaceId,
+      setSyncActive: (isSyncActive: boolean) => useSyncStore.setState({ isSyncActive }),
       async sync() {
         await syncEngine.syncNow();
         failOnError();

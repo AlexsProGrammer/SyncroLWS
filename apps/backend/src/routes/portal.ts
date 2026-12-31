@@ -15,6 +15,7 @@
  * query param (so the SPA can build href-able URLs to e.g. file downloads).
  */
 import type { Request, RequestHandler, Response } from 'express';
+import { lockWorkspace, notifyWorkspace } from '../sync-notify';
 import { Router } from 'express';
 import multer from 'multer';
 import { createHash, randomUUID } from 'crypto';
@@ -335,6 +336,7 @@ portalRouter.post(
         )
         .returning({ id: shareLinks.id });
       if (!counted) return false;
+      await lockWorkspace(tx, share.workspace_id);
       await tx.insert(baseEntities).values({
         id: coreId,
         profile_id,
@@ -346,7 +348,7 @@ portalRouter.post(
         updated_at: now,
         revision,
       });
-      await tx.insert(entityAspects).values({
+      const [aspect] = await tx.insert(entityAspects).values({
         id: randomUUID(),
         entity_id: coreId,
         profile_id,
@@ -356,6 +358,11 @@ portalRouter.post(
         created_at: now,
         updated_at: now,
         revision,
+      }).returning({ revision: entityAspects.revision });
+      await notifyWorkspace(tx, {
+        workspace_id: share.workspace_id,
+        profile_id,
+        revision: aspect!.revision,
       });
       return true;
     });

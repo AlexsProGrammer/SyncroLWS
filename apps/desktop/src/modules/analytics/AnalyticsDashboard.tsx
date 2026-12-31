@@ -204,7 +204,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         );
         if (existing.length > 0 && existing[0]) {
           await db.execute(
-            `UPDATE entity_aspects SET data = ?, updated_at = ?, dirty = 1 WHERE id = ?`,
+            `UPDATE entity_aspects SET data = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1 WHERE id = ?`,
             [configJson, now, existing[0].id],
           );
         } else {

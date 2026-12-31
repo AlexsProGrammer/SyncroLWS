@@ -195,7 +195,7 @@ export function useTldrawStore(
               const db = getWorkspaceDB();
               await db.execute(
                 `UPDATE entity_aspects
-                    SET data = ?, updated_at = ?, dirty = 1
+                    SET data = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1
                   WHERE id = ?`,
                 [JSON.stringify(shapeToAspectData(shape)), nowIso(), mapping.aspectId],
               );
@@ -231,7 +231,7 @@ export function useTldrawStore(
             // Soft-delete the aspect row (dirty = 1 wakes the sync engine).
             await db.execute(
               `UPDATE entity_aspects
-                  SET deleted_at = ?, updated_at = ?, dirty = 1
+                  SET deleted_at = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1
                 WHERE id = ?`,
               [now, now, mapping.aspectId],
             );
@@ -239,10 +239,12 @@ export function useTldrawStore(
             // Write to sync_tombstones so the next push reports the deletion.
             await db.execute(
               `INSERT INTO sync_tombstones (kind, id, revision, dirty, base_revision, deleted_at)
-               VALUES ('aspect', ?, 0, 1, 0, ?)
+               VALUES ('aspect', ?, 0, 1,
+                 IFNULL((SELECT revision FROM entity_aspects WHERE id = ?), 0), ?)
                ON CONFLICT(kind, id) DO UPDATE
-                 SET dirty = 1, base_revision = 0, deleted_at = excluded.deleted_at`,
-              [mapping.aspectId, now],
+                 SET dirty = 1, base_revision = excluded.base_revision,
+                     deleted_at = excluded.deleted_at`,
+              [mapping.aspectId, mapping.aspectId, now],
             );
 
             eventBus.emit('sync:dirty', undefined);

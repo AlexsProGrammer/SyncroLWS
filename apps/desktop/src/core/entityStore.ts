@@ -287,7 +287,7 @@ export async function updateCore(id: string, patch: CoreUpdate): Promise<EntityC
 
   const updated_at = nowIso();
   sets.push('updated_at = ?'); params.push(updated_at);
-  sets.push('dirty = 1');
+  sets.push('dirty = 1', 'edit_seq = edit_seq + 1');
   params.push(id);
 
   await db.execute(`UPDATE base_entities SET ${sets.join(', ')} WHERE id = ?`, params);
@@ -305,11 +305,11 @@ export async function softDeleteEntity(id: string): Promise<void> {
   const now = nowIso();
   await executeBatch([
     {
-      sql: `UPDATE base_entities SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?`,
+      sql: `UPDATE base_entities SET deleted_at = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1 WHERE id = ?`,
       params: [now, now, id],
     },
     {
-      sql: `UPDATE entity_aspects SET deleted_at = ?, updated_at = ?, dirty = 1
+      sql: `UPDATE entity_aspects SET deleted_at = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1
              WHERE entity_id = ? AND deleted_at IS NULL`,
       params: [now, now, id],
     },
@@ -378,7 +378,7 @@ async function insertAspect(entity_id: string, input: AspectInput): Promise<Enti
   if (removed[0]) {
     await db.execute(
       `UPDATE entity_aspects
-          SET data = ?, sort_order = ?, updated_at = ?, deleted_at = NULL, dirty = 1
+          SET data = ?, sort_order = ?, updated_at = ?, deleted_at = NULL, dirty = 1, edit_seq = edit_seq + 1
         WHERE id = ?`,
       [JSON.stringify(aspect.data), aspect.sort_order, aspect.updated_at, removed[0].id],
     );
@@ -433,7 +433,7 @@ export async function updateAspect(
 
   await db.execute(
     `UPDATE entity_aspects
-       SET data = ?, tool_instance_id = ?, sort_order = ?, updated_at = ?, dirty = 1
+       SET data = ?, tool_instance_id = ?, sort_order = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1
      WHERE id = ?`,
     [JSON.stringify(merged), tool_instance_id, sort_order, updated_at, aspect_id],
   );
@@ -461,7 +461,7 @@ export async function removeAspect(aspect_id: string): Promise<void> {
   if (!rows[0]) return;
   const now = nowIso();
   await db.execute(
-    `UPDATE entity_aspects SET deleted_at = ?, updated_at = ?, dirty = 1 WHERE id = ?`,
+    `UPDATE entity_aspects SET deleted_at = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1 WHERE id = ?`,
     [now, now, aspect_id],
   );
   eventBus.emit('aspect:removed', {

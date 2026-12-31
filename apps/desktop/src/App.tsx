@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { CommandPalette } from './ui/CommandPalette';
 import { Sidebar, useEnabledTools, type ActiveView } from './ui/Sidebar';
 import { SettingsView } from './ui/SettingsView';
+import { ConflictsView } from './ui/ConflictsView';
 import { SearchView } from './ui/SearchView';
 import { Toaster } from './ui/Toaster';
 import { Separator } from './ui/components/separator';
@@ -174,14 +175,6 @@ export default function App(): React.ReactElement {
     };
     eventBus.on('profile:switched', onProfileSwitched);
 
-    // Phase I: sync conflict — handler will be wired to the DiffEditor in
-    // Phase N once the conflict UI is rebuilt around the hybrid model. For
-    // now we just log so engine output is visible during testing.
-    const onConflict = (event: { kind: string; id: string; server_revision: number }): void => {
-      console.warn('[sync] conflict (deferred to Phase N):', event);
-    };
-    eventBus.on('sync:conflict', onConflict);
-
     // New workspace with seeded tools → auto-navigate to first instance UUID
     const onToolsSeeded = ({ firstInstanceId }: { firstInstanceId: string }): void => {
       setActiveView(firstInstanceId);
@@ -192,7 +185,6 @@ export default function App(): React.ReactElement {
       window.removeEventListener('keydown', onKey);
       eventBus.off('nav:open-entity', onOpenEntity);
       eventBus.off('deeplink:received', onDeepLink);
-      eventBus.off('sync:conflict', onConflict);
       eventBus.off('profile:switched', onProfileSwitched);
       eventBus.off('workspace:tools-seeded', onToolsSeeded);
       stopBackup();
@@ -378,6 +370,7 @@ export default function App(): React.ReactElement {
 
       {/* ── Global overlays ─────────────────────────────────────────────── */}
       <CommandPalette />
+      <ConflictsView />
       <Toaster />
       <ErrorBoundary name="The detail view">
         <EntityDetailSheetHost />

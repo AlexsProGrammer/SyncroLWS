@@ -15,6 +15,8 @@ export type AppEvents = {
    * pushed. The sync engine listens for this to wake up and schedule a push.
    */
   'sync:dirty': void;
+  /** Rows from the server were written to the open workspace. */
+  'sync:applied': { coreIds: string[]; aspectTypes: AspectType[]; relationIds: string[] };
   /** Sync engine status update (last pull/push, pending count, error). */
   'sync:status': {
     connected: boolean;

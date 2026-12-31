@@ -15,6 +15,7 @@ import { appRouter } from './routes/trpc';
 import { uploadRouter } from './routes/upload';
 import { portalRouter } from './routes/portal';
 import { shareAdminRouter } from './routes/share-admin';
+import { eventsHandler } from './routes/events';
 import { db, pool } from './db/client';
 import { ensureBucket } from './storage';
 import { asyncHandler, errorHandler, isUnavailable } from './http';
@@ -176,6 +177,9 @@ app.use(
     },
   }),
 );
+
+// Live updates for the desktop app. The handler re-checks the token itself.
+app.get('/events', attachAuth, requireOwnerOrDevice, eventsHandler(resolveAuth));
 
 app.use('/upload', attachAuth, requireOwnerOrDevice, uploadRouter);
 

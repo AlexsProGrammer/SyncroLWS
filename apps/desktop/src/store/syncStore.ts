@@ -67,7 +67,7 @@ function extractConfig(state: SyncState): PerProfileSyncConfig {
  *   - deviceId / deviceName: returned at pair time, shown in Settings.
  *   - profileId: the profile bound to this device row on the server.
  */
-interface SyncState {
+export interface SyncState {
   syncUrl: string;
   deviceToken: string;
   deviceId: string;
@@ -107,6 +107,14 @@ interface SyncState {
   pendingChanges: number;
   /** Last sync error message, cleared on next successful round-trip. */
   lastError: string | null;
+  /** Rows received by the running download, or null if none is running. */
+  downloaded: number | null;
+  /** Open conflicts in the open workspace. */
+  conflictCount: number;
+  /** Entries of the open workspace that the server refused. */
+  refused: { title: string; reason: string }[];
+  /** True while the server pushes change notices to this app. */
+  live: boolean;
   /** True when the OS / browser reports network connectivity. */
   online: boolean;
   /** True when the app window is visible (document.visibilityState === 'visible'). */
@@ -124,7 +132,7 @@ interface SyncState {
   profileConfigs: Record<string, PerProfileSyncConfig>;
 }
 
-interface SyncActions {
+export interface SyncActions {
   setSyncUrl: (url: string) => void;
   setIsSyncActive: (active: boolean) => void;
   setEncryptAtRest: (enabled: boolean) => void;
@@ -157,7 +165,7 @@ interface SyncActions {
   /** Reset all sync configuration to defaults. */
   resetSync: () => void;
   /** Update transient sync status fields (called by the sync engine). */
-  setStatus: (patch: Partial<Pick<SyncState, 'inFlight' | 'lastPulledAt' | 'lastPushedAt' | 'pendingChanges' | 'lastError' | 'online' | 'windowVisible'>>) => void;
+  setStatus: (patch: Partial<Pick<SyncState, 'inFlight' | 'lastPulledAt' | 'lastPushedAt' | 'pendingChanges' | 'lastError' | 'online' | 'windowVisible' | 'downloaded' | 'conflictCount' | 'refused' | 'live'>>) => void;
   /**
    * Load the stored config for the given profile into the flat state fields.
    * Call this whenever the active profile changes (profile switch, boot, create).
@@ -190,6 +198,10 @@ const INITIAL_STATE: SyncState = {
   lastPushedAt: null,
   pendingChanges: 0,
   lastError: null,
+  downloaded: null,
+  conflictCount: 0,
+  refused: [],
+  live: false,
   // Defaulted optimistically; the engine refreshes both at boot.
   online: typeof navigator !== 'undefined' ? navigator.onLine : true,
   windowVisible: typeof document !== 'undefined' ? document.visibilityState !== 'hidden' : true,

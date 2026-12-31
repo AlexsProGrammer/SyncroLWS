@@ -115,12 +115,14 @@ export function EntityDetailSheet({
     // Phase J: reflect post-sync state in the badge (clears "dirty" once
     // the engine has pushed our changes).
     eventBus.on('sync:complete', reload);
+    eventBus.on('sync:applied', reload);
     return () => {
       eventBus.off('aspect:added', reload);
       eventBus.off('aspect:updated', reload);
       eventBus.off('aspect:removed', reload);
       eventBus.off('core:updated', reload);
       eventBus.off('sync:complete', reload);
+      eventBus.off('sync:applied', reload);
     };
   }, [entityId, load]);
 
