@@ -28,6 +28,9 @@ export interface PomodoroConfig {
   shortBreakMinutes: number;
   longBreakMinutes: number;
   intervalsBeforeLong: number;
+  /** The next phase starts by itself when one ends. */
+  autoStart: boolean;
+  sound: boolean;
 }
 
 export function phaseLabel(phase: Phase): string {
@@ -56,10 +59,14 @@ interface Saved {
   /** Where the running phase belongs. */
   workspaceId: string | null;
   toolInstanceId: string | null;
+  /** Set while the running phase is paused. */
+  pausedAt: string | null;
+  /** The phase that waits to be started, if it does not start by itself. */
+  next: Phase | null;
 }
 
 const INITIAL: Saved = {
-  config: { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, intervalsBeforeLong: 4 },
+  config: { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, intervalsBeforeLong: 4, autoStart: true, sound: true },
   phase: 'idle',
   startedAt: null,
   totalSeconds: 25 * 60,
@@ -68,7 +75,16 @@ const INITIAL: Saved = {
   taskId: null,
   workspaceId: null,
   toolInstanceId: null,
+  pausedAt: null,
+  next: null,
 };
+
+/** How many seconds of the running phase have passed; pauses do not count. */
+export function elapsedSeconds(state: { startedAt: string | null; pausedAt: string | null }, now = Date.now()): number {
+  if (!state.startedAt) return 0;
+  const until = state.pausedAt ? new Date(state.pausedAt).getTime() : now;
+  return Math.max(0, Math.floor((until - new Date(state.startedAt).getTime()) / 1000));
+}
 
 interface PomodoroState extends Saved {
   load: () => Promise<void>;
@@ -78,6 +94,8 @@ interface PomodoroState extends Saved {
   start: (phase: Phase, toolInstanceId?: string | null) => Promise<void>;
   stop: () => Promise<void>;
   skip: () => Promise<void>;
+  pause: () => Promise<void>;
+  resume: () => Promise<void>;
   /** Log the phase if its time is up. Called every second while one runs. */
   tick: () => Promise<void>;
 }
@@ -100,13 +118,16 @@ async function save(patch: Partial<Saved>): Promise<void> {
     taskId: s.taskId,
     workspaceId: s.workspaceId,
     toolInstanceId: s.toolInstanceId,
+    pausedAt: s.pausedAt,
+    next: s.next,
   };
   keepTicking();
   await setProfileSetting(SETTING, JSON.stringify(saved));
 }
 
 function keepTicking(): void {
-  const running = usePomodoroStore.getState().phase !== 'idle';
+  const { phase, pausedAt } = usePomodoroStore.getState();
+  const running = phase !== 'idle' && !pausedAt;
   if (running && !ticker) {
     ticker = setInterval(() => void usePomodoroStore.getState().tick(), 1000);
   } else if (!running && ticker) {
@@ -149,7 +170,7 @@ async function logFocus(ws: WorkspaceHandle, endedAt: Date, seconds: number): Pr
 async function savePartial(): Promise<void> {
   const s = usePomodoroStore.getState();
   if (s.phase !== 'focus' || !s.startedAt || !s.workspaceId || getCurrentProfileId() !== profileId) return;
-  const seconds = Math.min(s.totalSeconds, Math.floor((Date.now() - new Date(s.startedAt).getTime()) / 1000));
+  const seconds = Math.min(s.totalSeconds, elapsedSeconds(s));
   if (seconds < MIN_PARTIAL_SECONDS) return;
   try {
     const ws = await openWorkspaceDB(s.workspaceId);
@@ -199,11 +220,13 @@ async function complete(endedAt: Date): Promise<void> {
   const interval = phase === 'focus' ? (long ? 1 : s.interval + 1) : s.interval;
   const next: Phase = phase !== 'focus' ? 'focus' : long ? 'long_break' : 'short_break';
   const late = Date.now() - endedAt.getTime() > MAX_LATE_MS;
+  const wait = late || !s.config.autoStart;
   await save({
     interval,
-    ...(late
-      ? { phase: 'idle' as const, startedAt: null, totalSeconds: s.config.focusMinutes * 60 }
-      : { phase: next, startedAt: new Date().toISOString(), totalSeconds: phaseSeconds(next, s.config) }),
+    pausedAt: null,
+    ...(wait
+      ? { phase: 'idle' as const, next, startedAt: null, totalSeconds: phaseSeconds(next, s.config) }
+      : { phase: next, next: null, startedAt: new Date().toISOString(), totalSeconds: phaseSeconds(next, s.config) }),
   });
 }
 
@@ -213,7 +236,8 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
   load: async () => {
     profileId = getCurrentProfileId();
     const raw = await getProfileSetting(SETTING);
-    usePomodoroStore.setState({ ...INITIAL, ...(raw ? (JSON.parse(raw) as Saved) : {}) });
+    const saved = raw ? (JSON.parse(raw) as Partial<Saved>) : {};
+    usePomodoroStore.setState({ ...INITIAL, ...saved, config: { ...INITIAL.config, ...saved.config } });
     keepTicking();
     await get().tick();
   },
@@ -222,7 +246,7 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
     const config = { ...get().config, ...patch };
     await save({
       config,
-      ...(get().phase === 'idle' ? { totalSeconds: config.focusMinutes * 60 } : {}),
+      ...(get().phase === 'idle' ? { totalSeconds: phaseSeconds(get().next ?? 'focus', config) } : {}),
     });
   },
 
@@ -237,6 +261,8 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
     profileId = getCurrentProfileId();
     await save({
       phase,
+      next: null,
+      pausedAt: null,
       startedAt: new Date().toISOString(),
       totalSeconds: phaseSeconds(phase, config),
       workspaceId: getCurrentWorkspaceId(),
@@ -247,7 +273,7 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
   stop: async () => {
     await savePartial();
     eventBus.emit('pomodoro:stopped', undefined as unknown as void);
-    await save({ phase: 'idle', startedAt: null, interval: 1, totalSeconds: get().config.focusMinutes * 60 });
+    await save({ phase: 'idle', next: null, pausedAt: null, startedAt: null, interval: 1, totalSeconds: get().config.focusMinutes * 60 });
   },
 
   skip: async () => {
@@ -257,9 +283,22 @@ export const usePomodoroStore = create<PomodoroState>((_set, get) => ({
     await get().start(next);
   },
 
+  pause: async () => {
+    const { phase, pausedAt } = get();
+    if (phase !== 'idle' && !pausedAt) await save({ pausedAt: new Date().toISOString() });
+  },
+
+  resume: async () => {
+    const { pausedAt, startedAt } = get();
+    if (!pausedAt || !startedAt) return;
+    // The start moves by the length of the pause.
+    const shifted = new Date(new Date(startedAt).getTime() + (Date.now() - new Date(pausedAt).getTime()));
+    await save({ startedAt: shifted.toISOString(), pausedAt: null });
+  },
+
   tick: async () => {
-    const { phase, startedAt, totalSeconds, workspaceId } = get();
-    if (completing || phase === 'idle' || !startedAt || !workspaceId) return;
+    const { phase, startedAt, totalSeconds, workspaceId, pausedAt } = get();
+    if (completing || phase === 'idle' || pausedAt || !startedAt || !workspaceId) return;
     if (getCurrentProfileId() !== profileId) return;
     const endedAt = new Date(new Date(startedAt).getTime() + totalSeconds * 1000);
     if (Date.now() < endedAt.getTime()) return;

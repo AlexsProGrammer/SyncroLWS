@@ -58,6 +58,29 @@ describe('time on a task', () => {
     expect(await sessions()).toEqual([]);
   });
 
+  it('does not count pauses', async () => {
+    usePomodoroStore.getState().setTask(task);
+    await usePomodoroStore.getState().start('focus');
+    later(10);
+    await usePomodoroStore.getState().pause();
+    later(60);
+    await usePomodoroStore.getState().tick();
+    expect(usePomodoroStore.getState().phase).toBe('focus');
+    await usePomodoroStore.getState().resume();
+    later(15);
+    await usePomodoroStore.getState().tick();
+    expect(await getTrackedTime(task)).toBe(25 * 60);
+  });
+
+  it('waits for the next phase if it should not start by itself', async () => {
+    await usePomodoroStore.getState().setConfig({ autoStart: false });
+    await usePomodoroStore.getState().start('focus');
+    later(25);
+    await usePomodoroStore.getState().tick();
+    expect(usePomodoroStore.getState()).toMatchObject({ phase: 'idle', next: 'short_break', interval: 2 });
+    await usePomodoroStore.getState().setConfig({ autoStart: true });
+  });
+
   it('does not save breaks as entries', async () => {
     await usePomodoroStore.getState().start('focus');
     later(25);
