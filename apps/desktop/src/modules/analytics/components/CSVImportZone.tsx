@@ -3,9 +3,7 @@ import { LoaderCircle, Upload } from 'lucide-react';
 import { t } from '@/i18n';
 import { reportError } from '@/core/feedback';
 import React, { useState, useCallback } from 'react';
-import { open } from '@tauri-apps/plugin-dialog';
-import { invoke } from '@tauri-apps/api/core';
-import { getCurrentProfileId, getCurrentWorkspaceId } from '@/core/db';
+import { importDataset, pickDataFile } from '../importFile';
 import { cn } from '@/lib/utils';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -13,7 +11,7 @@ import { cn } from '@/lib/utils';
 interface CSVImportZoneProps {
   importRef?: React.MutableRefObject<(() => void) | null>;
   /** Called after a successful import so the parent can refresh the dataset list. */
-  onComplete: () => void;
+  onComplete: (datasetId: string) => void;
 }
 
 type ImportState =
@@ -38,36 +36,14 @@ export function CSVImportZone({ onComplete, importRef }: CSVImportZoneProps): Re
   const [state, setState] = useState<ImportState>({ status: 'idle' });
 
   const handleImport = useCallback(async () => {
-    // Open native OS file picker — all supported tabular formats
-    const selected = await open({
-      multiple: false,
-      filters: [
-        {
-          name: t('Tabular Data'),
-          extensions: ['csv', 'tsv', 'tab', 'xlsx', 'xls', 'xlsm', 'ods'],
-        },
-      ],
-    });
-
-    // User cancelled or dialog returned nothing
-    if (!selected || typeof selected !== 'string') return;
+    const selected = await pickDataFile();
+    if (!selected) return;
 
     const filePath = selected;
     // Derive a display name from the path for status messages
     const fileName = filePath.split(/[\\/]/).pop() ?? filePath;
 
     console.log(`[analytics] file selected: ${fileName}`);
-
-    const profileId = getCurrentProfileId();
-    const workspaceId = getCurrentWorkspaceId();
-
-    if (!profileId || !workspaceId) {
-      setState({
-        status: 'error',
-        message: t('No active workspace. Open a workspace first.'),
-      });
-      return;
-    }
 
     // Generate a collision-resistant UUID for this dataset
     const datasetId = crypto.randomUUID();
@@ -76,17 +52,11 @@ export function CSVImportZone({ onComplete, importRef }: CSVImportZoneProps): Re
     console.log(`[analytics] importing → dataset ${datasetId}`);
 
     try {
-      // Hand the file streaming work off to the Rust thread — UI stays free
-      const rowCount = await invoke<number>('stream_file_to_sqlite', {
-        filePath,
-        datasetId,
-        profileUuid: profileId,
-        workspaceUuid: workspaceId,
-      });
+      const rowCount = await importDataset(filePath, datasetId);
 
       console.log(`[analytics] import complete: ${rowCount} rows → ${datasetId}`);
       setState({ status: 'done', fileName, rowCount });
-      onComplete();
+      onComplete(datasetId);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       reportError(t('The file was not imported'), err);

@@ -25,9 +25,23 @@ import type { AxisConfig, YSeriesItem } from './components/AxisConfigurator';
 import { buildAggregationQuery, mapToChartPoints, applyLocalPreprocessing } from './utils/aggregationEngine';
 import type { AggRow, RawRow, ChartPoint } from './utils/aggregationEngine';
 import type { ToolViewProps } from '@/registry/ToolRegistry';
-import { eventBus } from '@/core/events';
 import { getMetrics, type MetricSource } from '@/registry/capabilities';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
+import { run } from '@/core/feedback';
+import { confirmAction, promptText } from '@/ui/components/ConfirmDialog';
+import { IconButton } from '@/ui/components/IconButton';
+import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  deleteDataset,
+  listDashboards,
+  migrateLegacyDashboards,
+  remapColumns,
+  renameDataset,
+  replaceRows,
+  saveDashboard,
+  type Dashboard,
+} from './dashboards';
+import { importDataset, pickDataFile } from './importFile';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -65,6 +79,15 @@ function normalizeAxisConfig(config: AxisConfig): AxisConfig {
       };
     }),
   };
+}
+
+/** `null` if the dataset is not on this device. */
+async function nameOf(datasetId: string): Promise<string | null> {
+  const rows = await getWorkspaceDB().select<{ name: string }[]>(
+    `SELECT name FROM analytics_datasets WHERE id = ? LIMIT 1`,
+    [datasetId],
+  );
+  return rows[0]?.name ?? null;
 }
 
 // ── App data ──────────────────────────────────────────────────────────────────
@@ -110,6 +133,7 @@ export function MetricChart({ metric }: { metric: MetricSource }): React.ReactEl
 
 export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React.ReactElement {
   const [datasets, setDatasets] = useState<DatasetRow[]>([]);
+  const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [axisConfig, setAxisConfig] = useState<AxisConfig>(DEFAULT_AXIS_CONFIG);
@@ -121,7 +145,8 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
   // null = currently loading (block saves); string = JSON of last persisted config
   const lastSavedConfigRef = useRef<string | null>(null);
   const importRef = useRef<(() => void) | null>(null);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** A change that waits for its save; run at once when the dataset is left. */
+  const pendingSave = useRef<(() => void) | null>(null);
 
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const [metricId, setMetricId] = useState<string | null>(null);
@@ -137,13 +162,16 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
           ORDER BY created_at DESC`,
         [],
       );
+      await migrateLegacyDashboards(rows);
       setDatasets(rows);
+      setDashboards(await listDashboards(toolInstanceId));
       setLoadError(null);
     } catch (err) {
       reportError(t('The data sets could not be loaded'), err);
       setLoadError(t('Could not load datasets from workspace database.'));
     }
-  }, []);
+  }, [toolInstanceId]);
+  useEntityEvents(loadDatasets);
 
   // Reload whenever the active workspace changes
   useEffect(() => {
@@ -202,110 +230,77 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
     }
   }, [selectedId, axisConfig, datasets]);
 
-  // Load the persisted axis config from SQLite whenever the selected dataset changes.
+  // The dashboard entry first: it may hold changes from another device.
   const loadConfig = useCallback(async (datasetId: string) => {
+    let config = DEFAULT_AXIS_CONFIG;
     try {
-      const db = getWorkspaceDB();
-      // Prefer the entity_aspect row — it may have been synced from another device.
-      if (toolInstanceId) {
-        const aspects = await db.select<{ data: string }[]>(
-          `SELECT data FROM entity_aspects
-            WHERE entity_id = ? AND aspect_type = 'analytics_config'
-              AND IFNULL(tool_instance_id, '') = ?
-              AND deleted_at IS NULL
-            LIMIT 1`,
-          [datasetId, toolInstanceId],
-        );
-        if (aspects.length > 0 && aspects[0]) {
-          const config = normalizeAxisConfig(JSON.parse(aspects[0].data) as AxisConfig);
-          lastSavedConfigRef.current = JSON.stringify(config);
-          setAxisConfig(config);
-          return;
-        }
-      }
-      // Fall back to the inline axis_config column.
-      const rows = await db.select<{ axis_config: string | null }[]>(
+      const saved = (await listDashboards(toolInstanceId)).find((d) => d.datasetId === datasetId);
+      const rows = await getWorkspaceDB().select<{ axis_config: string | null }[]>(
         `SELECT axis_config FROM analytics_datasets WHERE id = ? LIMIT 1`,
         [datasetId],
       );
-      const raw = rows[0]?.axis_config ?? null;
-      const config = raw ? normalizeAxisConfig(JSON.parse(raw) as AxisConfig) : DEFAULT_AXIS_CONFIG;
-      lastSavedConfigRef.current = JSON.stringify(config);
-      setAxisConfig(config);
+      const raw = rows[0]?.axis_config;
+      const source = saved?.config ?? (raw ? (JSON.parse(raw) as object) : null);
+      if (source) config = normalizeAxisConfig({ ...DEFAULT_AXIS_CONFIG, ...source } as AxisConfig);
+      // A new dataset gets its dashboard at once, so that other devices see it.
+      const name = rows.length ? await nameOf(datasetId) : null;
+      if (!saved && name !== null && toolInstanceId) {
+        await saveDashboard(toolInstanceId, datasetId, name, config);
+      }
     } catch (err) {
       reportError(t('The chart settings could not be loaded'), err);
-      lastSavedConfigRef.current = JSON.stringify(DEFAULT_AXIS_CONFIG);
-      setAxisConfig(DEFAULT_AXIS_CONFIG);
     }
+    return config;
   }, [toolInstanceId]);
 
-  // Persist axis config to SQLite (and queue a server sync) on every change.
   const saveConfig = useCallback(async (datasetId: string, config: AxisConfig) => {
     try {
-      const db = getWorkspaceDB();
-      const now = new Date().toISOString();
-      const configJson = JSON.stringify(config);
-
-      // 1. Fast local cache — analytics_datasets.axis_config
-      await db.execute(
-        `UPDATE analytics_datasets SET axis_config = ? WHERE id = ?`,
-        [configJson, datasetId],
-      );
-
-      // 2. entity_aspects row — dirty=1 so the sync engine pushes it to the server
-      if (toolInstanceId) {
-        const existing = await db.select<{ id: string }[]>(
-          `SELECT id FROM entity_aspects
-            WHERE entity_id = ? AND aspect_type = 'analytics_config'
-              AND IFNULL(tool_instance_id, '') = ?
-            LIMIT 1`,
-          [datasetId, toolInstanceId],
-        );
-        if (existing.length > 0 && existing[0]) {
-          await db.execute(
-            `UPDATE entity_aspects SET data = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1 WHERE id = ?`,
-            [configJson, now, existing[0].id],
-          );
-        } else {
-          await db.execute(
-            `INSERT INTO entity_aspects
-               (id, entity_id, aspect_type, data, tool_instance_id, sort_order,
-                created_at, updated_at, deleted_at, dirty, revision)
-             VALUES (?, ?, 'analytics_config', ?, ?, 0, ?, ?, NULL, 1, 0)`,
-            [crypto.randomUUID(), datasetId, configJson, toolInstanceId, now, now],
-          );
-        }
-        eventBus.emit('sync:dirty', undefined);
-      }
+      await getWorkspaceDB().execute(`UPDATE analytics_datasets SET axis_config = ? WHERE id = ?`, [
+        JSON.stringify(config),
+        datasetId,
+      ]);
+      const name = await nameOf(datasetId);
+      if (toolInstanceId && name !== null) await saveDashboard(toolInstanceId, datasetId, name, config);
     } catch (err) {
       reportError(t('The chart settings were not saved'), err);
     }
   }, [toolInstanceId]);
 
+  const [reloads, setReloads] = useState(0);
   // Reset chart state and load the saved config when the selected dataset changes.
   useEffect(() => {
+    let stale = false;
     setAxisConfig(DEFAULT_AXIS_CONFIG);
     setChartPoints([]);
     setQueryError(null);
-    lastSavedConfigRef.current = null; // block saves until loadConfig resolves
+    lastSavedConfigRef.current = null; // block saves until the config is loaded
     if (selectedId) {
-      void loadConfig(selectedId);
+      void loadConfig(selectedId).then((config) => {
+        if (stale) return;
+        lastSavedConfigRef.current = JSON.stringify(config);
+        setAxisConfig(config);
+      });
     }
-  }, [selectedId, loadConfig]);
+    return () => {
+      stale = true;
+      pendingSave.current?.();
+    };
+  }, [selectedId, loadConfig, reloads]);
 
   // Debounce-save the axis config whenever the user changes it.
   useEffect(() => {
     if (!selectedId || lastSavedConfigRef.current === null) return;
     const configJson = JSON.stringify(axisConfig);
     if (configJson === lastSavedConfigRef.current) return; // no real change
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
+    const save = (): void => {
+      clearTimeout(timer);
+      pendingSave.current = null;
       lastSavedConfigRef.current = configJson;
       void saveConfig(selectedId, axisConfig);
-    }, 500);
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
+    const timer = setTimeout(save, 500);
+    pendingSave.current = save;
+    return () => clearTimeout(timer);
   }, [axisConfig, selectedId, saveConfig]);
 
   // Fire aggregation whenever runQuery reference updates (dataset or config changed)
@@ -315,6 +310,90 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
 
   const selected = datasets.find((d) => d.id === selectedId) ?? null;
   const selectedHeaders = selected ? parseHeaders(selected.headers) : [];
+  // Dashboards from another device, whose rows are not here.
+  const elsewhere = dashboards.filter((d) => !datasets.some((set) => set.id === d.datasetId));
+  const missing = elsewhere.find((d) => d.datasetId === selectedId) ?? null;
+
+  const failed = { error: t("The change couldn't be saved. Please try again.") };
+
+  const select = (id: string): void => {
+    pendingSave.current?.();
+    setMetricId(null);
+    setSelectedId(id);
+  };
+
+  const rename = async (id: string, name: string): Promise<void> => {
+    const next = (await promptText({ title: t('Rename'), value: name, confirm: t('Save') }))?.trim();
+    if (!next || next === name) return;
+    await run(() => renameDataset(id, next), failed);
+    await loadDatasets();
+  };
+
+  const remove = async (id: string, name: string): Promise<void> => {
+    const ok = await confirmAction({
+      title: t('Delete {{name}}?', { name }),
+      description: t('The imported rows are removed from this device and the dashboard is deleted on all devices. This cannot be undone.'),
+      confirm: t('Delete'),
+    });
+    if (!ok) return;
+    pendingSave.current = null;
+    if (selectedId === id) setSelectedId(null);
+    await run(() => deleteDataset(id), failed);
+    await loadDatasets();
+  };
+
+  const reimport = async (id: string): Promise<void> => {
+    const path = await pickDataFile();
+    if (!path) return;
+    pendingSave.current?.();
+    await run(
+      async () => {
+        const temporary = crypto.randomUUID();
+        try {
+          await importDataset(path, temporary);
+          const [next] = await getWorkspaceDB().select<{ headers: string }[]>(
+            `SELECT headers FROM analytics_datasets WHERE id = ?`,
+            [temporary],
+          );
+          const before = datasets.find((d) => d.id === id);
+          if (before && next) {
+            const config = remapColumns(
+              axisConfig,
+              parseHeaders(before.headers),
+              parseHeaders(next.headers),
+            );
+            await replaceRows(id, temporary);
+            await saveConfig(id, config);
+          }
+        } finally {
+          // Removes what a failed import left behind; nothing after a finished one.
+          await getWorkspaceDB().execute(`DELETE FROM analytics_raw_records WHERE dataset_id = ?`, [temporary]);
+          await getWorkspaceDB().execute(`DELETE FROM analytics_datasets WHERE id = ?`, [temporary]);
+        }
+      },
+      { error: t('The file was not imported') },
+    );
+    await loadDatasets();
+    setReloads((n) => n + 1);
+  };
+
+  /** Import the file of a dashboard that came from another device. */
+  const importFor = async (dashboard: Dashboard): Promise<void> => {
+    const path = await pickDataFile();
+    if (!path) return;
+    await run(
+      async () => {
+        await importDataset(path, dashboard.datasetId);
+        await getWorkspaceDB().execute(`UPDATE analytics_datasets SET name = ? WHERE id = ?`, [
+          dashboard.name,
+          dashboard.datasetId,
+        ]);
+      },
+      { error: t('The file was not imported') },
+    );
+    await loadDatasets();
+    setReloads((n) => n + 1);
+  };
 
   return (
     <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
@@ -331,7 +410,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
 
         {loadError ? (
           <p className="px-4 py-4 text-xs text-destructive">{loadError}</p>
-        ) : datasets.length === 0 ? (
+        ) : datasets.length === 0 && elsewhere.length === 0 ? (
           <p className="px-4 py-6 text-xs text-muted-foreground text-center leading-relaxed">
             {t('No datasets yet.')}
             <br />
@@ -345,10 +424,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                 <li key={ds.id}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setMetricId(null);
-                      setSelectedId(ds.id);
-                    }}
+                    onClick={() => select(ds.id)}
                     className={cn(
                       'w-full text-left px-4 py-2.5 transition-colors',
                       selectedId === ds.id
@@ -364,6 +440,21 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                 </li>
               );
             })}
+            {elsewhere.map((d) => (
+              <li key={d.entityId}>
+                <button
+                  type="button"
+                  onClick={() => select(d.datasetId)}
+                  className={cn(
+                    'w-full px-4 py-2.5 text-left transition-colors',
+                    selectedId === d.datasetId ? 'bg-accent text-accent-foreground' : 'text-foreground hover:bg-accent/50',
+                  )}
+                >
+                  <div className="truncate text-sm font-medium">{d.name}</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">{t('Data is on another device')}</div>
+                </button>
+              </li>
+            ))}
           </ul>
         )}
 
@@ -392,7 +483,10 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
         </div>
 
         <div className="border-t border-border p-3">
-          <CSVImportZone importRef={importRef} onComplete={() => void loadDatasets()} />
+          <CSVImportZone
+            importRef={importRef}
+            onComplete={(id) => void loadDatasets().then(() => select(id))}
+          />
         </div>
       </aside>
 
@@ -414,6 +508,17 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                   {formatNumber(selected.row_count)}{' '}{t('rows · {{count}} columns · imported', { count: selectedHeaders.length })}
                   {localDateKey(new Date(selected.created_at))}
                 </p>
+              </div>
+              <div className="ml-auto flex gap-1">
+                <IconButton label={t('Rename {{name}}', { name: selected.name })} onClick={() => void rename(selected.id, selected.name)}>
+                  <Pencil className="h-4 w-4" aria-hidden />
+                </IconButton>
+                <IconButton label={t('Import again')} onClick={() => void reimport(selected.id)}>
+                  <RefreshCw className="h-4 w-4" aria-hidden />
+                </IconButton>
+                <IconButton label={t('Delete {{name}}', { name: selected.name })} onClick={() => void remove(selected.id, selected.name)}>
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                </IconButton>
               </div>
             </div>
 
@@ -526,6 +631,21 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
               )}
             </div>
           </>
+        ) : missing ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
+            <h2 className="text-sm font-semibold text-foreground">{missing.name}</h2>
+            <p className="max-w-md text-sm text-muted-foreground">
+              {t('The data of this dashboard is only on the device that imported it. Import the same file here to see the chart.')}
+            </p>
+            <div className="flex gap-2">
+              <button type="button" className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground" onClick={() => void importFor(missing)}>
+                {t('Import file')}
+              </button>
+              <button type="button" className="rounded-md border border-border px-3 py-2 text-sm" onClick={() => void remove(missing.datasetId, missing.name)}>
+                {t('Delete')}
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center px-8">
             <p className="text-sm text-muted-foreground">

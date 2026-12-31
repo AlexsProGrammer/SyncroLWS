@@ -537,6 +537,9 @@ const AnalyticsPreprocessSchema = z
 
 export const AnalyticsConfigAspectDataSchema = z
   .object({
+    /** The imported file. Its rows stay on the importing device. */
+    dataset_id: z.string().optional(),
+    dataset_name: z.string().optional(),
     xCol: z.number().int().nullable().default(null),
     ySeries: z
       .array(
