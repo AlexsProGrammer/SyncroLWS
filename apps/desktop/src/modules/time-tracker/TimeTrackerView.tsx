@@ -18,6 +18,7 @@ import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/ui/components/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/ui/components/tooltip';
+import { VirtualList } from '@/ui/components/VirtualList';
 import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';
 import { ManualEntryForm } from './ManualEntryForm';
@@ -90,8 +91,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
   // Reload on entity changes
   useEntityEvents(loadLogs, { aspectType: 'time_log' });
 
-  const onScroll = (e: React.UIEvent<HTMLElement>): void => {
-    const el = e.currentTarget;
+  const onScroll = (el: HTMLElement): void => {
     if (hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
       setHasMore(false); // until the next load says otherwise
       setShown((n) => n + PAGE);
@@ -192,7 +192,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
         </div>
 
         {/* ── Timer Tab ──────────────────────────────────────────────── */}
-        <TabsContent value="timer" onScroll={onScroll} className="data-[state=active]:flex flex-1 flex-col gap-4 overflow-auto p-4">
+        <TabsContent value="timer" className="data-[state=active]:flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4">
           <section className="rounded-lg border border-border bg-card px-4 py-3">
             <p className="mb-1 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
               Active Window
@@ -253,7 +253,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
             )}
           </section>
 
-          <section className="flex flex-col gap-2">
+          <section className="flex min-h-0 flex-1 flex-col gap-2">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
                 Recent Time Logs
@@ -265,10 +265,15 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
                 No time logs yet — start tracking above or add a manual entry
               </p>
             ) : (
-              <div className="flex flex-col gap-1.5">
-                {logs.map((log) => (
+                            <VirtualList
+                items={logs}
+                rowHeight={editingId ? 132 : 64}
+                getKey={(log) => log.aspectId}
+                onScroll={onScroll}
+                className="min-h-0 flex-1"
+              >
+                {(log) => (
                   <TimeLogRow
-                    key={log.id}
                     log={log}
                     isEditing={editingId === log.id}
                     onEdit={() => setEditingId(log.id)}
@@ -277,8 +282,8 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
                     onDelete={deleteLog}
                     onOpen={() => openDetail(log.id)}
                   />
-                ))}
-              </div>
+                )}
+              </VirtualList>
             )}
           </section>
         </TabsContent>

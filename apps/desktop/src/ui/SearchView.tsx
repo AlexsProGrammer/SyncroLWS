@@ -3,7 +3,8 @@ import { eventBus } from '@/core/events';
 import { ftsSearch, getWorkspaceDB } from '@/core/db';
 import { MAX_RESULTS } from '@/core/search';
 import { Snippet } from '@/ui/components/Snippet';
-import { getEntity } from '@/core/entityStore';
+import { getEntities } from '@/core/entityStore';
+import { VirtualList } from '@/ui/components/VirtualList';
 import { getAllAspectPlugins, getToolByEntityType } from '@/registry/ToolRegistry';
 import type { AspectType, BaseEntity, HybridEntity } from '@syncrohws/shared-types';
 
@@ -89,10 +90,8 @@ export function SearchView(): React.ReactElement {
           return;
         }
         const snippets = new Map(matches.map((m) => [m.id, m.snippet]));
-        const hydrated = await Promise.all(matches.map((m) => getEntity(m.id)));
-        const mapped: SearchHit[] = hydrated
-          .filter((h): h is NonNullable<typeof h> => h !== null)
-          .map((h) => {
+        const hydrated = await getEntities(matches.map((m) => m.id));
+        const mapped: SearchHit[] = hydrated.map((h) => {
             const primary = h.aspects[0];
             const aspectType: AspectType | 'general' = primary?.aspect_type ?? 'general';
             const tool = getToolByEntityType(aspectType);
@@ -232,8 +231,8 @@ export function SearchView(): React.ReactElement {
         </aside>
 
         {/* Results */}
-        <main className="flex-1 overflow-y-auto">
-          <div className="sticky top-0 z-10 border-b border-border bg-background/95 px-6 py-3 backdrop-blur">
+        <main className="flex min-h-0 flex-1 flex-col">
+          <div className="border-b border-border px-6 py-3">
             <input
               type="search"
               value={query}
@@ -248,21 +247,20 @@ export function SearchView(): React.ReactElement {
             {loading ? 'Searching…' : hits.length === 0 ? (hasFilters ? 'No results.' : 'Type to search or pick a filter.') : hits.length === MAX_RESULTS ? `First ${MAX_RESULTS} results` : `${hits.length} result${hits.length === 1 ? '' : 's'}`}
           </div>
 
-          <ul className="divide-y divide-border">
-            {hits.map((r) => {
+          <VirtualList items={hits} rowHeight={84} getKey={(r) => r.entity.core.id} className="min-h-0 flex-1">
+            {(r) => {
               const tool = getToolByEntityType(r.primaryAspectType);
               const ToolIcon = tool?.icon;
               const id = r.entity.core.id;
               const navType = r.primaryAspectType as BaseEntity['type'];
               return (
-                <li key={id}>
                   <button
                     type="button"
                     onClick={() => {
                       eventBus.emit('nav:open-entity', { id, type: navType });
                       eventBus.emit('nav:open-detail-sheet', { id });
                     }}
-                    className="flex w-full items-start gap-3 px-6 py-3 text-left text-sm hover:bg-accent"
+                    className="flex h-full w-full items-start gap-3 overflow-hidden border-b border-border px-6 py-3 text-left text-sm hover:bg-accent"
                   >
                     {tool?.renderSearchResult ? (
                       tool.renderSearchResult(r.entity)
@@ -285,7 +283,7 @@ export function SearchView(): React.ReactElement {
                             )
                           )}
                           {r.tags.length > 0 && (
-                            <span className="mt-1 flex flex-wrap gap-1">
+                            <span className="mt-1 flex gap-1 overflow-hidden">
                               {r.tags.map((t) => (
                                 <span
                                   key={t}
@@ -300,10 +298,9 @@ export function SearchView(): React.ReactElement {
                       </>
                     )}
                   </button>
-                </li>
               );
-            })}
-          </ul>
+            }}
+          </VirtualList>
         </main>
       </div>
     </div>

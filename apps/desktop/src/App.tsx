@@ -49,6 +49,19 @@ export default function App(): React.ReactElement {
     };
   }, [loadWorkspaceTools]);
 
+  // Load the views of the tools in this workspace while there is nothing else to do.
+  useEffect(() => {
+    const load = (): void => {
+      for (const { tool_id } of workspaceTools) getTool(tool_id)?.preload?.();
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(load);
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = setTimeout(load, 1500);
+    return () => clearTimeout(timer);
+  }, [workspaceTools]);
+
   // Map: instanceId -> toolId (for renderedView resolution)
   const instanceMap = useMemo(() => {
     const m = new Map<string, string>();

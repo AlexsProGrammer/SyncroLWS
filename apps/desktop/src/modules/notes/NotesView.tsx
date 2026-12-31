@@ -9,10 +9,10 @@ import {
 } from '@/ui/components/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { eventBus } from '@/core/events';
-import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
+import { useEntityList } from '@/ui/hooks/useEntityList';
+import { VirtualList } from '@/ui/components/VirtualList';
 import {
   createEntity,
-  listByAspect,
   softDeleteEntity,
   type AspectWithCore,
 } from '@/core/entityStore';
@@ -45,7 +45,11 @@ function rowFrom(item: AspectWithCore): NoteListItem {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function NotesView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
-  const [notes, setNotes] = useState<NoteListItem[]>([]);
+  const { items } = useEntityList({ type: 'note', instance: toolInstanceId ?? null });
+  const notes = useMemo(
+    () => [...items].sort((a, b) => b.aspect.updated_at.localeCompare(a.aspect.updated_at)).map(rowFrom),
+    [items],
+  );
   const [activeTag, setActiveTag] = useState<string | null>(null);
 
   const allTags = useMemo(
@@ -56,22 +60,6 @@ export function NotesView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     () => (activeTag ? notes.filter((n) => n.tags.includes(activeTag)) : notes),
     [notes, activeTag],
   );
-
-  const loadNotes = useCallback(async () => {
-    try {
-      const items = await listByAspect('note', { tool_instance_id: toolInstanceId ?? null });
-      items.sort((a, b) => b.aspect.updated_at.localeCompare(a.aspect.updated_at));
-      setNotes(items.map(rowFrom));
-    } catch (err) {
-      console.error('[notes] load failed:', err);
-    }
-  }, [toolInstanceId]);
-
-  useEffect(() => {
-    void loadNotes();
-  }, [loadNotes]);
-
-  useEntityEvents(loadNotes, { aspectType: 'note' });
 
   const openNote = useCallback((id: string): void => {
     eventBus.emit('nav:open-detail-sheet', { id, initialAspectType: 'note' });
@@ -119,7 +107,6 @@ export function NotesView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     }
     try {
       await softDeleteEntity(id);
-      setNotes((prev) => prev.filter((n) => n.id !== id));
     } catch (err) {
       console.error('[notes] delete failed:', err);
     }
@@ -182,8 +169,9 @@ export function NotesView({ toolInstanceId }: { toolInstanceId?: string }): Reac
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto">
-          {filteredNotes.map((note) => (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <VirtualList items={filteredNotes} rowHeight={72} getKey={(n) => n.id} className="min-h-0 flex-1">
+          {(note) => (
             <EntityRowContextMenu
               key={note.id}
               entityId={note.id}
@@ -196,7 +184,7 @@ export function NotesView({ toolInstanceId }: { toolInstanceId?: string }): Reac
               tabIndex={0}
               onClick={() => openNote(note.id)}
               onKeyDown={(e) => e.key === 'Enter' && openNote(note.id)}
-              className="group flex w-full flex-col gap-0.5 border-b border-border/50 px-3 py-2.5 text-left transition-colors hover:bg-accent/50 cursor-pointer"
+              className="group flex h-full w-full flex-col gap-0.5 overflow-hidden border-b border-border/50 px-3 py-2.5 text-left transition-colors hover:bg-accent/50 cursor-pointer"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
@@ -243,7 +231,8 @@ export function NotesView({ toolInstanceId }: { toolInstanceId?: string }): Reac
               </div>
             </div>
             </EntityRowContextMenu>
-          ))}
+          )}
+          </VirtualList>
           {filteredNotes.length === 0 && (
             <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
               <p>{activeTag ? `No notes with #${activeTag}` : 'No notes yet'}</p>

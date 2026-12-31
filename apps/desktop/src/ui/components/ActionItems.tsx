@@ -9,7 +9,7 @@ export function ActionItems({
   item: Item,
 }: {
   entityId: string;
-  item: React.ComponentType<{ onSelect: () => void; children: React.ReactNode }>;
+  item: React.ElementType;
 }): React.ReactElement {
   const [entity, setEntity] = React.useState<HybridEntity | null>(null);
   React.useEffect(() => {

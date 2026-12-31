@@ -16,10 +16,9 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { eventBus } from '@/core/events';
-import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
+import { useEntityList } from '@/ui/hooks/useEntityList';
 import {
   createEntity,
-  listByAspect,
   softDeleteEntity,
   updateAspect,
 } from '@/core/entityStore';
@@ -65,7 +64,7 @@ function dataOf(item: KanbanTaskItem): Partial<TaskAspectData> {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
-  const [tasks, setTasks] = useState<KanbanTaskItem[]>([]);
+  const { items: tasks } = useEntityList({ type: 'task', instance: toolInstanceId ?? null });
   const [columns, setColumns] = useState<KanbanColumn[]>(DEFAULT_COLUMNS);
   const [activeTask, setActiveTask] = useState<KanbanTaskItem | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
@@ -138,21 +137,6 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     return () => eventBus.off('sync:applied', reloadColumns);
   }, [reloadColumns]);
 
-  const loadTasks = useCallback(async () => {
-    try {
-      const items = await listByAspect('task', { tool_instance_id: toolInstanceId ?? null });
-      setTasks(items);
-    } catch (err) {
-      console.error('[tasks] load failed:', err);
-    }
-  }, [toolInstanceId]);
-
-  useEffect(() => {
-    void loadTasks();
-  }, [loadTasks]);
-
-  useEntityEvents(loadTasks, { aspectType: 'task' });
-
   // ── Open detail (shared sheet) ────────────────────────────────────────────
 
   const openDetail = useCallback((id: string) => {
@@ -204,7 +188,6 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
   const deleteTask = useCallback(async (id: string) => {
     try {
       await softDeleteEntity(id);
-      setTasks((prev) => prev.filter((t) => t.core.id !== id));
     } catch (err) {
       console.error('[tasks] delete failed:', err);
     }
@@ -297,15 +280,8 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
       const task = tasks.find((t) => t.core.id === taskId);
       if (!task || dataOf(task).column_id === newColumnId) return;
 
-      // Optimistic update
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.core.id === taskId
-            ? { ...t, aspect: { ...t.aspect, data: { ...t.aspect.data, column_id: newColumnId } } }
-            : t,
-        ),
-      );
-      void updateAspect(task.aspect.id, { data: { column_id: newColumnId } }).catch((err) =>
+      const status = columns.find((c) => c.id === newColumnId)?.status;
+      void updateAspect(task.aspect.id, { data: { column_id: newColumnId, ...(status ? { status } : {}) } }).catch((err) =>
         console.error('[tasks] drag save failed:', err),
       );
     },

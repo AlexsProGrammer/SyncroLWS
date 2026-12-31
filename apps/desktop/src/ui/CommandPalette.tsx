@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Command } from 'cmdk';
 import { Clock, BarChart2, Tag } from 'lucide-react';
 import { eventBus } from '@/core/events';
@@ -6,9 +6,11 @@ import { ftsSearch } from '@/core/db';
 import { Snippet } from '@/ui/components/Snippet';
 import { addDays, startOfLocalDay } from '@/lib/date';
 import { getToolByEntityType, getAllAspectPlugins } from '@/registry/ToolRegistry';
-import { getEntity } from '@/core/entityStore';
+import { getEntities, getEntity } from '@/core/entityStore';
 import type { AspectType, BaseEntity, HybridEntity } from '@syncrohws/shared-types';
 import { getBucketSummary, getProjectTotals } from '@/core/time/metrics';
+
+const SEARCH_DELAY_MS = 150;
 
 interface SearchResult {
   entity: HybridEntity;
@@ -38,11 +40,13 @@ export function CommandPalette(): React.ReactElement {
 
   // Open / close via Event Bus
   useEffect(() => {
-    eventBus.on('nav:open-command-palette', () => setOpen(true));
-    eventBus.on('nav:close-command-palette', () => setOpen(false));
+    const show = (): void => setOpen(true);
+    const hide = (): void => setOpen(false);
+    eventBus.on('nav:open-command-palette', show);
+    eventBus.on('nav:close-command-palette', hide);
     return () => {
-      eventBus.off('nav:open-command-palette', () => setOpen(true));
-      eventBus.off('nav:close-command-palette', () => setOpen(false));
+      eventBus.off('nav:open-command-palette', show);
+      eventBus.off('nav:close-command-palette', hide);
     };
   }, []);
 
@@ -71,7 +75,11 @@ export function CommandPalette(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  /** Only the answer to the newest search is shown. */
+  const latest = useRef(0);
+
   const search = useCallback(async (q: string): Promise<void> => {
+    const seq = ++latest.current;
     const trimmed = q.trim();
     if (!trimmed) {
       setResults([]);
@@ -107,7 +115,7 @@ export function CommandPalette(): React.ReactElement {
               } satisfies AnalyticsCard;
             }),
           ];
-          setAnalyticsCards(cards);
+          if (seq === latest.current) setAnalyticsCards(cards);
         } else {
           const projects = await getProjectTotals(from);
           const totalSec = projects.reduce((s, p) => s + p.total_seconds, 0);
@@ -127,7 +135,7 @@ export function CommandPalette(): React.ReactElement {
               icon: BarChart2,
             } satisfies AnalyticsCard)),
           ];
-          setAnalyticsCards(cards);
+          if (seq === latest.current) setAnalyticsCards(cards);
         }
       } catch (err) {
         console.error('[analytics] query error:', err);
@@ -138,6 +146,7 @@ export function CommandPalette(): React.ReactElement {
     setAnalyticsCards([]);
     try {
       const matches = await ftsSearch(q);
+      if (seq !== latest.current) return;
       if (!matches.length) {
         setResults([]);
         return;
@@ -145,10 +154,9 @@ export function CommandPalette(): React.ReactElement {
       // Phase G.3: hydrate via entityStore and pass the HybridEntity directly
       // to tool helpers — no more synthesized payload shim.
       const snippets = new Map(matches.map((m) => [m.id, m.snippet]));
-      const hydrated = await Promise.all(matches.map((m) => getEntity(m.id)));
-      const mapped: SearchResult[] = hydrated
-        .filter((h): h is NonNullable<typeof h> => h !== null)
-        .map((h) => {
+      const hydrated = await getEntities(matches.map((m) => m.id));
+      if (seq !== latest.current) return;
+      const mapped: SearchResult[] = hydrated.map((h) => {
           const primary = h.aspects[0];
           const aspectType: AspectType | 'general' = primary?.aspect_type ?? 'general';
           const tool = getToolByEntityType(aspectType);
@@ -162,7 +170,6 @@ export function CommandPalette(): React.ReactElement {
             undefined;
           return { entity: h, primaryAspectType: aspectType, title, subtitle, snippet: snippets.get(h.core.id) ?? null };
         });
-      console.log('[fts] results:', mapped);
       setResults(mapped);
     } catch (err) {
       console.error('[fts] search error:', err);
@@ -170,7 +177,8 @@ export function CommandPalette(): React.ReactElement {
   }, []);
 
   useEffect(() => {
-    void search(query);
+    const timer = setTimeout(() => void search(query), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
   }, [query, search]);
 
   if (!open) return <></>;

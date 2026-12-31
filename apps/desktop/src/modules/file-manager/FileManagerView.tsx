@@ -25,6 +25,7 @@ import type { FileAttachmentAspectData } from '@syncrohws/shared-types';
 import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
 import { Input } from '@/ui/components/input';
+import { VirtualList } from '@/ui/components/VirtualList';
 import {
   Dialog,
   DialogContent,
@@ -418,7 +419,7 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
       )}
 
       {/* ── File list ──────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col">
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-16">
             <svg className="h-12 w-12 text-muted-foreground/40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5}>
@@ -429,11 +430,10 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
             </p>
           </div>
         ) : viewMode === 'grid' ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
-            {filtered.map((f) => (
+          <VirtualList key="grid" items={filtered} rowHeight={176} minColumnWidth={160} getKey={(f) => f.entity_id} className="min-h-0 flex-1">
+            {(f) => (
               <div
-                key={f.entity_id}
-                className="group relative flex flex-col items-center gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:border-primary/30 cursor-pointer"
+                className="group relative flex h-[168px] flex-col items-center gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:border-primary/30 cursor-pointer"
                 onClick={() => open(f)}
               >
                 {f.mime_type.startsWith('image/') && f.local_path ? (
@@ -471,14 +471,13 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
                   </svg>
                 </button>
               </div>
-            ))}
-          </div>
+            )}
+          </VirtualList>
         ) : (
-          <div className="flex flex-col gap-1">
-            {filtered.map((f) => (
+          <VirtualList key="list" items={filtered} rowHeight={52} getKey={(f) => f.entity_id} className="min-h-0 flex-1">
+            {(f) => (
               <div
-                key={f.entity_id}
-                className="group flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm transition-colors hover:border-primary/30 cursor-pointer"
+                className="group flex h-12 items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm transition-colors hover:border-primary/30 cursor-pointer"
                 onClick={() => open(f)}
               >
                 <span className="text-lg">{getFileIcon(f.mime_type)}</span>
@@ -509,8 +508,8 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
                   </svg>
                 </button>
               </div>
-            ))}
-          </div>
+            )}
+          </VirtualList>
         )}
       </div>
 
