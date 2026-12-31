@@ -7,35 +7,46 @@ import * as React from 'react';
 import { Button } from './button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './dialog';
 import { getToolInstanceUsage, type ToolInstanceUsage } from '@/core/entityStore';
-import type { AspectType } from '@syncrohws/shared-types';
+import { aspectLabel } from '@/i18n/labels';
 
-const NOUNS: Partial<Record<AspectType, [string, string]>> = {
-  note: ['note', 'notes'],
-  task: ['task', 'tasks'],
-  calendar_event: ['calendar event', 'calendar events'],
-  time_log: ['time entry', 'time entries'],
-  habit: ['habit', 'habits'],
-  bookmark: ['bookmark', 'bookmarks'],
-  file_attachment: ['file', 'files'],
-  canvas_document: ['drawing', 'drawings'],
-  pomodoro_session: ['Pomodoro session', 'Pomodoro sessions'],
-};
-
-function counted(type: string, n: number): string {
-  const [one, many] = NOUNS[type as AspectType] ?? ['entry', 'entries'];
-  return `${n} ${n === 1 ? one : many}`;
+/** "42 tasks", in the language of the app. */
+function counted(type: string, count: number): string {
+  switch (type) {
+    case 'note':
+      return t('{{count}} notes', { count });
+    case 'task':
+      return t('{{count}} tasks', { count });
+    case 'calendar_event':
+      return t('{{count}} calendar events', { count });
+    case 'time_log':
+      return t('{{count}} time entries', { count });
+    case 'habit':
+      return t('{{count}} habits', { count });
+    case 'bookmark':
+      return t('{{count}} bookmarks', { count });
+    case 'file_attachment':
+      return t('{{count}} files', { count });
+    case 'canvas_document':
+      return t('{{count}} drawings', { count });
+    case 'pomodoro_session':
+      return t('{{count}} Pomodoro sessions', { count });
+    default:
+      return t('{{count}} entries', { count });
+  }
 }
 
 /** For example: "This deletes 42 tasks in “Sprint”. 3 of them are also …". */
 export function describeDeletion(usage: ToolInstanceUsage, name: string): string {
-  if (usage.total === 0) return `There are no entries in “${name}”. Nothing else is deleted.`;
+  if (usage.total === 0) return t('There are no entries in “{{name}}”. Nothing else is deleted.', { name });
 
   const parts = Object.entries(usage.byType).map(([type, n]) => counted(type, n));
-  const sentences = [`This deletes ${parts.join(' and ')} in “${name}”.`];
+  const sentences = [t('This deletes {{what}} in “{{name}}”.', { what: parts.join(t(' and ')), name })];
   for (const [type, n] of Object.entries(usage.keptElsewhere)) {
-    const [one, many] = NOUNS[type as AspectType] ?? ['entry', 'entries'];
-    const where = type in usage.byType ? 'on another board' : n === 1 ? `a ${one}` : many;
-    sentences.push(`${n} of them ${n === 1 ? 'is' : 'are'} also ${where} and will stay there.`);
+    sentences.push(
+      type in usage.byType
+        ? t('{{count}} of them are also on another board and will stay there.', { count: n })
+        : t('{{count}} of them are also used as {{kind}} and will stay there.', { count: n, kind: aspectLabel(type) }),
+    );
   }
   return sentences.join(' ');
 }

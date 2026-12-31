@@ -8,7 +8,7 @@ import { isShared } from '@/core/shareLinks';
 import { useProjects } from '@/ui/hooks/useProjects';
 import { cn } from '@/lib/utils';
 
-export const SHARED_TEXT = 'This entry becomes visible to people with the share link.';
+export const SHARED_TEXT = t('This entry becomes visible to people with the share link.');
 
 /** Shown when the chosen project has a share link. */
 export function SharedNotice({ projectId }: { projectId: string | null }): React.ReactElement | null {

@@ -45,7 +45,7 @@ export function ForecastPredictor({
   onAccept,
   onKeyDown,
   disabled = false,
-  placeholder = 'What are you working on?',
+  placeholder = t('What are you working on?'),
   className,
 }: ForecastPredictorProps): React.ReactElement {
   // Suppress the hook while tracking is active to avoid unnecessary DB reads.

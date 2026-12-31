@@ -154,7 +154,7 @@ async function startNow(input: StartTimer): Promise<EntityAspect> {
   if (!workspaceId) throw new Error(t('Open a workspace to track time.'));
 
   const source = input.sourceId ? await getEntity(input.sourceId) : null;
-  const raw = input.title?.trim() || source?.core.title || (input.windowTitle ? `Working on: ${input.windowTitle}` : 'Time log');
+  const raw = input.title?.trim() || source?.core.title || (input.windowTitle ? `Working on: ${input.windowTitle}` : t('Time log'));
   await loadKeywords();
   const parsed = parseTimeLogDescription(raw);
   const toolInstanceId = await resolveToolInstance('time-tracker', input.toolInstanceId);

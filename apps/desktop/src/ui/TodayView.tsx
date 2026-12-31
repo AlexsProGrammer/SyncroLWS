@@ -74,7 +74,7 @@ export function TodayView(): React.ReactElement {
       await creator.create(text.trim(), {});
       setText('');
     } catch (err) {
-      fail('It could not be created', err);
+      fail(t('It could not be created'), err);
     }
   };
 
@@ -120,7 +120,7 @@ export function TodayView(): React.ReactElement {
                           type="checkbox"
                           aria-label={t('Done: {{title}}', { title: item.title })}
                           checked={!!item.done}
-                          onChange={() => void item.toggle!().catch((err) => fail('It could not be changed', err))}
+                          onChange={() => void item.toggle!().catch((err) => fail(t('It could not be changed'), err))}
                         />
                       )}
                       {item.entityId ? (

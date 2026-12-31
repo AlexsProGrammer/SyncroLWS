@@ -434,7 +434,7 @@ function ThemeToggleIcon(): React.ReactElement {
     setTheme(next);
   };
 
-  const label = theme === 'dark' ? 'Dark' : theme === 'light' ? 'Light' : 'System';
+  const label = theme === 'dark' ? t('Dark') : theme === 'light' ? t('Light') : t('System');
 
   return (
     <button

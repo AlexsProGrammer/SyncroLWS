@@ -170,7 +170,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
       const [total] = await db.select<{ n: number }[]>(built.countSql, [...built.params]);
       setCutOff(
         (total?.n ?? 0) > built.limit
-          ? `First ${formatNumber(built.limit)} of ${formatNumber(total!.n)} ${built.mode === 'raw' ? 'rows' : 'groups'}`
+          ? t(built.mode === 'raw' ? 'First {{shown}} of {{total}} rows' : 'First {{shown}} of {{total}} groups', { shown: formatNumber(built.limit), total: formatNumber(total!.n) })
           : null,
       );
 

@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { HybridEntity } from '@syncrohws/shared-types';
 
 function bookmarkData(entity: HybridEntity): Record<string, unknown> {
@@ -8,7 +9,7 @@ function bookmarkData(entity: HybridEntity): Record<string, unknown> {
 export function getEntityTitle(entity: HybridEntity): string {
   if (entity.core.title) return entity.core.title;
   const data = bookmarkData(entity);
-  return (typeof data['url'] === 'string' ? data['url'] : 'Untitled Bookmark');
+  return (typeof data['url'] === 'string' ? data['url'] : t('Untitled Bookmark'));
 }
 
 /** Extract subtitle from a bookmark hybrid entity (URL domain). */

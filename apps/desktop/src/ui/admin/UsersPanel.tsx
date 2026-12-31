@@ -83,7 +83,7 @@ export function UsersPanel(): React.ReactElement {
         org_role: newRole,
         default_password: newDefaultPw,
       });
-      toast({ title: t('User created'), description: `${newEmail} must change password on first login.` });
+      toast({ title: t('User created'), description: t('{{email}} must change password on first login.', { email: newEmail }) });
       setCreateOpen(false);
       setNewEmail('');
       setNewDisplayName('');
@@ -128,7 +128,7 @@ export function UsersPanel(): React.ReactElement {
     setResetting(true);
     try {
       await resetUserPassword(resetTarget.id, resetPw);
-      toast({ title: t('Password reset'), description: `${resetTarget.email} must change password on next login.` });
+      toast({ title: t('Password reset'), description: t('{{email}} must change password on next login.', { email: resetTarget.email }) });
       setResetTarget(null);
       setResetPw('');
     } catch (e) {

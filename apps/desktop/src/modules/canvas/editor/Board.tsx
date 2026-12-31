@@ -100,7 +100,7 @@ async function openBoard(toolInstanceId: string | undefined): Promise<Board> {
     removeShapes: true,
   });
   await ws.batch([writeMeta(marker, new Date().toISOString())]);
-  if (useRows) notify('This drawing was rebuilt. Arrows and images may be missing.');
+  if (useRows) notify(t('This drawing was rebuilt. Arrows and images may be missing.'));
   else if (missingImages > 0) notify(`${missingImages} image(s) could not be converted.`, 'error');
   return { ...board, base: data, snapshot };
 }

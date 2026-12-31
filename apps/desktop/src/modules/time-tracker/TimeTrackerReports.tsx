@@ -94,7 +94,7 @@ function groupByProject(logs: TimeLogItem[]): ProjectBreakdown[] {
   const buckets = new Map<string, number>();
 
   for (const log of logs) {
-    const name = log.payload.project || 'Unassigned';
+    const name = log.payload.project || t('Unassigned');
     const seconds = log.payload.duration_seconds ?? 0;
     buckets.set(name, (buckets.get(name) ?? 0) + seconds);
   }
@@ -165,7 +165,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
 
   const exportCSV = useCallback(() => {
     const currency = usePrefs.getState().currency;
-    const headers = ['Date', 'Start', 'End', 'Duration (h)', 'Description', 'Project', 'Billable', `Rate (${currency}/h)`, `Cost (${currency})`];
+    const headers = [t('Date'), t('Start'), t('End'), t('Duration (h)'), t('Description'), t('Project'), t('Billable'), t('Rate ({{currency}}/h)', { currency }), t('Cost ({{currency}})', { currency })];
     const rows = filteredLogs.map((l) => {
       const p = l.payload;
       const hours = (p.duration_seconds ?? 0) / 3600;
@@ -178,7 +178,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
         hours.toFixed(2),
         `"${p.description.replace(/"/g, '""')}"`,
         `"${p.project.replace(/"/g, '""')}"`,
-        p.billable ? 'Yes' : 'No',
+        p.billable ? t('Yes') : t('No'),
         rate > 0 ? rate.toFixed(2) : '',
         cost,
       ].join(',');
@@ -202,24 +202,24 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
 
     // Title
     doc.setFontSize(16);
-    doc.text('Time Tracking Report', 14, 20);
+    doc.text(t('Time Tracking Report'), 14, 20);
     doc.setFontSize(10);
     doc.text(t('Period: {{period}} | Generated: {{date}}', { period, date: formatDate(new Date()) }), 14, 28);
 
     // Summary
     doc.setFontSize(12);
-    doc.text('Summary', 14, 40);
+    doc.text(t('Summary'), 14, 40);
     doc.setFontSize(10);
-    doc.text(`Total time: ${formatDuration(stats.totalSeconds)}`, 14, 48);
-    doc.text(`Billable time: ${formatDuration(stats.billableSeconds)}`, 14, 55);
-    doc.text(`Total earnings: ${formatMoney(stats.totalEarnings * 100)}`, 14, 62);
-    doc.text(`Entries: ${stats.entryCount}`, 14, 69);
+    doc.text(t('Total time: {{time}}', { time: formatDuration(stats.totalSeconds) }), 14, 48);
+    doc.text(t('Billable time: {{time}}', { time: formatDuration(stats.billableSeconds) }), 14, 55);
+    doc.text(t('Total earnings: {{amount}}', { amount: formatMoney(stats.totalEarnings * 100) }), 14, 62);
+    doc.text(t('Entries: {{n}}', { n: stats.entryCount }), 14, 69);
 
     // Table header
     let y = 82;
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
-    const cols = ['Date', 'Start', 'End', 'Hours', 'Description', 'Project', 'Billable', 'Cost'];
+    const cols = [t('Date'), t('Start'), t('End'), t('Hours'), t('Description'), t('Project'), t('Billable'), t('Cost')];
     const colWidths = [22, 16, 16, 14, 50, 32, 16, 18];
     let x = 14;
     for (let i = 0; i < cols.length; i++) {
@@ -246,7 +246,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
         hours,
         p.description.slice(0, 35),
         p.project.slice(0, 20),
-        p.billable ? 'Yes' : 'No',
+        p.billable ? t('Yes') : t('No'),
         cost,
       ];
       x = 14;
@@ -334,8 +334,8 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
                 tickFormatter={(v: number) => `${v}h`}
               />
               <RechartsTooltip content={<CustomTooltip />} />
-              <Bar dataKey="totalHours" name="Total" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="billableHours" name="Billable" fill="#22c55e" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="totalHours" name={t('Total')} fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="billableHours" name={t('Billable')} fill="#22c55e" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}

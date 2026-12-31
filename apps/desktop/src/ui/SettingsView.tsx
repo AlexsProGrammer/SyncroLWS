@@ -770,8 +770,7 @@ function SyncStatusPanel(): React.ReactElement | null {
 
   const uploadEverything = async (): Promise<void> => {
     const question =
-      'Upload every entry of this workspace to the server again? ' +
-      'Use this on the device with the most complete data if the server has lost entries.';
+      t('Upload every entry of this workspace to the server again? Use this on the device with the most complete data if the server has lost entries.');
     if (!(await confirmAction({ title: t('Upload everything again?'), description: question, confirm: t('Upload') }))) return;
     void syncEngine.uploadEverythingAgain();
   };
@@ -898,8 +897,7 @@ function BackupSettingsPanel(): React.ReactElement {
 
   const onRestore = async (name: string): Promise<void> => {
     const question =
-      `Restore the backup ${name}? The app restarts and replaces your data with the backup. ` +
-      'The current state is kept as a "before-restore" backup.';
+      t('Restore the backup {{name}}? The app restarts and replaces your data with the backup. The current state is kept as a "before-restore" backup.', { name });
     if (!(await confirmAction({ title: t('Restore backup?'), description: question, confirm: t('Restore'), destructive: true }))) return;
     setBusy(true);
     try {
@@ -1682,7 +1680,7 @@ function SecurityPanel(): React.ReactElement {
       if (newPw !== confirmPw) throw new Error(t('Passwords do not match.'));
       await enable(newPw, enableIdle);
       setNewPw(''); setConfirmPw('');
-      flash('info', 'App lock enabled.');
+      flash('info', t('App lock enabled.'));
     } catch (e) {
       flash('error', e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
@@ -1694,7 +1692,7 @@ function SecurityPanel(): React.ReactElement {
       if (changeNewPw !== changeConfirm) throw new Error(t('New passwords do not match.'));
       await changeLockPw(curPw, changeNewPw);
       setCurPw(''); setChangeNewPw(''); setChangeConfirm('');
-      flash('info', 'App password changed.');
+      flash('info', t('App password changed.'));
     } catch (e) {
       flash('error', e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
@@ -1705,7 +1703,7 @@ function SecurityPanel(): React.ReactElement {
     try {
       await disable(disablePw);
       setDisablePw('');
-      flash('info', 'App lock disabled.');
+      flash('info', t('App lock disabled.'));
     } catch (e) {
       flash('error', e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }

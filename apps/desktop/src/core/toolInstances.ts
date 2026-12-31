@@ -2,6 +2,7 @@
  * Every write to `workspace_tools` (boards, calendars, …). Rows are synced, so
  * they are never removed, only marked as deleted.
  */
+import { toolName } from '@/i18n/labels';
 import { executeWriteAtomic, getCurrentWorkspaceId, getWorkspaceDB, type WorkspaceHandle } from './db';
 import { eventBus } from './events';
 import { assertCanMutate } from './permissions';
@@ -70,13 +71,7 @@ export async function createToolInstance(input: {
   return id;
 }
 
-const DEFAULT_NAMES: Record<string, string> = {
-  'time-tracker': 'Time Tracker',
-  pomodoro: 'Focus Timer',
-  calendar: 'Calendar',
-  tasks: 'Tasks',
-  habits: 'Habits',
-};
+
 
 /**
  * The instance an entry of this tool belongs to: `given`, or the first one, or a
@@ -90,7 +85,7 @@ export async function resolveToolInstance(
   const rows = await listToolRows(toolId, ws);
   if (given && rows.some((r) => r.id === given)) return given;
   if (rows[0]) return rows[0].id;
-  const id = await createToolInstance({ toolId, name: DEFAULT_NAMES[toolId] ?? toolId }, ws);
+  const id = await createToolInstance({ toolId, name: toolName(toolId, toolId) }, ws);
   const workspaceId = ws?.workspaceId ?? getCurrentWorkspaceId() ?? '';
   eventBus.emit('workspace:tool-added', { workspaceId, toolInstanceId: id, toolId });
   return id;

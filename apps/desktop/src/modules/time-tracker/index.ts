@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { eventBus } from '@/core/events';
 import type { HybridEntity } from '@syncrohws/shared-types';
@@ -10,7 +11,7 @@ function timeLogData(entity: HybridEntity): Record<string, unknown> {
 export function getEntityTitle(entity: HybridEntity): string {
   if (entity.core.title) return entity.core.title;
   const data = timeLogData(entity);
-  return (typeof data['description'] === 'string' && data['description']) || 'Time Log';
+  return (typeof data['description'] === 'string' && data['description']) || t('Time Log');
 }
 
 /** Extract subtitle from a time-log hybrid entity. */

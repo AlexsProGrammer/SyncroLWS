@@ -78,7 +78,7 @@ export const capabilities: ToolCapabilities = {
       list: async () => {
         const tree = await loadTree();
         const names = new Map(
-          (await listByAspect('project')).map((r) => [r.core.id, r.core.title || 'Untitled Project']),
+          (await listByAspect('project')).map((r) => [r.core.id, r.core.title || t('Untitled Project')]),
         );
         const totals = new Map<string, number>();
         for (const row of await listByAspect('time_log')) {

@@ -60,9 +60,9 @@ function fmtPct(ratio: number): string {
 }
 
 const BUCKET_LABELS: Record<string, string> = {
-  'bucket:work': 'Work',
-  'bucket:life': 'Life',
-  'bucket:school_uni': 'School / Uni',
+  get 'bucket:work'() { return t('Work'); },
+  get 'bucket:life'() { return t('Life'); },
+  get 'bucket:school_uni'() { return t('School / Uni'); },
 };
 
 const BUCKET_COLORS: Record<string, string> = {

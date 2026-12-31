@@ -7,7 +7,7 @@ function projectData(entity: HybridEntity): Partial<ProjectAspectData> {
 }
 
 export function getEntityTitle(entity: HybridEntity): string {
-  return entity.core.title || 'Untitled Project';
+  return entity.core.title || t('Untitled Project');
 }
 
 export function getEntitySubtitle(entity: HybridEntity): string | undefined {

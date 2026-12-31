@@ -10,7 +10,7 @@ function noteData(entity: HybridEntity): Partial<NoteAspectData> {
 
 /** Extract display title from a note hybrid entity. */
 export function getEntityTitle(entity: HybridEntity): string {
-  return entity.core.title || 'Untitled Note';
+  return entity.core.title || t('Untitled Note');
 }
 
 /** Extract subtitle from a note hybrid entity (first ~80 chars of content). */

@@ -128,7 +128,7 @@ export interface RichTextEditorProps {
 export function RichTextEditor({
   contentJson,
   contentMd,
-  placeholder = 'Start writing…',
+  placeholder = t('Start writing…'),
   readOnly = false,
   className,
   minHeight = 160,

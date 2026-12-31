@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { HybridEntity } from '@syncrohws/shared-types';
 
 function habitData(entity: HybridEntity): Record<string, unknown> {
@@ -6,7 +7,7 @@ function habitData(entity: HybridEntity): Record<string, unknown> {
 
 /** Extract display title from a habit hybrid entity. */
 export function getEntityTitle(entity: HybridEntity): string {
-  return entity.core.title || 'Untitled Habit';
+  return entity.core.title || t('Untitled Habit');
 }
 
 /** Extract subtitle from a habit hybrid entity (frequency + streak). */

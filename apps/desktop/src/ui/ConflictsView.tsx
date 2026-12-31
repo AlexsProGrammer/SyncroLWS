@@ -135,7 +135,7 @@ export function ConflictsView(): React.ReactElement {
           const fields = differences(conflict);
           return (
             <div key={`${conflict.kind}:${conflict.id}`} className="space-y-2 border-t border-border pt-3">
-              <p className="text-sm font-medium">{conflict.title === 'Untitled' ? t('Untitled') : conflict.title}</p>
+              <p className="text-sm font-medium">{conflict.title === t('Untitled') ? t(t('Untitled')) : conflict.title}</p>
               <div className="grid grid-cols-2 gap-2">
                 <Version heading={t('This device')} row={conflict.local} other={conflict.remote} fields={fields} />
                 <Version heading={t('Server')} row={conflict.remote} other={conflict.local} fields={fields} />

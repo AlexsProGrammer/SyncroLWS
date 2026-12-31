@@ -479,7 +479,7 @@ export function AxisConfigurator({
             {/* Categorical mapping editor — shown only when mode is categorical */}
             {s.mode === 'categorical' && (
               <CategoryMappingEditor
-                header={s.colId !== null ? (headers[s.colId] ?? `Column ${s.colId}`) : 'Select a column'}
+                header={s.colId !== null ? (headers[s.colId] ?? t('Column {{id}}', { id: s.colId })) : t('Select a column')}
                 value={s.mappingRules}
                 onChange={(mapping) => updateSeries(i, { mappingRules: mapping })}
               />

@@ -78,8 +78,8 @@ export function LinksPanel({ entityId }: { entityId: string }): React.ReactEleme
 
   return (
     <div className="flex flex-col gap-2">
-      {list('Linked to', links.to)}
-      {list('Linked from', links.from)}
+      {list(t('Linked to'), links.to)}
+      {list(t('Linked from'), links.from)}
       <Button variant="outline" size="sm" className="self-start" onClick={() => setPicking(true)}>
         {t('+ Link')}
       </Button>

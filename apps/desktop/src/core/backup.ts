@@ -132,7 +132,7 @@ export async function listAvailableBackups(): Promise<BackupList> {
 export function restoreBlockedReason(): string | null {
   const { deviceToken, userToken } = useSyncStore.getState();
   if (!deviceToken && !userToken) return null;
-  return 'Restoring is not yet supported for a profile that is connected to a server.';
+  return t('Restoring is not yet supported for a profile that is connected to a server.');
 }
 
 /** Check the backup, then restart the app, which restores it while starting. */

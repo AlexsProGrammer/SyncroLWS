@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { Calendar as CalendarIcon } from 'lucide-react';
 import * as React from 'react';
 import { format } from 'date-fns';
@@ -13,7 +14,7 @@ interface DatePickerProps {
   className?: string;
 }
 
-function DatePicker({ date, onDateChange, placeholder = 'Pick a date', className }: DatePickerProps): React.ReactElement {
+function DatePicker({ date, onDateChange, placeholder = t('Pick a date'), className }: DatePickerProps): React.ReactElement {
   return (
     <Popover>
       <PopoverTrigger asChild>

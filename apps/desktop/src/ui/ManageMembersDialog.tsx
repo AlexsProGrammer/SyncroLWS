@@ -151,7 +151,7 @@ export function ManageMembersDialog({
       toast({
         variant: 'destructive',
         title: t('Sharing failed'),
-        description: `${(err as Error).message} The workspace stays on this device; try again.`,
+        description: t('{{message}} The workspace stays on this device; try again.', { message: (err as Error).message }),
       });
     } finally {
       setBusy(false);
