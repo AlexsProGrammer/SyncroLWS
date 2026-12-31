@@ -34,20 +34,29 @@ import {
   type KanbanFilterState,
   DEFAULT_FILTERS,
 } from './KanbanFilters';
+import {
+  DEFAULT_COLUMNS,
+  loadColumns,
+  moveColumn,
+  newColumn,
+  saveColumns,
+  type KanbanColumn,
+} from './columns';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/ui/components/dialog';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export interface KanbanColumn {
-  id: string;
-  name: string;
-  color: string;
-}
+export type { KanbanColumn };
 
-const DEFAULT_COLUMNS: KanbanColumn[] = [
-  { id: 'todo', name: 'To Do', color: 'border-blue-500/40' },
-  { id: 'in_progress', name: 'In Progress', color: 'border-yellow-500/40' },
-  { id: 'done', name: 'Done', color: 'border-green-500/40' },
-];
+/** Holds tasks whose column no longer exists, so that none is ever hidden. */
+const WITHOUT_COLUMN: KanbanColumn = { id: '__none__', name: 'Without column', color: 'border-red-500/40' };
 
 function dataOf(item: KanbanTaskItem): Partial<TaskAspectData> {
   return item.aspect.data as Partial<TaskAspectData>;
@@ -62,6 +71,8 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [filters, setFilters] = useState<KanbanFilterState>(DEFAULT_FILTERS);
   const [newColName, setNewColName] = useState('');
+  /** The column being deleted, and where its tasks go. */
+  const [deleting, setDeleting] = useState<{ id: string; target: string } | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -114,6 +125,18 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
   }, [tasks, filters]);
 
   // ── Load ──────────────────────────────────────────────────────────────────
+
+  const reloadColumns = useCallback(() => {
+    void loadColumns(toolInstanceId)
+      .then(setColumns)
+      .catch((err) => console.error('[tasks] columns load failed:', err));
+  }, [toolInstanceId]);
+
+  useEffect(() => {
+    reloadColumns();
+    eventBus.on('sync:applied', reloadColumns);
+    return () => eventBus.off('sync:applied', reloadColumns);
+  }, [reloadColumns]);
 
   const loadTasks = useCallback(async () => {
     try {
@@ -189,32 +212,58 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
 
   // ── Columns ──────────────────────────────────────────────────────────────
 
+  const changeColumns = useCallback(
+    async (next: KanbanColumn[]) => {
+      setColumns(next);
+      if (!toolInstanceId) return;
+      try {
+        await saveColumns(toolInstanceId, next);
+      } catch (err) {
+        console.error('[tasks] columns save failed:', err);
+        reloadColumns();
+      }
+    },
+    [toolInstanceId, reloadColumns],
+  );
+
   const addColumn = useCallback(() => {
     const name = newColName.trim();
     if (!name) return;
-    const id = name.toLowerCase().replace(/\s+/g, '_');
-    if (columns.some((c) => c.id === id)) return;
-    setColumns((prev) => [...prev, { id, name, color: 'border-muted-foreground/40' }]);
+    void changeColumns([...columns, newColumn(name)]);
     setNewColName('');
-  }, [newColName, columns]);
+  }, [newColName, columns, changeColumns]);
 
-  const removeColumn = useCallback(
-    async (colId: string) => {
-      if (columns.length <= 1) return;
-      const firstCol = columns.find((c) => c.id !== colId);
-      if (!firstCol) return;
-      setColumns((prev) => prev.filter((c) => c.id !== colId));
-      // Reassign tasks in the deleted column
-      const toReassign = tasks.filter((t) => dataOf(t).column_id === colId);
-      for (const t of toReassign) {
+  const renameColumn = useCallback(
+    (id: string, name: string) => {
+      void changeColumns(columns.map((c) => (c.id === id ? { ...c, name } : c)));
+    },
+    [columns, changeColumns],
+  );
+
+  const deleteColumn = useCallback(
+    async (colId: string, target: string) => {
+      setDeleting(null);
+      // Tasks first: if one fails, it stays visible under "Without column".
+      for (const t of tasks.filter((t) => dataOf(t).column_id === colId)) {
         try {
-          await updateAspect(t.aspect.id, { data: { column_id: firstCol.id } });
+          await updateAspect(t.aspect.id, { data: { column_id: target } });
         } catch (err) {
           console.error('[tasks] column reassign failed:', err);
         }
       }
+      await changeColumns(columns.filter((c) => c.id !== colId));
     },
-    [columns, tasks],
+    [columns, tasks, changeColumns],
+  );
+
+  const askDelete = useCallback(
+    (colId: string) => {
+      const target = columns.find((c) => c.id !== colId);
+      if (!target) return;
+      if (!tasks.some((t) => dataOf(t).column_id === colId)) void deleteColumn(colId, target.id);
+      else setDeleting({ id: colId, target: target.id });
+    },
+    [columns, tasks, deleteColumn],
   );
 
   // ── Drag ─────────────────────────────────────────────────────────────────
@@ -242,7 +291,8 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
         const overTask = tasks.find((t) => t.core.id === over.id);
         if (overTask) newColumnId = dataOf(overTask).column_id;
       }
-      if (!newColumnId) return;
+      // Only real columns are a target.
+      if (!newColumnId || !columns.some((c) => c.id === newColumnId)) return;
 
       const task = tasks.find((t) => t.core.id === taskId);
       if (!task || dataOf(task).column_id === newColumnId) return;
@@ -264,9 +314,14 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
 
   const tasksByColumn = useCallback(
     (colId: string): KanbanTaskItem[] =>
-      filteredTasks.filter((t) => (dataOf(t).column_id ?? 'todo') === colId),
-    [filteredTasks],
+      filteredTasks.filter((t) => {
+        const id = dataOf(t).column_id ?? 'todo';
+        return colId === WITHOUT_COLUMN.id ? !columns.some((c) => c.id === id) : id === colId;
+      }),
+    [filteredTasks, columns],
   );
+  const shownColumns =
+    tasksByColumn(WITHOUT_COLUMN.id).length > 0 ? [WITHOUT_COLUMN, ...columns] : columns;
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden p-4">
@@ -302,13 +357,16 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
         onDragEnd={onDragEnd}
       >
         <div className="flex flex-1 gap-4 overflow-x-auto pb-2">
-          {columns.map((col) => (
+          {shownColumns.map((col) => (
             <KanbanColumnView
               key={col.id}
               column={col}
               tasks={tasksByColumn(col.id)}
+              editable={col.id !== WITHOUT_COLUMN.id}
               canRemove={columns.length > 1}
-              onRemove={() => void removeColumn(col.id)}
+              onRemove={() => askDelete(col.id)}
+              onRename={(name) => renameColumn(col.id, name)}
+              onMove={(by) => void changeColumns(moveColumn(columns, col.id, by))}
               onOpenTask={openDetail}
               onDeleteTask={deleteTask}
             />
@@ -336,6 +394,39 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
 
         <DragOverlay>{activeTask ? <KanbanCard item={activeTask} isOverlay /> : null}</DragOverlay>
       </DndContext>
+
+      <Dialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete column</DialogTitle>
+            <DialogDescription>Where should its tasks go?</DialogDescription>
+          </DialogHeader>
+          <select
+            className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+            value={deleting?.target ?? ''}
+            onChange={(e) => setDeleting((d) => d && { ...d, target: e.target.value })}
+          >
+            {columns
+              .filter((c) => c.id !== deleting?.id)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+          </select>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeleting(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleting && void deleteColumn(deleting.id, deleting.target)}
+            >
+              Delete column
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -345,8 +436,11 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
 interface KanbanColumnViewProps {
   column: KanbanColumn;
   tasks: KanbanTaskItem[];
+  editable: boolean;
   canRemove: boolean;
   onRemove: () => void;
+  onRename: (name: string) => void;
+  onMove: (by: -1 | 1) => void;
   onOpenTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
 }
@@ -354,12 +448,21 @@ interface KanbanColumnViewProps {
 function KanbanColumnView({
   column,
   tasks,
+  editable,
   canRemove,
   onRemove,
+  onRename,
+  onMove,
   onOpenTask,
   onDeleteTask,
 }: KanbanColumnViewProps): React.ReactElement {
-  const { setNodeRef, isOver } = useDroppable({ id: column.id });
+  const { setNodeRef, isOver } = useDroppable({ id: column.id, disabled: !editable });
+  const [name, setName] = useState<string | null>(null);
+
+  const commit = (): void => {
+    if (name?.trim() && name.trim() !== column.name) onRename(name.trim());
+    setName(null);
+  };
 
   return (
     <div
@@ -371,12 +474,42 @@ function KanbanColumnView({
       )}
     >
       <div className="mb-2 flex items-center justify-between px-1">
-        <h3 className="text-sm font-semibold text-foreground">{column.name}</h3>
+        {name === null ? (
+          <h3
+            className="text-sm font-semibold text-foreground"
+            onDoubleClick={() => editable && setName(column.name)}
+            title={editable ? 'Double-click to rename' : undefined}
+          >
+            {column.name}
+          </h3>
+        ) : (
+          <Input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commit();
+              if (e.key === 'Escape') setName(null);
+            }}
+            className="h-7 w-40 text-sm"
+          />
+        )}
         <div className="flex items-center gap-1">
           <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
             {tasks.length}
           </span>
-          {canRemove && (
+          {editable && (
+            <>
+              <button onClick={() => onMove(-1)} className="px-1 text-muted-foreground hover:text-foreground" title="Move left">
+                ‹
+              </button>
+              <button onClick={() => onMove(1)} className="px-1 text-muted-foreground hover:text-foreground" title="Move right">
+                ›
+              </button>
+            </>
+          )}
+          {editable && canRemove && (
             <button
               onClick={onRemove}
               className="text-muted-foreground hover:text-red-400 transition-colors"
