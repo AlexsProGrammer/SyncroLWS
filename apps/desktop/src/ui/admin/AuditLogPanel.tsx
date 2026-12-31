@@ -44,6 +44,10 @@ const ACTION_OPTIONS = [
   'entity.delete',
   'share_link.create',
   'share_link.revoke',
+  'device.pair',
+  'device.revoke',
+  'user.export',
+  'user.delete',
 ];
 
 interface Props {
@@ -80,6 +84,7 @@ export function AuditLogPanel({
   const [filterSince, setFilterSince] = useState<string>('');
   const [filterUntil, setFilterUntil] = useState<string>('');
   const [limit, setLimit] = useState<number>(100);
+  const [hasMore, setHasMore] = useState(false);
 
   // Load user list once if admin (for actor filter dropdown).
   useEffect(() => {
@@ -87,7 +92,8 @@ export function AuditLogPanel({
     void listUsers().then(setUsers).catch(() => { /* not admin, ignore */ });
   }, [orgRole, allowUserFilter, hideUserFilter]);
 
-  const load = useCallback(async () => {
+  /** Without `beforeId` the list starts over; with it, the next page is added. */
+  const load = useCallback(async (beforeId?: string) => {
     setLoading(true);
     setError(null);
     try {
@@ -98,8 +104,10 @@ export function AuditLogPanel({
       if (filterAction) q.action = filterAction;
       if (filterSince) q.since = new Date(filterSince).toISOString();
       if (filterUntil) q.until = new Date(filterUntil).toISOString();
+      if (beforeId) q.before_id = beforeId;
       const data = await listAudit(q);
-      setRows(data);
+      setRows((current) => (beforeId ? [...current, ...data] : data));
+      setHasMore(data.length === limit);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -264,6 +272,16 @@ export function AuditLogPanel({
           </tbody>
         </table>
       </div>
+      {hasMore ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={loading}
+          onClick={() => void load(rows[rows.length - 1]?.id)}
+        >
+          Load more
+        </Button>
+      ) : null}
     </section>
   );
 }

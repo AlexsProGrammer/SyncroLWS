@@ -31,6 +31,7 @@ import {
   setUserDisabled,
   updateUser,
 } from '@/core/admin';
+import { MIN_PASSWORD_LENGTH } from '@/core/auth';
 import { useSyncStore } from '@/store/syncStore';
 
 function formatDate(iso: string | null): string {
@@ -75,8 +76,8 @@ export function UsersPanel(): React.ReactElement {
   useEffect(() => { void refresh(); }, [refresh]);
 
   const handleCreate = async (): Promise<void> => {
-    if (!newEmail.trim() || !newDisplayName.trim() || newDefaultPw.length < 8) {
-      toast({ title: 'Missing fields', description: 'Email, name, and 8+ char password are required.', variant: 'destructive' });
+    if (!newEmail.trim() || !newDisplayName.trim() || newDefaultPw.length < MIN_PASSWORD_LENGTH) {
+      toast({ title: 'Missing fields', description: `Email, name, and a password of at least ${MIN_PASSWORD_LENGTH} characters are required.`, variant: 'destructive' });
       return;
     }
     setCreating(true);
@@ -125,8 +126,8 @@ export function UsersPanel(): React.ReactElement {
 
   const handleResetSubmit = async (): Promise<void> => {
     if (!resetTarget) return;
-    if (resetPw.length < 8) {
-      toast({ title: 'Password too short', description: 'Minimum 8 characters.', variant: 'destructive' });
+    if (resetPw.length < MIN_PASSWORD_LENGTH) {
+      toast({ title: 'Password too short', description: `Minimum ${MIN_PASSWORD_LENGTH} characters.`, variant: 'destructive' });
       return;
     }
     setResetting(true);

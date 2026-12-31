@@ -6,7 +6,7 @@
  *     password login. They carry the user's `org_role` (`admin`|`member`)
  *     and a `scope` (`full` for normal use, `pw_change_only` when the user
  *     must change their password before continuing).
- *   - Device JWTs (kind=`device`) are long-lived (default 1y) and minted
+ *   - Device JWTs (kind=`device`) live 90 days by default, are renewed while in use and minted
  *     by an admin via `auth.devices.pair`. They authenticate sync traffic
  *     for a specific (user, profile) pair.
  *   - Share JWTs (kind=`share`) — Phase M. Reserved here.
@@ -34,7 +34,9 @@ export interface UserJwtPayload {
   org_role: OrgRole;
   /** `pw_change_only` tokens may invoke ONLY auth.changePassword. */
   scope: UserTokenScope;
-  /** Random per-token id for future revocation lists. */
+  /** Must match `users.token_version`. */
+  tv: number;
+  /** Random per-token id. */
   jti: string;
 }
 
@@ -45,6 +47,9 @@ export interface DeviceJwtPayload {
   /** users.id (UUID) of the user the device belongs to */
   user_id: string;
   profile_id: string;
+  jti: string;
+  /** Set by `jsonwebtoken`. */
+  iat?: number;
 }
 
 export interface ShareJwtPayload {
@@ -74,6 +79,9 @@ export type AuthContext =
 
 const BCRYPT_ROUNDS = 12;
 
+/** For new passwords; existing shorter ones keep working. */
+export const MIN_PASSWORD_LENGTH = 10;
+
 export async function hashPassword(plain: string): Promise<string> {
   return bcrypt.hash(plain, BCRYPT_ROUNDS);
 }
@@ -88,12 +96,14 @@ export function signUserToken(
   userId: string,
   orgRole: OrgRole,
   scope: UserTokenScope = 'full',
+  tokenVersion = 0,
 ): string {
   const payload: UserJwtPayload = {
     kind: 'user',
     sub: userId,
     org_role: orgRole,
     scope,
+    tv: tokenVersion,
     jti: randomBytes(16).toString('hex'),
   };
   const ttl =
@@ -103,8 +113,12 @@ export function signUserToken(
   return jwt.sign(payload, env.JWT_SECRET, { expiresIn: ttl });
 }
 
-export function signPasswordChangeToken(userId: string, orgRole: OrgRole): string {
-  return signUserToken(userId, orgRole, 'pw_change_only');
+export function signPasswordChangeToken(
+  userId: string,
+  orgRole: OrgRole,
+  tokenVersion = 0,
+): string {
+  return signUserToken(userId, orgRole, 'pw_change_only', tokenVersion);
 }
 
 export function signDeviceToken(deviceId: string, userId: string, profileId: string): string {
@@ -113,6 +127,7 @@ export function signDeviceToken(deviceId: string, userId: string, profileId: str
     sub: deviceId,
     user_id: userId,
     profile_id: profileId,
+    jti: randomBytes(16).toString('hex'),
   };
   return jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.DEVICE_TOKEN_TTL_SECONDS });
 }

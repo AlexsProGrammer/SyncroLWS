@@ -15,7 +15,7 @@ import { Input } from '@/ui/components/input';
 import { Button } from '@/ui/components/button';
 import { useSyncStore } from '@/store/syncStore';
 import { useProfileStore } from '@/store/profileStore';
-import { login, changePassword, logout } from '@/core/auth';
+import { login, changePassword, logout, MIN_PASSWORD_LENGTH } from '@/core/auth';
 
 // ── EnterpriseLoginDialog ────────────────────────────────────────────────────
 
@@ -125,6 +125,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [signOutOthers, setSignOutOthers] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -133,6 +134,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setSignOutOthers(true);
       setError(null);
     }
   }, [open]);
@@ -144,7 +146,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
       if (newPassword !== confirmPassword) {
         throw new Error('New passwords do not match.');
       }
-      await changePassword(currentPassword, newPassword);
+      await changePassword(currentPassword, newPassword, signOutOthers);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Password change failed.');
@@ -195,7 +197,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">At least 8 characters.</p>
+            <p className="text-xs text-muted-foreground">At least {MIN_PASSWORD_LENGTH} characters.</p>
           </div>
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground">Confirm new password</label>
@@ -206,6 +208,14 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
               onChange={(e) => setConfirmPassword(e.target.value)}
             />
           </div>
+          <label className="flex items-center gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={signOutOthers}
+              onChange={(e) => setSignOutOthers(e.target.checked)}
+            />
+            Sign out all other devices
+          </label>
           {error && <p className="text-sm font-medium text-red-500">{error}</p>}
           <Button
             type="submit"

@@ -11,9 +11,6 @@ import { useEffect, useMemo, useState } from 'react';
 interface ShareInfo {
   id: string;
   label: string;
-  profile_id: string;
-  workspace_id: string;
-  parent_entity_id: string | null;
   can_upload: boolean;
   can_submit: boolean;
   expires_at: string | null;
@@ -337,8 +334,8 @@ function CalendarList({ data }: { data: PortalData }): JSX.Element {
   if (calAspects.length === 0) return <Empty label="No events shared." />;
   const coreById = new Map(data.cores.map((c) => [c.id, c]));
   const sorted = calAspects.slice().sort((a, b) => {
-    const aStart = (a.data['start_at'] as string) || '';
-    const bStart = (b.data['start_at'] as string) || '';
+    const aStart = (a.data['start'] as string) || '';
+    const bStart = (b.data['start'] as string) || '';
     return aStart.localeCompare(bStart);
   });
   return (
@@ -347,8 +344,8 @@ function CalendarList({ data }: { data: PortalData }): JSX.Element {
       <ul style={S.list}>
         {sorted.map((a) => {
           const core = coreById.get(a.entity_id);
-          const start = (a.data['start_at'] as string) ?? '';
-          const end = (a.data['end_at'] as string) ?? '';
+          const start = (a.data['start'] as string) ?? '';
+          const end = (a.data['end'] as string) ?? '';
           return (
             <li key={a.id} style={S.row}>
               <div style={S.rowDate}>{start.slice(0, 16).replace('T', ' ')}</div>

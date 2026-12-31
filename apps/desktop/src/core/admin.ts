@@ -42,6 +42,8 @@ export interface AuditQuery {
   since?: string;
   until?: string;
   limit?: number;
+  /** Next page: id of the last row already loaded. */
+  before_id?: string;
 }
 
 // ── tRPC plumbing ────────────────────────────────────────────────────────────

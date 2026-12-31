@@ -1,6 +1,6 @@
 [package]
 name = "syncrohws"
-version = "0.5.0"
+version = "0.6.0"
 description = "SyncroLWS — offline-first business management system"
 authors = ["AlexsProGrammer"]
 license = "MIT"

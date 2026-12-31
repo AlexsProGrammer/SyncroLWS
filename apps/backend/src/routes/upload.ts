@@ -1,36 +1,15 @@
-import type { Request, Response, NextFunction } from 'express';
+import type { Request, Response } from 'express';
 import { Router } from 'express';
 import multer from 'multer';
 import { createHash } from 'crypto';
 import path from 'path';
 import fse from 'fs-extra';
 import { z } from 'zod';
-import { Client as MinioClient } from 'minio';
-import { eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
-import { db } from '../db/client';
-import { files } from '../db/schema';
-import { env } from '../config/env';
+import type { AuthContext } from '@syncrohws/shared-types';
 import { t, protectedProcedure } from '../trpc';
-
-// ── MinIO client ──────────────────────────────────────────────────────────────
-const minioUrl = new URL(env.MINIO_URL);
-const minio = new MinioClient({
-  endPoint: minioUrl.hostname,
-  port: parseInt(minioUrl.port) || (minioUrl.protocol === 'https:' ? 443 : 9000),
-  useSSL: minioUrl.protocol === 'https:',
-  accessKey: env.MINIO_ACCESS_KEY,
-  secretKey: env.MINIO_SECRET_KEY,
-});
-
-const BUCKET = env.MINIO_BUCKET;
-
-async function ensureBucket(): Promise<void> {
-  const exists = await minio.bucketExists(BUCKET);
-  if (!exists) await minio.makeBucket(BUCKET);
-}
-
-ensureBucket().catch(console.error);
+import { fileHolder, releaseFile, storeFile } from '../files';
+import { asyncHandler } from '../http';
 
 // ── multer v2 (memory storage so we can hash before writing) ──────────────────
 const upload = multer({
@@ -41,101 +20,37 @@ const upload = multer({
 // ── Router ────────────────────────────────────────────────────────────────────
 export const uploadRouter = Router();
 
+/** Optional `workspace_id`: a multipart field on upload, a query parameter on delete. */
+const workspaceSchema = z.string().min(1).max(120).optional();
+
 uploadRouter.post(
   '/',
   upload.single('file'),
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      if (!req.file) {
-        res.status(400).json({ error: 'No file provided.' });
-        return;
-      }
-
-      // 1. Compute SHA-256 hash of raw bytes
-      const hash = createHash('sha256').update(req.file.buffer).digest('hex');
-      const objectKey = `files/${hash}`;
-
-      // 2. Check DB for existing reference
-      const existing = await db
-        .select()
-        .from(files)
-        .where(eq(files.hash, hash))
-        .limit(1);
-
-      if (existing[0]) {
-        // Deduplication hit — increment reference count only
-        await db
-          .update(files)
-          .set({ reference_count: existing[0].reference_count + 1 })
-          .where(eq(files.hash, hash));
-
-        res.json({
-          hash,
-          minio_path: existing[0].minio_path,
-          deduplicated: true,
-          reference_count: existing[0].reference_count + 1,
-        });
-        return;
-      }
-
-      // 3. New file — upload to MinIO
-      await minio.putObject(
-        BUCKET,
-        objectKey,
-        req.file.buffer,
-        req.file.size,
-        { 'Content-Type': req.file.mimetype },
-      );
-
-      // 4. Insert into DB with reference_count = 1
-      const minioPath = `${BUCKET}/${objectKey}`;
-      await db.insert(files).values({
-        hash,
-        minio_path: minioPath,
-        mime_type: req.file.mimetype,
-        size_bytes: req.file.size,
-        reference_count: 1,
-      });
-
-      res.status(201).json({ hash, minio_path: minioPath, deduplicated: false, reference_count: 1 });
-    } catch (err) {
-      next(err);
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) {
+      res.status(400).json({ error: 'No file provided.' });
+      return;
     }
-  },
+    const workspaceId = workspaceSchema.parse(req.body?.workspace_id);
+    const holder = await fileHolder(req.auth!, workspaceId);
+    const hash = createHash('sha256').update(req.file.buffer).digest('hex');
+    const result = await storeFile(holder, hash, req.file.buffer, req.file.mimetype);
+    res.status(result.deduplicated ? 200 : 201).json(result);
+  }),
 );
 
-/** Decrement reference count. Physically deletes when count reaches 0. */
+/** Removes the caller's reference; the content is deleted later if unused. */
 uploadRouter.delete(
   '/:hash',
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { hash } = req.params as { hash: string };
-      const rows = await db.select().from(files).where(eq(files.hash, hash)).limit(1);
-
-      if (!rows[0]) {
-        res.status(404).json({ error: 'File not found.' });
-        return;
-      }
-
-      const newCount = rows[0].reference_count - 1;
-
-      if (newCount <= 0) {
-        // Physically remove from MinIO and DB
-        const objectKey = `files/${hash}`;
-        await minio.removeObject(BUCKET, objectKey);
-        await db.delete(files).where(eq(files.hash, hash));
-        res.json({ hash, deleted: true, reference_count: 0 });
-      } else {
-        await db
-          .update(files)
-          .set({ reference_count: newCount })
-          .where(eq(files.hash, hash));
-        res.json({ hash, deleted: false, reference_count: newCount });
-      }
-    } catch (err) {
-      next(err);
+  asyncHandler(async (req: Request, res: Response) => {
+    const hash = String(req.params['hash']);
+    const workspaceId = workspaceSchema.parse(req.query['workspace_id']);
+    if (!(await releaseFile(req.auth!, workspaceId, hash))) {
+      res.status(404).json({ error: 'File not found.' });
+      return;
     }
-  },
+    res.json({ hash, deleted: true, reference_count: 0 });
+  }),
 );
 
 // ── Chunked upload tRPC procedures (Phase 4) ──────────────────────────────────
@@ -155,34 +70,48 @@ const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
 interface ChunkMeta {
   total_size: number;
+  received_size: number;
   mime_type: string;
   chunk_count: number;
   received_indices: Set<number>;
 }
 
-/** In-process registry of in-flight chunked uploads keyed by content hash. */
+/** In-flight chunked uploads, keyed by caller and content hash. */
 const chunkStore = new Map<string, ChunkMeta>();
 
-function stagingFilePath(hash: string): string {
-  return path.join(STAGING_DIR, hash);
+/**
+ * One upload per caller and content. Without the caller in the key, anyone who
+ * knows a hash could overwrite or finish someone else's upload.
+ */
+function uploadKey(auth: AuthContext, hash: string): string {
+  const caller = auth.kind === 'device' ? auth.deviceId : auth.kind === 'user' ? auth.userId : '';
+  return `${caller}_${hash}`;
 }
+
+function stagingFilePath(key: string): string {
+  return path.join(STAGING_DIR, key);
+}
+
+const hashSchema = z.string().regex(SHA256_HEX_RE, 'hash must be a valid SHA-256 hex string');
 
 // ── Step 4.1 / 4.2 — upload.initChunked ──────────────────────────────────────
 const initChunkedProcedure = protectedProcedure
   .input(
     z.object({
-      hash: z.string().regex(SHA256_HEX_RE, 'hash must be a valid SHA-256 hex string'),
+      hash: hashSchema,
       total_size: z.number().int().positive(),
       mime_type: z.string().min(1),
       chunk_count: z.number().int().positive(),
     }),
   )
-  .mutation(async ({ input }) => {
+  .mutation(async ({ ctx, input }) => {
+    const key = uploadKey(ctx.auth, input.hash);
     await fse.ensureDir(STAGING_DIR);
-    // Remove any stale staging file from a previous failed attempt (DSGVO sweep).
-    await fse.remove(stagingFilePath(input.hash));
-    chunkStore.set(input.hash, {
+    // Remove any stale staging file from a previous failed attempt.
+    await fse.remove(stagingFilePath(key));
+    chunkStore.set(key, {
       total_size: input.total_size,
+      received_size: 0,
       mime_type: input.mime_type,
       chunk_count: input.chunk_count,
       received_indices: new Set(),
@@ -194,14 +123,15 @@ const initChunkedProcedure = protectedProcedure
 const pushChunkProcedure = protectedProcedure
   .input(
     z.object({
-      hash: z.string().regex(SHA256_HEX_RE, 'hash must be a valid SHA-256 hex string'),
+      hash: hashSchema,
       chunk_index: z.number().int().min(0),
       /** Base64-encoded binary payload for this chunk. */
       data: z.string().min(1),
     }),
   )
-  .mutation(async ({ input }) => {
-    const meta = chunkStore.get(input.hash);
+  .mutation(async ({ ctx, input }) => {
+    const key = uploadKey(ctx.auth, input.hash);
+    const meta = chunkStore.get(key);
     if (!meta) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
@@ -215,100 +145,51 @@ const pushChunkProcedure = protectedProcedure
       });
     }
     const bytes = Buffer.from(input.data, 'base64');
-    // Append binary block onto the staging file for this upload.
-    await fse.appendFile(stagingFilePath(input.hash), bytes);
+    if (meta.received_size + bytes.length > meta.total_size) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'More data than declared.' });
+    }
+    meta.received_size += bytes.length;
+    await fse.appendFile(stagingFilePath(key), bytes);
     meta.received_indices.add(input.chunk_index);
     return { chunk_index: input.chunk_index, received: true };
   });
 
 // ── Step 4.1 / 4.4 — upload.finalizeChunked ──────────────────────────────────
 const finalizeChunkedProcedure = protectedProcedure
-  .input(
-    z.object({
-      hash: z.string().regex(SHA256_HEX_RE, 'hash must be a valid SHA-256 hex string'),
-    }),
-  )
-  .mutation(async ({ input }) => {
-    const meta = chunkStore.get(input.hash);
+  .input(z.object({ hash: hashSchema, workspace_id: z.string().min(1).max(120).optional() }))
+  .mutation(async ({ ctx, input }) => {
+    const key = uploadKey(ctx.auth, input.hash);
+    const meta = chunkStore.get(key);
     if (!meta) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Upload session not found.',
-      });
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'Upload session not found.' });
     }
+    const holder = await fileHolder(ctx.auth, input.workspace_id);
+    const filePath = stagingFilePath(key);
 
-    const filePath = stagingFilePath(input.hash);
-
-    // Read the assembled staging file.
     let fileBuffer: Buffer;
     try {
       fileBuffer = await fse.readFile(filePath);
     } catch {
-      chunkStore.delete(input.hash);
+      chunkStore.delete(key);
       throw new TRPCError({
         code: 'INTERNAL_SERVER_ERROR',
         message: 'Staging file missing — upload may be incomplete.',
       });
     }
 
-    // Step 4.4 — Verify SHA-256 signature using Node's native crypto module.
-    const computedHash = createHash('sha256').update(fileBuffer).digest('hex');
-    if (computedHash !== input.hash) {
-      // DSGVO: discard corrupted data immediately on mismatch.
+    if (createHash('sha256').update(fileBuffer).digest('hex') !== input.hash) {
       await fse.remove(filePath);
-      chunkStore.delete(input.hash);
+      chunkStore.delete(key);
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: 'SHA-256 signature mismatch — assembled file is corrupt.',
       });
     }
 
-    const objectKey = `files/${input.hash}`;
-    const minioPath = `${BUCKET}/${objectKey}`;
-
-    // Check deduplication — avoid re-uploading an already-stored artifact.
-    const existing = await db
-      .select()
-      .from(files)
-      .where(eq(files.hash, input.hash))
-      .limit(1);
-
-    let deduplicated: boolean;
-    let reference_count: number;
-
-    if (existing[0]) {
-      // Deduplication hit: increment reference_count, skip MinIO upload.
-      deduplicated = true;
-      reference_count = existing[0].reference_count + 1;
-      await db
-        .update(files)
-        .set({ reference_count })
-        .where(eq(files.hash, input.hash));
-    } else {
-      // New artifact: push binary into MinIO bucket, then record in DB.
-      await minio.putObject(
-        BUCKET,
-        objectKey,
-        fileBuffer,
-        fileBuffer.length,
-        { 'Content-Type': meta.mime_type },
-      );
-      await db.insert(files).values({
-        hash: input.hash,
-        minio_path: minioPath,
-        mime_type: meta.mime_type,
-        size_bytes: fileBuffer.length,
-        reference_count: 1,
-      });
-      deduplicated = false;
-      reference_count = 1;
-    }
-
-    // DSGVO: sweep staging file from disk immediately after successful finalization.
+    const result = await storeFile(holder, input.hash, fileBuffer, meta.mime_type);
     await fse.remove(filePath);
-    chunkStore.delete(input.hash);
-
-    return { hash: input.hash, minio_path: minioPath, deduplicated, reference_count };
+    chunkStore.delete(key);
+    return result;
   });
 
 // ── tRPC router export ────────────────────────────────────────────────────────

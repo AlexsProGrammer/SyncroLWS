@@ -10,6 +10,7 @@
  */
 
 import { readFile } from '@tauri-apps/plugin-fs';
+import { getCurrentWorkspaceId } from './db';
 import { useSyncStore } from '../store/syncStore';
 import { useProfileStore } from '../store/profileStore';
 
@@ -140,6 +141,6 @@ export async function uploadFileChunked(params: {
     serverUrl,
     token,
     'upload.finalizeChunked',
-    { hash: params.hash },
+    { hash: params.hash, workspace_id: getCurrentWorkspaceId() ?? undefined },
   );
 }

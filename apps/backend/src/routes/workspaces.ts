@@ -18,9 +18,18 @@
  */
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { db } from '../db/client';
-import { users, workspaces, workspaceMembers } from '../db/schema';
+import {
+  baseEntities,
+  devices,
+  entityAspects,
+  entityRelations,
+  tombstones,
+  users,
+  workspaces,
+  workspaceMembers,
+} from '../db/schema';
 import { t, protectedProcedure } from '../trpc';
 import { record } from '../audit';
 
@@ -159,6 +168,39 @@ const members = protectedProcedure
     }));
   });
 
+/**
+ * A workspace id may already be in use without a `workspaces` row: personal
+ * devices sync under their own ids. Creating it must not hand those rows to
+ * someone else. Rows tagged 'enterprise' can only stem from an org admin.
+ */
+async function holdsForeignRows(
+  workspaceId: string,
+  userId: string,
+  isAdmin: boolean,
+): Promise<boolean> {
+  const own = await db
+    .select({ profile_id: devices.profile_id })
+    .from(devices)
+    .where(eq(devices.user_id, userId));
+  const allowed = own.map((d) => d.profile_id);
+  if (isAdmin) allowed.push('enterprise');
+
+  for (const table of [baseEntities, entityAspects, entityRelations, tombstones]) {
+    const rows = await db
+      .select({ profile_id: table.profile_id })
+      .from(table)
+      .where(
+        and(
+          eq(table.workspace_id, workspaceId),
+          allowed.length > 0 ? notInArray(table.profile_id, allowed) : undefined,
+        ),
+      )
+      .limit(1);
+    if (rows.length > 0) return true;
+  }
+  return false;
+}
+
 // ── create ──────────────────────────────────────────────────────────────────
 
 const create = protectedProcedure
@@ -171,13 +213,13 @@ const create = protectedProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const { userId } = requireUser(ctx);
+    const { userId, orgRole } = requireUser(ctx);
     const existing = await db
       .select({ id: workspaces.id })
       .from(workspaces)
       .where(eq(workspaces.id, input.id))
       .limit(1);
-    if (existing[0]) {
+    if (existing[0] || (await holdsForeignRows(input.id, userId, orgRole === 'admin'))) {
       throw new TRPCError({ code: 'CONFLICT', message: 'Workspace id already exists.' });
     }
     await db.insert(workspaces).values({

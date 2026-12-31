@@ -13,6 +13,9 @@ import { useProfileStore } from '@/store/profileStore';
 import { eventBus } from '@/core/events';
 import { getServerUrlError } from '@/core/serverUrl';
 
+/** Must match the server's minimum for new passwords. */
+export const MIN_PASSWORD_LENGTH = 10;
+
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export interface LoginResult {
@@ -158,12 +161,13 @@ export async function login(
 export async function changePassword(
   currentPassword: string,
   newPassword: string,
+  signOutOtherDevices = true,
 ): Promise<void> {
   const { syncUrl, userToken } = useSyncStore.getState();
   if (!syncUrl) throw new Error('Server URL not configured.');
   if (!userToken) throw new Error('Not signed in.');
-  if (newPassword.length < 8) {
-    throw new Error('New password must be at least 8 characters.');
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`New password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
 
   const data = await postAuthed<{
@@ -171,6 +175,8 @@ export async function changePassword(
   }>(syncUrl, 'auth.changePassword', userToken, {
     currentPassword,
     newPassword,
+    signOutOtherDevices,
+    keepDeviceId: useSyncStore.getState().deviceId || undefined,
   });
 
   if (!data?.token) throw new Error('Malformed change-password response.');

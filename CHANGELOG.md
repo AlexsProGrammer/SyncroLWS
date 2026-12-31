@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.6.0] — 2026-12-31
+
+Server security (plan 03): users can only reach their own data, and the server can be run on the internet.
+
+> **Before upgrading the server** (details in [docs/server.md](docs/server.md)):
+> - Back up the database.
+> - Rebuild the image (`docker compose up -d --build`). Pulling the code alone is not enough:
+>   the development setup reloads mounted sources, which now need a new package and migration.
+> - **Every user is signed out once.**
+> - Check your existing share links once and revoke the ones you do not know.
+
+> **Desktop apps:** update them. Older versions keep syncing, but cannot renew their device
+> token and need to be paired again after 90 days. A `DEVICE_TOKEN_TTL_SECONDS` in your `.env`
+> still overrides the new default.
+
+### Security
+
+- Sync can no longer change, delete or restore rows of another user, device or workspace, or link to their entries. Refused rows are reported without a reason and logged.
+- Devices can only write into a team workspace if their user may edit it. Creating a workspace cannot take over the ID of a personal one.
+- Share links can only be created, listed and revoked for your own profile (devices) or workspaces you own (users).
+- Logins are limited to 10 attempts per 15 minutes per IP address and per email. Unknown accounts take as long as known ones.
+- Changing or resetting a password and disabling a user end their sessions. Devices of disabled users are refused. Device tokens last 90 days and are renewed while in use.
+- New passwords need at least 10 characters; existing ones keep working.
+- Files belong to whoever uploaded them: others cannot remove them, learn that they exist, or publish them through a share link. Chunked uploads of different callers are kept apart.
+- The client portal sends only listed fields. By default it shows no time entries, habits, bookmarks, comments, assignees, rates or window titles. Uploads and submissions are limited per link.
+- Security headers, CORS limited to the desktop app (plus `CORS_ORIGINS`), and no internal details in error messages.
+
+### Added
+
+- Production setup: `docker-compose.prod.yml`, a multi-stage image running built code as a normal user, and a refusal to start with example secrets.
+- `/ready`, clean shutdown, and 503 answers instead of a crash while the database is down.
+- Audit log: cleanup after `AUDIT_RETENTION_DAYS` (180), IP addresses shortened after 7 days, “Load more”, and entries for share links.
+- Export and deletion of a user's data (`user-data` command), and [docs/privacy.md](docs/privacy.md).
+- “Sign out all other devices” when changing the password.
+
+### Fixed
+
+- The portal is part of the server image, and its calendar shows event times.
+- Downloads in the portal go through the server, so MinIO needs no public port.
+
+### Known limitations
+
+- Org admins still have access to all workspaces for sync (needed for their first login), but not for share links.
+- The desktop app does not yet register team workspaces on the server, so team users cannot create share links from it unless the workspace exists there.
+- Login limits are kept in memory and reset when the server restarts.
+
 ## [0.5.0] — 2026-12-31
 
 Data protection (plan 02): no restart, click or crash should destroy data.

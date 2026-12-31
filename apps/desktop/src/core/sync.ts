@@ -159,6 +159,46 @@ async function trpcMutation<T>(
   return json.result.data;
 }
 
+// ── device token renewal ─────────────────────────────────────────────────────
+
+/** Device tokens live 90 days; replace them well before that. */
+const RENEW_AFTER_SECONDS = 30 * 24 * 60 * 60;
+
+function tokenAgeSeconds(token: string): number {
+  try {
+    const payload = token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/');
+    const { iat } = JSON.parse(atob(payload)) as { iat?: number };
+    return iat ? Date.now() / 1000 - iat : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Returns the token to use for this cycle. Never throws: the old one still works. */
+async function renewDeviceToken(serverUrl: string, token: string): Promise<string> {
+  const store = useSyncStore.getState();
+  if (token !== store.deviceToken || tokenAgeSeconds(token) < RENEW_AFTER_SECONDS) return token;
+  try {
+    const renewed = await trpcMutation<{ token: string }>(
+      serverUrl,
+      token,
+      'auth.devices.renew',
+      {},
+    );
+    store.setPairing({
+      token: renewed.token,
+      deviceId: store.deviceId,
+      deviceName: store.deviceName,
+      profileId: store.profileId,
+    });
+    return renewed.token;
+  } catch (err) {
+    // For example a server older than this app.
+    console.warn('[sync] could not renew the device token:', err);
+    return token;
+  }
+}
+
 // ── sync_state cursor helpers ────────────────────────────────────────────────
 
 async function readCursor(serverUrl: string): Promise<number> {
@@ -504,7 +544,7 @@ async function applyPushResult(result: SyncPushResult): Promise<void> {
 
 async function runSyncCycle(): Promise<void> {
   const state = useSyncStore.getState();
-  const token = activeBearerToken();
+  let token = activeBearerToken();
   if (!state.isSyncActive || !token || !state.syncUrl) return;
   if (state.mustChangePassword || state.readonly) return;
   if (state.inFlight) return;
@@ -515,6 +555,8 @@ async function runSyncCycle(): Promise<void> {
   state.setStatus({ inFlight: true });
   eventBus.emit('sync:start', undefined);
   try {
+    token = await renewDeviceToken(state.syncUrl, token);
+
     // ── PULL ────────────────────────────────────────────────────────────
     let cursor = await readCursor(state.syncUrl);
     for (let safety = 0; safety < 20; safety += 1) {
@@ -540,6 +582,7 @@ async function runSyncCycle(): Promise<void> {
     // so nothing is lost.
     let totalPushed = 0;
     let pushFailed = false;
+    let rejected = 0;
     for (let i = 0; i < 10; i += 1) {
       const batch = await collectPushBatch();
       const totalDirty =
@@ -574,6 +617,8 @@ async function runSyncCycle(): Promise<void> {
       }
 
       await applyPushResult(push);
+      // Rows the server does not let this account write. They stay local.
+      rejected = push.rejected?.length ?? 0;
       totalPushed += push.accepted.length;
       // Reset sliding backoff after any successful push batch.
       pushBackoffMs = 0;
@@ -592,15 +637,20 @@ async function runSyncCycle(): Promise<void> {
       throw new Error('sync.push failed — dirty rows preserved for next cycle.');
     }
 
+    const rejectionMessage =
+      rejected > 0
+        ? `The server refused ${rejected} change(s): they belong to another account or workspace.`
+        : null;
+
     const pending = await countPending();
     state.setStatus({
       inFlight: false,
       lastPulledAt: new Date().toISOString(),
       lastPushedAt: totalPushed > 0 ? new Date().toISOString() : state.lastPushedAt,
       pendingChanges: pending,
-      lastError: null,
+      lastError: rejectionMessage,
     });
-    await writeCursor(state.syncUrl, { last_error: null });
+    await writeCursor(state.syncUrl, { last_error: rejectionMessage });
     eventBus.emit('sync:complete', { synced_at: new Date().toISOString() });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

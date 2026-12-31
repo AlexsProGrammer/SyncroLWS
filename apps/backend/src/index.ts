@@ -5,13 +5,34 @@ import { env } from './config/env';
 import { app, appRouter } from './app';
 import { bootstrapAdmin } from './bootstrap';
 import { runMigrations } from './db/migrate';
+import { pool } from './db/client';
+import { ensureBucket } from './storage';
+import { startMaintenance } from './maintenance';
+import type { Server } from 'node:http';
+
+function shutDownOn(signal: NodeJS.Signals, server: Server, stopJobs: () => void): void {
+  process.once(signal, () => {
+    console.log(`[backend] ${signal}: finishing running requests`);
+    stopJobs();
+    // Docker kills after 10 s; give up a little earlier.
+    setTimeout(() => process.exit(1), 9_000).unref();
+    server.close(() => {
+      void pool.end().finally(() => process.exit(0));
+    });
+    server.closeIdleConnections();
+  });
+}
 
 runMigrations(env.DATABASE_URL)
   .then(bootstrapAdmin)
   .then(() => {
-    app.listen(env.PORT, () => {
+    ensureBucket().catch((err) => console.error('[storage] not reachable:', err.message));
+    const server = app.listen(env.PORT, () => {
       console.log(`[backend] Listening on http://localhost:${env.PORT}`);
     });
+    const stopJobs = startMaintenance();
+    shutDownOn('SIGTERM', server, stopJobs);
+    shutDownOn('SIGINT', server, stopJobs);
   })
   .catch((err) => {
     console.error('[backend] Startup failed:', err);

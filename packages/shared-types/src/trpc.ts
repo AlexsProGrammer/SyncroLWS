@@ -40,6 +40,8 @@ export interface TRPCContext {
   auth: AuthContext;
   /** Phase R — best-effort source IP for audit trail. */
   ipAddr?: string;
+  /** Hash of the bearer token, needed to renew a device token. */
+  tokenHash?: string;
 }
 
 // ── Sync wire types (Phase I) ────────────────────────────────────────────────
@@ -144,5 +146,11 @@ export const SyncPushConflictSchema = z.object({
 export const SyncPushResultSchema = z.object({
   accepted: z.array(SyncPushAckSchema),
   conflicts: z.array(SyncPushConflictSchema),
+  /** Rows the caller may not write. Not sent by servers before 0.6.0. */
+  rejected: z
+    .array(
+      z.object({ kind: z.enum(['core', 'aspect', 'relation', 'delete']), id: z.string().uuid() }),
+    )
+    .optional(),
 });
 export type SyncPushResult = z.infer<typeof SyncPushResultSchema>;

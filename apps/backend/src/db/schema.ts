@@ -125,9 +125,24 @@ export const files = pgTable('files', {
   minio_path: text('minio_path').notNull(),
   mime_type: text('mime_type').notNull().default('application/octet-stream'),
   size_bytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+  /** Unused since `file_refs`; kept because migrations are additive. */
   reference_count: integer('reference_count').notNull().default(1),
+  orphaned_at: timestamp('orphaned_at', { withTimezone: true }),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ── file_refs (who holds which file) ────────────────────────────────────────
+// `workspace_id` is '' for uploads by older clients that did not send one.
+export const fileRefs = pgTable(
+  'file_refs',
+  {
+    hash: text('hash').notNull(),
+    workspace_id: text('workspace_id').notNull(),
+    profile_id: text('profile_id').notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.hash, t.workspace_id, t.profile_id] }) }),
+);
 
 // ── users / devices / share_links (Phase P — multi-user) ────────────────────
 // Phase P replaces the single-row `owner` table with a real `users` table.
@@ -145,6 +160,8 @@ export const users = pgTable(
     must_change_password: boolean('must_change_password').notNull().default(false),
     disabled_at: timestamp('disabled_at', { withTimezone: true }),
     created_by: uuid('created_by'),
+    /** Part of every user token; raising it signs the user out everywhere. */
+    token_version: integer('token_version').notNull().default(0),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -161,6 +178,8 @@ export const devices = pgTable(
     name: text('name').notNull(),
     profile_id: text('profile_id').notNull(),
     token_hash: text('token_hash').notNull(),
+    /** Still accepted after a renewal, until the new token is first used. */
+    previous_token_hash: text('previous_token_hash'),
     last_seen_at: timestamp('last_seen_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     revoked_at: timestamp('revoked_at', { withTimezone: true }),
@@ -190,6 +209,11 @@ export const shareLinks = pgTable(
     expires_at: timestamp('expires_at', { withTimezone: true }),
     revoked_at: timestamp('revoked_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    created_by_user_id: uuid('created_by_user_id'),
+    created_by_device_id: uuid('created_by_device_id'),
+    submission_count: integer('submission_count').notNull().default(0),
+    upload_count: integer('upload_count').notNull().default(0),
+    upload_bytes: bigint('upload_bytes', { mode: 'number' }).notNull().default(0),
   },
   (t) => ({
     parentIdx: index('share_links_parent_idx').on(t.parent_entity_id),
@@ -286,6 +310,7 @@ export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type DeviceRow = typeof devices.$inferSelect;
 export type NewDeviceRow = typeof devices.$inferInsert;
+export type FileRefRow = typeof fileRefs.$inferSelect;
 export type ShareLinkRow = typeof shareLinks.$inferSelect;
 export type WorkspaceRow = typeof workspaces.$inferSelect;
 export type NewWorkspaceRow = typeof workspaces.$inferInsert;
