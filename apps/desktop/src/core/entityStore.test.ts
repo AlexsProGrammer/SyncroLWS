@@ -181,3 +181,17 @@ describe('tool instance data', () => {
     expect((await ws.store.getEntity(ids.both))?.aspects).toHaveLength(1);
   });
 });
+
+describe('wiki links', () => {
+  it('resolves all names with one query', async () => {
+    const { db, store } = await openWorkspace();
+    const make = (title: string) => store.createEntity({ core: { title } });
+    const from = await make('from');
+    await make('Alpha');
+    await make('Beta');
+    const select = vi.spyOn(db, 'select');
+    const result = await store.reconcileWikiLinks(from.core.id, '[[alpha]] [[BETA]] [[gamma]]');
+    expect(result).toEqual({ added: 2, removed: 0, unresolved: ['gamma'] });
+    expect(select.mock.calls.filter(([sql]) => String(sql).includes('LOWER(title)'))).toHaveLength(1);
+  });
+});

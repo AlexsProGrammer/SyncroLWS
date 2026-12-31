@@ -139,7 +139,7 @@ export function AuditLogPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `audit-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `audit-${new Date().toISOString().slice(0, 10)}.csv`; // utc-date-ok: file name
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

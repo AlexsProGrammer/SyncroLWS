@@ -3,7 +3,10 @@
  *
  * Uses recharts for charting and jspdf for PDF generation (all local, zero CDN).
  */
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import { listByAspect } from '@/core/entityStore';
+import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
+import { addDays, startOfLocalDay } from '@/lib/date';
 import {
   BarChart,
   Bar,
@@ -18,8 +21,7 @@ import {
 } from 'recharts';
 import { jsPDF } from 'jspdf';
 import { Button } from '@/ui/components/button';
-import type { TimeLogItem } from './TimeTrackerView';
-import { formatDuration } from './TimeTrackerView';
+import { formatDuration, toItem, type TimeLogItem } from './timeLog';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -102,33 +104,31 @@ function groupByProject(logs: TimeLogItem[]): ProjectBreakdown[] {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-interface TimeTrackerReportsProps {
-  logs: TimeLogItem[];
-}
+/** Days each view covers, today included. */
+const PERIOD_DAYS: Record<Period, number> = { daily: 14, weekly: 12 * 7, monthly: 365 };
 
-export function TimeTrackerReports({ logs }: TimeTrackerReportsProps): React.ReactElement {
+export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
   const [period, setPeriod] = useState<Period>('daily');
+  const [filteredLogs, setLogs] = useState<TimeLogItem[]>([]);
 
-  // Filter logs to recent range based on period
-  const filteredLogs = useMemo(() => {
-    const now = Date.now();
-    const msInDay = 86400000;
-    let cutoff: number;
-
-    switch (period) {
-      case 'daily':
-        cutoff = now - 14 * msInDay; // Last 14 days
-        break;
-      case 'weekly':
-        cutoff = now - 12 * 7 * msInDay; // Last 12 weeks
-        break;
-      case 'monthly':
-        cutoff = now - 365 * msInDay; // Last 12 months
-        break;
+  // Reports, PDF and CSV read the whole period, never the list on screen.
+  const load = useCallback(async () => {
+    try {
+      const rows = await listByAspect('time_log', {
+        tool_instance_id: toolInstanceId ?? null,
+        from: addDays(startOfLocalDay(), 1 - PERIOD_DAYS[period]).toISOString(),
+        orderBy: { field: 'start', direction: 'asc' },
+      });
+      setLogs(rows.map(toItem));
+    } catch (err) {
+      console.error('[time-tracker] report load failed:', err);
     }
+  }, [toolInstanceId, period]);
 
-    return logs.filter((l) => new Date(l.payload.start).getTime() >= cutoff);
-  }, [logs, period]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEntityEvents(load, { aspectType: 'time_log' });
 
   const chartData = useMemo(() => groupByPeriod(filteredLogs, period), [filteredLogs, period]);
   const projectData = useMemo(() => groupByProject(filteredLogs), [filteredLogs]);
@@ -182,7 +182,7 @@ export function TimeTrackerReports({ logs }: TimeTrackerReportsProps): React.Rea
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `time-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `time-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`; // utc-date-ok: file name
     a.click();
     URL.revokeObjectURL(url);
   }, [filteredLogs, period]);
@@ -250,7 +250,7 @@ export function TimeTrackerReports({ logs }: TimeTrackerReportsProps): React.Rea
       y += 5;
     }
 
-    doc.save(`time-report-${period}-${new Date().toISOString().slice(0, 10)}.pdf`);
+    doc.save(`time-report-${period}-${new Date().toISOString().slice(0, 10)}.pdf`); // utc-date-ok: file name
   }, [filteredLogs, period, stats]);
 
   // ── Custom tooltip for recharts ───────────────────────────────────────────

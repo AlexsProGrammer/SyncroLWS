@@ -1,9 +1,8 @@
 /**
- * TimeTrackerView — Hybrid-entity edition.
- * `description` now lives on EntityCore.title; everything else on the time_log aspect.
- * The TimeLogItem shape is preserved for compatibility with reports & manual entry.
+ * TimeTrackerView — the timer (see `timerStore`), the newest logs, manual entry
+ * and reports. `core.title` is the description of a log.
  */
-import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { eventBus } from '@/core/events';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
 import {
@@ -11,8 +10,10 @@ import {
   softDeleteEntity,
   updateAspect,
   updateCore,
-  type AspectWithCore,
 } from '@/core/entityStore';
+import { useTimerStore } from '@/store/timerStore';
+import { startOfLocalDay } from '@/lib/date';
+import { secondsSince, useNow } from '@/lib/useNow';
 import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/ui/components/tabs';
@@ -21,66 +22,15 @@ import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';
 import { ManualEntryForm } from './ManualEntryForm';
 import { TimeTrackerReports } from './TimeTrackerReports';
-import { parseTimeLogDescription } from '../time-intelligence/utils/logParser';
+import { formatDuration, toItem, type TimeLogItem, type TimeLogPayload } from './timeLog';
 import { ForecastPredictor } from '../time-intelligence/components/ForecastPredictor';
 
-// ── Types ─────────────────────────────────────────────────────────────────────
+export { formatDuration };
+export type { TimeLogItem, TimeLogPayload };
 
-/**
- * TimeLogItem — adapter shape that carries both the entity core id and the
- * time_log aspect id, plus a flat payload merging `core.title` (as description)
- * with the aspect's data fields. Kept for compat with reports & manual entry.
- */
-export interface TimeLogPayload {
-  description: string;
-  start: string;
-  end: string | null;
-  duration_seconds: number | null;
-  window_title: string;
-  billable: boolean;
-  hourly_rate_cents: number;
-  project: string;
-  manual: boolean;
-}
-
-export interface TimeLogItem {
-  id: string;          // core entity id
-  aspectId: string;    // aspect id
-  payload: TimeLogPayload;
-  created_at: string;
-  updated_at: string;
-}
-
-function toItem(row: AspectWithCore): TimeLogItem {
-  const d = row.aspect.data as Partial<TimeLogAspectData>;
-  return {
-    id: row.core.id,
-    aspectId: row.aspect.id,
-    payload: {
-      description: row.core.title,
-      start: d.start ?? row.core.created_at,
-      end: d.end ?? null,
-      duration_seconds: d.duration_seconds ?? null,
-      window_title: d.window_title ?? '',
-      billable: d.billable ?? false,
-      hourly_rate_cents: d.hourly_rate_cents ?? 0,
-      project: d.project ?? '',
-      manual: d.manual ?? false,
-    },
-    created_at: row.core.created_at,
-    updated_at: row.core.updated_at,
-  };
-}
+const PAGE = 50;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-export function formatDuration(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${pad(h)}:${pad(m)}:${pad(s)}`;
-}
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -94,29 +44,33 @@ function formatDate(iso: string): string {
 
 export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
   const [currentWindow, setCurrentWindow] = useState<string>('—');
-  const [isTracking, setIsTracking] = useState(false);
-  const [activeCoreId, setActiveCoreId] = useState<string | null>(null);
-  const [activeAspectId, setActiveAspectId] = useState<string | null>(null);
-  const [activeStart, setActiveStart] = useState<Date | null>(null);
   const [activeDesc, setActiveDesc] = useState('');
-  const [elapsed, setElapsed] = useState(0);
   const [logs, setLogs] = useState<TimeLogItem[]>([]);
+  const [shown, setShown] = useState(PAGE);
+  const [hasMore, setHasMore] = useState(false);
+  const [today, setToday] = useState<TimeLogItem[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const running = useTimerStore((s) => s.running);
+  const isTracking = running !== null;
+  const now = useNow(isTracking);
+  const elapsed = running ? secondsSince(running.start, now) : 0;
 
   // ── Load logs ─────────────────────────────────────────────────────────────
 
   const loadLogs = useCallback(async (): Promise<void> => {
     try {
-      const rows = await listByAspect('time_log', { limit: 100, tool_instance_id: toolInstanceId ?? null });
-      const items = rows.map(toItem);
-      // Sort newest first
-      items.sort((a, b) => b.payload.start.localeCompare(a.payload.start));
-      setLogs(items.slice(0, 50));
+      const scope = { tool_instance_id: toolInstanceId ?? null };
+      const newest = { field: 'start', direction: 'desc' } as const;
+      // One more than shown tells whether there is more to scroll to.
+      const rows = await listByAspect('time_log', { ...scope, orderBy: newest, limit: shown + 1 });
+      setHasMore(rows.length > shown);
+      setLogs(rows.slice(0, shown).map(toItem));
+      const todays = await listByAspect('time_log', { ...scope, from: startOfLocalDay().toISOString() });
+      setToday(todays.map(toItem));
     } catch (err) {
       console.error('[time-tracker] load failed:', err);
     }
-  }, [toolInstanceId]);
+  }, [toolInstanceId, shown]);
 
   useEffect(() => {
     void loadLogs();
@@ -136,89 +90,42 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
   // Reload on entity changes
   useEntityEvents(loadLogs, { aspectType: 'time_log' });
 
-  // ── Elapsed timer ─────────────────────────────────────────────────────────
-
-  useEffect(() => {
-    if (isTracking && activeStart) {
-      timerRef.current = setInterval(() => {
-        setElapsed(Math.floor((Date.now() - activeStart.getTime()) / 1000));
-      }, 1000);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
-      setElapsed(0);
+  const onScroll = (e: React.UIEvent<HTMLElement>): void => {
+    const el = e.currentTarget;
+    if (hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
+      setHasMore(false); // until the next load says otherwise
+      setShown((n) => n + PAGE);
     }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isTracking, activeStart]);
+  };
 
-  // ── Start tracking ────────────────────────────────────────────────────────
+  // ── Start and stop ────────────────────────────────────────────────────────
 
   const startTracking = useCallback(async (): Promise<void> => {
-    const now = new Date();
-    const rawDesc = activeDesc.trim() || `Working on: ${currentWindow}`;
-    const parsed = parseTimeLogDescription(rawDesc);
-    const resolvedTitle = parsed.cleanText || rawDesc;
-    const data: TimeLogAspectData = {
-      start: now.toISOString(),
-      end: null,
-      duration_seconds: null,
-      window_title: currentWindow,
-      billable: false,
-      hourly_rate_cents: 0,
-      project: parsed.project,
-      manual: false,
-    };
-
     try {
-      const { createEntity } = await import('@/core/entityStore');
-      const created = await createEntity({
-        core: { title: resolvedTitle, tags: parsed.tags },
-        aspects: [{ aspect_type: 'time_log', data, tool_instance_id: toolInstanceId ?? null }],
+      await useTimerStore.getState().start({
+        title: activeDesc,
+        windowTitle: currentWindow === '—' ? '' : currentWindow,
+        toolInstanceId,
       });
-      const aspect = created.aspects.find((a) => a.aspect_type === 'time_log');
-      if (!aspect) throw new Error('time_log aspect missing after create');
-      setActiveCoreId(created.core.id);
-      setActiveAspectId(aspect.id);
-      setActiveStart(now);
-      setIsTracking(true);
-      eventBus.emit('tracker:start', { description: resolvedTitle });
+      setActiveDesc('');
     } catch (err) {
       console.error('[time-tracker] start failed:', err);
     }
   }, [currentWindow, activeDesc, toolInstanceId]);
 
-  // ── Stop tracking ─────────────────────────────────────────────────────────
-
   const stopTracking = useCallback(async (): Promise<void> => {
-    if (!activeCoreId || !activeAspectId || !activeStart) return;
-
-    const now = new Date();
-    const duration = Math.floor((now.getTime() - activeStart.getTime()) / 1000);
-
     try {
-      await updateAspect(activeAspectId, {
-        data: { end: now.toISOString(), duration_seconds: duration },
-      });
-      eventBus.emit('tracker:stop', { time_log_id: activeCoreId });
+      await useTimerStore.getState().stop();
     } catch (err) {
       console.error('[time-tracker] stop failed:', err);
     }
-
-    setIsTracking(false);
-    setActiveCoreId(null);
-    setActiveAspectId(null);
-    setActiveStart(null);
-    setActiveDesc('');
-    void loadLogs();
-  }, [activeCoreId, activeAspectId, activeStart, loadLogs]);
+  }, []);
 
   // ── Delete log ────────────────────────────────────────────────────────────
 
   const deleteLog = useCallback(async (coreId: string) => {
     try {
       await softDeleteEntity(coreId);
-      setLogs((prev) => prev.filter((l) => l.id !== coreId));
     } catch (err) {
       console.error('[time-tracker] delete failed:', err);
     }
@@ -251,15 +158,13 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
 
   // ── Today stats ───────────────────────────────────────────────────────────
 
-  const todayStats = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const todayLogs = logs.filter((l) => l.payload.start.slice(0, 10) === todayStr);
-    const totalSeconds = todayLogs.reduce((acc, l) => acc + (l.payload.duration_seconds ?? 0), 0);
-    const billableSeconds = todayLogs
+  const todayStats = {
+    count: today.length,
+    totalSeconds: today.reduce((acc, l) => acc + (l.payload.duration_seconds ?? 0), 0),
+    billableSeconds: today
       .filter((l) => l.payload.billable)
-      .reduce((acc, l) => acc + (l.payload.duration_seconds ?? 0), 0);
-    return { count: todayLogs.length, totalSeconds, billableSeconds };
-  }, [logs]);
+      .reduce((acc, l) => acc + (l.payload.duration_seconds ?? 0), 0),
+  };
 
   // ── Open in detail sheet ──────────────────────────────────────────────────
 
@@ -287,7 +192,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
         </div>
 
         {/* ── Timer Tab ──────────────────────────────────────────────── */}
-        <TabsContent value="timer" className="data-[state=active]:flex flex-1 flex-col gap-4 overflow-auto p-4">
+        <TabsContent value="timer" onScroll={onScroll} className="data-[state=active]:flex flex-1 flex-col gap-4 overflow-auto p-4">
           <section className="rounded-lg border border-border bg-card px-4 py-3">
             <p className="mb-1 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
               Active Window
@@ -343,7 +248,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
 
             {isTracking && (
               <p className="mt-2 truncate text-xs text-muted-foreground">
-                Tracking: {activeDesc || currentWindow}
+                Tracking: {running?.title}
               </p>
             )}
           </section>
@@ -379,11 +284,11 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
         </TabsContent>
 
         <TabsContent value="manual" className="data-[state=active]:flex flex-1 flex-col overflow-auto p-4">
-          <ManualEntryForm onSaved={loadLogs} />
+          <ManualEntryForm onSaved={loadLogs} toolInstanceId={toolInstanceId} />
         </TabsContent>
 
         <TabsContent value="reports" className="data-[state=active]:flex flex-1 flex-col overflow-auto p-4">
-          <TimeTrackerReports logs={logs} />
+          <TimeTrackerReports toolInstanceId={toolInstanceId} />
         </TabsContent>
       </Tabs>
     </div>

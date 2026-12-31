@@ -4,18 +4,25 @@
  * Lets users define custom regex criteria and immediately see which life-bucket
  * each sample text maps to. All data stays local (DSGVO compliant).
  */
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { Input } from '@/ui/components/input';
 import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
 import {
   parseTimeLogDescription,
-  setSchoolKeywords,
-  setWorkKeywords,
+  DEFAULT_SCHOOL_KEYWORDS,
+  DEFAULT_WORK_KEYWORDS,
   SCHOOL_KEYWORDS,
   WORK_KEYWORDS,
   type LifeBucket,
 } from '../utils/logParser';
+import {
+  applyRebucket,
+  loadKeywords,
+  planRebucket,
+  saveKeywords,
+  type BucketChange,
+} from '../utils/keywords';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -81,7 +88,7 @@ function SampleResultRow({ sample }: SampleResultRowProps): React.ReactElement {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function LiveRegexTerminal(): React.ReactElement {
+export function LiveRegexTerminal({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
   const [samples, setSamples] = useState<string[]>(DEFAULT_SAMPLES);
   const [newSample, setNewSample] = useState('');
 
@@ -101,33 +108,50 @@ export function LiveRegexTerminal(): React.ReactElement {
     setSamples((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
+  // What "Recalculate" would change, shown before anything is written.
+  const [changes, setChanges] = useState<BucketChange[] | null>(null);
+
+  const show = useCallback((keywords: { school: string[]; work: string[] }) => {
+    setSchoolInput(keywords.school.join(', '));
+    setWorkInput(keywords.work.join(', '));
+    // Force re-render of sample rows by cloning the array
+    setSamples((prev) => [...prev]);
+  }, []);
+
+  useEffect(() => {
+    void loadKeywords().then(show);
+  }, [show]);
+
+  const store = useCallback(
+    async (keywords: { school: string[]; work: string[] }) => {
+      try {
+        await saveKeywords(keywords, toolInstanceId);
+        show(keywords);
+        setKeywordsApplied(true);
+        setTimeout(() => setKeywordsApplied(false), 1500);
+        setChanges(await planRebucket());
+      } catch (err) {
+        console.error('[time-intelligence] saving keywords failed:', err);
+      }
+    },
+    [toolInstanceId, show],
+  );
+
   const applyKeywords = useCallback(() => {
     const parseList = (s: string): string[] =>
       s.split(',').map((kw) => kw.trim().toLowerCase()).filter(Boolean);
-    setSchoolKeywords(parseList(schoolInput));
-    setWorkKeywords(parseList(workInput));
-    setKeywordsApplied(true);
-    // Force re-render of sample rows by cloning the array
-    setSamples((prev) => [...prev]);
-    setTimeout(() => setKeywordsApplied(false), 1500);
-  }, [schoolInput, workInput]);
+    void store({ school: parseList(schoolInput), work: parseList(workInput) });
+  }, [schoolInput, workInput, store]);
 
   const resetKeywords = useCallback(() => {
-    setSchoolKeywords([
-      'lecture', 'study', 'studying', 'assignment', 'homework', 'exam',
-      'uni', 'university', 'seminar', 'tutorial', 'coursework', 'thesis',
-      'dissertation', 'lab', 'practical', 'reading', 'class', 'school', 'uni-exam',
-    ]);
-    setWorkKeywords([
-      'client', 'invoice', 'billable', 'meeting', 'standup', 'sprint',
-      'deploy', 'development', 'dev', 'review', 'consulting', 'contract',
-      'refactor', 'api', 'schema', 'feature', 'bug', 'fix', 'release',
-      'pr', 'pipeline', 'ci', 'cd', 'ticket',
-    ]);
-    setSchoolInput(SCHOOL_KEYWORDS.join(', '));
-    setWorkInput(WORK_KEYWORDS.join(', '));
-    setSamples((prev) => [...prev]);
-  }, []);
+    void store({ school: DEFAULT_SCHOOL_KEYWORDS, work: DEFAULT_WORK_KEYWORDS });
+  }, [store]);
+
+  const recalculate = useCallback(async () => {
+    if (!changes) return;
+    await applyRebucket(changes);
+    setChanges(null);
+  }, [changes]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -190,7 +214,27 @@ export function LiveRegexTerminal(): React.ReactElement {
             <Button size="sm" variant="outline" onClick={resetKeywords} className="h-7 text-xs">
               Reset Defaults
             </Button>
+            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void planRebucket().then(setChanges)}>
+              Recalculate existing entries
+            </Button>
           </div>
+          {changes && (
+            <div className="mt-2 flex items-center gap-2 text-xs">
+              <span>
+                {changes.length === 0
+                  ? 'No entry would change.'
+                  : `${changes.length} ${changes.length === 1 ? 'entry' : 'entries'} would get another category.`}
+              </span>
+              {changes.length > 0 && (
+                <Button size="sm" className="h-7 text-xs" onClick={() => void recalculate()}>
+                  Change {changes.length}
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setChanges(null)}>
+                Close
+              </Button>
+            </div>
+          )}
         </div>
       </section>
 

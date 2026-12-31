@@ -23,8 +23,30 @@ export interface RawRow {
  * and the JS preprocessing pipeline.
  */
 export type QueryDescriptor =
-  | { mode: 'aggregated'; sql: string; params: [string] }
-  | { mode: 'raw';        sql: string; params: [string] };
+  | { mode: 'aggregated'; sql: string; countSql: string; limit: number; params: [string] }
+  | { mode: 'raw';        sql: string; countSql: string; limit: number; params: [string] };
+
+export const MAX_ROWS = 10_000;
+export const MAX_GROUPS = 500;
+
+/** Numbers by value, before everything else; the rest as text. */
+function orderBy(x: string): string {
+  const numeric = `(${x} GLOB '*[0-9]*' AND ${x} NOT GLOB '*[^0-9.eE+-]*')`;
+  return `ORDER BY NOT ${numeric}, CASE WHEN ${numeric} THEN CAST(${x} AS REAL) END, ${x}`;
+}
+
+/** The same order for keys grouped in JavaScript. */
+function compareX(a: string, b: string): number {
+  const [na, nb] = [Number(a), Number(b)];
+  if (a.trim() && b.trim() && Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+  return a.localeCompare(b, undefined, { numeric: true });
+}
+
+/** How many rows or groups there are without the limit. */
+function countQuery(x: string, what: string): string {
+  return `SELECT COUNT(${what}) AS n FROM analytics_raw_records
+    WHERE dataset_id = ? AND ${x} IS NOT NULL AND ${x} != ''`;
+}
 
 /**
  * Unified data point consumed by recharts `ComposedChart`.
@@ -137,11 +159,11 @@ export function buildAggregationQuery(
       'WHERE dataset_id = ?',
       `  AND ${xExpr} IS NOT NULL`,
       `  AND ${xExpr} != ''`,
-      `ORDER BY ${xExpr}`,
-      'LIMIT 10000',
+      orderBy(xExpr),
+      `LIMIT ${MAX_ROWS}`,
     ].join('\n');
 
-    return { mode: 'raw', sql, params: [datasetId] };
+    return { mode: 'raw', sql, countSql: countQuery(xExpr, '*'), limit: MAX_ROWS, params: [datasetId] };
   }
 
   // Standard aggregated path — let SQLite handle grouping.
@@ -164,11 +186,12 @@ export function buildAggregationQuery(
     `  AND ${xExpr} IS NOT NULL`,
     `  AND ${xExpr} != ''`,
     `GROUP BY ${xExpr}`,
-    `ORDER BY ${xExpr}`,
-    'LIMIT 500',
+    orderBy(xExpr),
+    `LIMIT ${MAX_GROUPS}`,
   ].join('\n');
 
-  return { mode: 'aggregated', sql, params: [datasetId] };
+  const countSql = countQuery(xExpr, `DISTINCT ${xExpr}`);
+  return { mode: 'aggregated', sql, countSql, limit: MAX_GROUPS, params: [datasetId] };
 }
 
 // ── Data mapping ───────────────────────────────────────────────────────────────
@@ -371,7 +394,7 @@ export function applyLocalPreprocessing(
       const tb = sortKeyMap.get(b.x as string);
       if (ta !== undefined && tb !== undefined) return ta - tb;
     }
-    return (a.x as string).localeCompare(b.x as string);
+    return compareX(a.x as string, b.x as string);
   });
 
   return points;

@@ -1,6 +1,6 @@
 {
   "name": "desktop",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "build": "npx tauri build",
     "vite:dev": "vite",
     "vite:build": "tsc && vite build && node ../../scripts/third-party-licences.mjs dist",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit && node ../../scripts/check-dates.mjs src",
     "tauri": "npx tauri",
     "test": "vitest run",
     "check:external": "node ../../scripts/check-external.mjs dist"

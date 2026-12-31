@@ -4,6 +4,7 @@ import type { HabitAspectData } from '@syncrohws/shared-types';
 import { Input } from '@/ui/components/input';
 import { Switch } from '@/ui/components/switch';
 import { Button } from '@/ui/components/button';
+import { periodKey } from './period';
 import {
   Select,
   SelectContent,
@@ -14,14 +15,16 @@ import {
 
 export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps): React.ReactElement {
   const data = aspect.data as Partial<HabitAspectData>;
-  const today = new Date().toISOString().slice(0, 10);
-  const completedToday = (data.completions ?? {})[today] ?? 0;
+  const frequency = data.frequency ?? 'daily';
+  // The same key as the list view: the day, or for a weekly habit its Monday.
+  const key = periodKey(frequency);
+  const completedToday = (data.completions ?? {})[key] ?? 0;
   const target = data.target_count ?? 1;
 
   function bumpToday(delta: number): void {
     const next = Math.max(0, completedToday + delta);
-    const completions = { ...(data.completions ?? {}), [today]: next };
-    if (next === 0) delete completions[today];
+    const completions = { ...(data.completions ?? {}), [key]: next };
+    if (next === 0) delete completions[key];
     onChange({ completions });
   }
 
@@ -54,7 +57,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
 
       <div className="rounded-md border border-border p-3 flex items-center justify-between">
         <div>
-          <div className="text-sm font-medium">Today</div>
+          <div className="text-sm font-medium">{frequency === 'daily' ? 'Today' : 'This week'}</div>
           <div className="text-xs text-muted-foreground">{completedToday} / {target}</div>
         </div>
         <div className="flex items-center gap-1">

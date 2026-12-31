@@ -351,6 +351,15 @@ function TaskBoard({ data }: { data: PortalData }): JSX.Element {
   );
 }
 
+/** A plain end date is exclusive: show the day before, or nothing for one day. */
+function lastShownEnd(start: string, end: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) return end.slice(0, 16).replace('T', ' ');
+  const day = new Date(`${end}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  const last = day.toISOString().slice(0, 10);
+  return last > start ? last : '';
+}
+
 function CalendarList({ data }: { data: PortalData }): JSX.Element {
   const calAspects = data.aspects.filter((a) => a.aspect_type === 'calendar_event');
   if (calAspects.length === 0) return <Empty label="No events shared." />;
@@ -368,12 +377,13 @@ function CalendarList({ data }: { data: PortalData }): JSX.Element {
           const core = coreById.get(a.entity_id);
           const start = (a.data['start'] as string) ?? '';
           const end = (a.data['end'] as string) ?? '';
+          const until = lastShownEnd(start, end);
           return (
             <li key={a.id} style={S.row}>
               <div style={S.rowDate}>{start.slice(0, 16).replace('T', ' ')}</div>
               <div>
                 <div style={{ fontWeight: 600 }}>{core?.title || 'Untitled'}</div>
-                {end && <div style={S.muted}>until {end.slice(0, 16).replace('T', ' ')}</div>}
+                {until && <div style={S.muted}>until {until}</div>}
               </div>
             </li>
           );

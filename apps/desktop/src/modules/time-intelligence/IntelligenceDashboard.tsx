@@ -152,7 +152,7 @@ const MILESTONE_POLL_MS = 5 * 60 * 1000;
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function IntelligenceDashboardView({ toolInstanceId: _ }: ToolViewProps): React.ReactElement {
+export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): React.ReactElement {
   const [stats, setStats] = useState<TimeWindowStats | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -253,7 +253,7 @@ export function IntelligenceDashboardView({ toolInstanceId: _ }: ToolViewProps):
       '4w Avg (h)': secsToHours(w.rolling_4w_avg_seconds),
     }));
 
-  const hasData = stats && stats.dailyProfiles.length > 0;
+  const hasData = stats?.dailyProfiles.some((d) => d.total_seconds > 0) ?? false;
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -339,7 +339,7 @@ export function IntelligenceDashboardView({ toolInstanceId: _ }: ToolViewProps):
               </div>
 
               {/* Daily trend */}
-              {dailyChartData.length > 0 && (
+              {hasData && (
                 <section>
                   <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
                     Daily Trend — last 30 days
@@ -503,7 +503,7 @@ export function IntelligenceDashboardView({ toolInstanceId: _ }: ToolViewProps):
 
           {stats && (
             <>
-              {weeklyChartData.length > 0 && (
+              {hasData && (
                 <section>
                   <p className="mb-2 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
                     Weekly Velocity — last 12 weeks
@@ -559,7 +559,7 @@ export function IntelligenceDashboardView({ toolInstanceId: _ }: ToolViewProps):
                 </section>
               )}
 
-              {weeklyChartData.length === 0 && stats.tagConcentration.length === 0 && (
+              {!hasData && stats.tagConcentration.length === 0 && (
                 <div className="flex flex-1 items-center justify-center py-16 text-center text-sm text-muted-foreground">
                   No pattern data yet.
                 </div>
@@ -653,7 +653,7 @@ export function IntelligenceDashboardView({ toolInstanceId: _ }: ToolViewProps):
           value="regex"
           className="data-[state=active]:flex flex-1 min-h-0 flex-col overflow-auto p-4"
         >
-          <LiveRegexTerminal />
+          <LiveRegexTerminal toolInstanceId={toolInstanceId} />
         </TabsContent>
       </Tabs>
     </div>

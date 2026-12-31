@@ -26,10 +26,19 @@ import type {
   TaskAspectData,
   TimeLogAspectData,
 } from '@syncrohws/shared-types';
+import { toEventTimes, toStored, type EventTimes } from './eventData';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type ViewMode = 'dayGridMonth' | 'timeGridWeek' | 'timeGridDay' | 'listWeek';
+
+function showError(title: string, err: unknown): void {
+  eventBus.emit('notification:show', {
+    title,
+    body: err instanceof Error ? err.message : String(err),
+    type: 'error',
+  });
+}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -115,14 +124,10 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
   const fcEvents: EventInput[] = useMemo(() => {
     const calEvents: EventInput[] = events.map((e) => {
       const data = e.aspect.data as Partial<CalendarEventAspectData>;
-      const start = data.start ?? new Date().toISOString();
-      const end = data.end ?? start;
       const base: EventInput = {
         id: e.core.id,
         title: e.core.title,
-        start,
-        end,
-        allDay: data.all_day ?? false,
+        ...toEventTimes(data),
         backgroundColor: e.core.color,
         borderColor: e.core.color,
         extendedProps: {
@@ -133,11 +138,6 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
           description: e.core.description,
         },
       };
-      if (data.recurrence_rule) {
-        base.rrule = data.recurrence_rule;
-        const ms = new Date(end).getTime() - new Date(start).getTime();
-        base.duration = { milliseconds: ms > 0 ? ms : 3600000 };
-      }
       return base;
     });
     return [...calEvents, ...taskEvents, ...timeLogEvents];
@@ -146,14 +146,14 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
   // ── Quick create ──────────────────────────────────────────────────────────
 
   const quickCreate = useCallback(
-    async (start: string, end: string, allDay: boolean) => {
+    async (times: EventTimes) => {
       try {
         const created = await createEntity({
           core: { title: 'New event', color: '#3b82f6' },
           aspects: [
             {
               aspect_type: 'calendar_event',
-              data: { start, end, all_day: allDay },
+              data: { ...times },
               tool_instance_id: toolInstanceId ?? null,
             },
           ],
@@ -164,6 +164,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
         });
       } catch (err) {
         console.error('[calendar] create failed:', err);
+        showError('The event could not be created', err);
       }
     },
     [toolInstanceId],
@@ -173,7 +174,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
 
   const handleDateSelect = useCallback(
     (selectInfo: DateSelectArg) => {
-      void quickCreate(selectInfo.startStr, selectInfo.endStr, selectInfo.allDay);
+      void quickCreate(toStored(selectInfo.start, selectInfo.end, selectInfo.allDay));
       selectInfo.view.calendar.unselect();
     },
     [quickCreate],
@@ -201,38 +202,28 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
     });
   }, []);
 
-  const handleEventDrop = useCallback(
-    (dropInfo: EventDropArg) => {
-      const props = dropInfo.event.extendedProps;
-      if (props.sourceType !== 'calendar_event') {
-        dropInfo.revert();
-        return;
-      }
-      const aspectId = props.aspectId as string | undefined;
-      if (!aspectId) return;
-      void updateAspect(aspectId, {
-        data: {
-          start: dropInfo.event.startStr,
-          end: dropInfo.event.endStr || dropInfo.event.startStr,
-          all_day: dropInfo.event.allDay,
-        },
-      }).catch((err) => console.error('[calendar] drop save failed:', err));
-    },
-    [],
-  );
-
-  const handleEventResize = useCallback((resizeInfo: EventResizeDoneArg) => {
-    const props = resizeInfo.event.extendedProps;
-    if (props.sourceType !== 'calendar_event') return;
-    const aspectId = props.aspectId as string | undefined;
-    if (!aspectId) return;
-    void updateAspect(aspectId, {
-      data: {
-        start: resizeInfo.event.startStr,
-        end: resizeInfo.event.endStr || resizeInfo.event.startStr,
-      },
-    }).catch((err) => console.error('[calendar] resize save failed:', err));
+  /** Drop and resize. On any failure the event goes back to where it was. */
+  const saveMove = useCallback(async (info: EventDropArg | EventResizeDoneArg) => {
+    const { event } = info;
+    const aspectId = event.extendedProps.aspectId as string | undefined;
+    if (event.extendedProps.sourceType !== 'calendar_event' || !aspectId || !event.start) {
+      info.revert();
+      return;
+    }
+    try {
+      await updateAspect(aspectId, { data: { ...toStored(event.start, event.end, event.allDay) } });
+    } catch (err) {
+      console.error('[calendar] save failed:', err);
+      info.revert();
+      showError('The event could not be moved', err);
+    }
   }, []);
+
+  const handleEventDrop = useCallback((info: EventDropArg) => void saveMove(info), [saveMove]);
+  const handleEventResize = useCallback(
+    (info: EventResizeDoneArg) => void saveMove(info),
+    [saveMove],
+  );
 
   // ── View navigation ──────────────────────────────────────────────────────
 
@@ -288,9 +279,7 @@ export function CalendarView({ toolInstanceId }: { toolInstanceId?: string }): R
         <Button
           size="sm"
           onClick={() => {
-            const start = new Date().toISOString();
-            const end = new Date(Date.now() + 3600000).toISOString();
-            void quickCreate(start, end, false);
+            void quickCreate(toStored(new Date(), null, false));
           }}
           className="h-8"
         >

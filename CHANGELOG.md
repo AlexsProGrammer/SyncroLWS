@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.10.0] — 2026-12-31
+
+Tool repairs (plan 07): every existing tool does what it shows.
+
+> **All-day events have a new format.** Update **all** your devices before you edit or create
+> one; older versions cannot read the plain dates. Updating the server updates the client
+> portal.
+
+> **Existing data is corrected** when a workspace is opened, after a backup: time logs that no
+> list showed move to the time tracker, and weekly habits count per week. Without a successful
+> backup nothing is changed.
+
+### Added
+
+- The running timer is shown on every screen and can be stopped from any workspace.
+- Time logs that were never stopped are offered once: set an end time or delete them.
+- Kanban columns can be renamed, reordered and deleted with a choice where the tasks go.
+  Cards whose column is gone appear in “Without column”.
+- Checklists are rows with tick boxes: Enter adds one, Backspace removes an empty one.
+- Search results show the matching text. Keywords for time categories are saved per
+  workspace, and existing entries can be recalculated after seeing how many change.
+
+### Changed
+
+- Only one timer runs at a time. “Track time” starts it.
+- The pomodoro timer keeps running while its tool or the app is closed; settings are saved.
+- Search finds the beginnings of words in any order, also in note text, addresses, file
+  names, checklists, comments and milestones.
+- Time categories compare whole words. Use `program*` for a prefix.
+- Repeating events are changed in the editor; they cannot be dragged.
+
+### Fixed
+
+- Creating, moving and resizing events failed; repeating events had the wrong day and time.
+- Timers were lost when switching tools; manual and pomodoro entries did not show up; new
+  logs disappeared after 100 entries, and reports covered only the visible ones.
+- Custom Kanban columns were not saved.
+- Between midnight and 02:00 the previous day counted as today.
+- AI summaries were not shown in the note; fast typing in a title could lose letters.
+- “Today”, “This week” and “This month” showed the latest period with data.
+- Analytics sorted numbers as text and cut data off without saying so.
+
 ## [0.9.0] — 2026-12-31
 
 Files, canvas and portal (plan 06): files and drawings exist on every device, and clients can

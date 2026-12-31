@@ -8,6 +8,7 @@ import { Toaster } from './ui/Toaster';
 import { Separator } from './ui/components/separator';
 import { EntityDetailSheetHost } from './ui/components/EntityDetailSheetHost';
 import { AddAspectDialogHost } from './ui/components/AddAspectDialogHost';
+import { TimerHost } from './ui/components/TimerHost';
 import { getTool, getToolByEntityType } from './registry/ToolRegistry';
 import { eventBus } from './core/events';
 import { announceRestoreResult, startBackupScheduler } from './core/backup';
@@ -396,6 +397,7 @@ export default function App(): React.ReactElement {
       </ErrorBoundary>
       <EmptyEventsCleanup />
       <AddAspectDialogHost />
+      <TimerHost />
       <ChangePasswordDialog
         open={showForcedChange || showVoluntaryChange}
         forced={showForcedChange}

@@ -2,7 +2,7 @@
  * Every write to `workspace_tools` (boards, calendars, …). Rows are synced, so
  * they are never removed, only marked as deleted.
  */
-import { executeWriteAtomic, getCurrentWorkspaceId, getWorkspaceDB } from './db';
+import { executeWriteAtomic, getCurrentWorkspaceId, getWorkspaceDB, type WorkspaceHandle } from './db';
 import { eventBus } from './events';
 import { assertCanMutate } from './permissions';
 
@@ -16,8 +16,11 @@ export interface ToolInstanceRecord {
   created_at: string;
 }
 
-export async function listToolRows(tool_id?: string): Promise<ToolInstanceRecord[]> {
-  return getWorkspaceDB().select<ToolInstanceRecord[]>(
+export async function listToolRows(
+  tool_id?: string,
+  ws?: WorkspaceHandle,
+): Promise<ToolInstanceRecord[]> {
+  return (ws?.db ?? getWorkspaceDB()).select<ToolInstanceRecord[]>(
     `SELECT id, tool_id, name, description, config, sort_order, created_at
        FROM workspace_tools
       WHERE deleted_at IS NULL ${tool_id ? 'AND tool_id = ?' : ''}
@@ -32,9 +35,9 @@ export async function createToolInstance(input: {
   name: string;
   description?: string;
   sortOrder?: number;
-}): Promise<string> {
-  assertCanMutate();
-  const db = getWorkspaceDB();
+}, ws?: WorkspaceHandle): Promise<string> {
+  assertCanMutate(ws?.workspaceId);
+  const db = ws?.db ?? getWorkspaceDB();
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   await executeWriteAtomic(async () => {
@@ -56,6 +59,41 @@ export async function createToolInstance(input: {
   });
   eventBus.emit('sync:dirty', undefined);
   return id;
+}
+
+const DEFAULT_NAMES: Record<string, string> = {
+  'time-tracker': 'Time Tracker',
+  pomodoro: 'Focus Timer',
+  calendar: 'Calendar',
+  tasks: 'Tasks',
+  habits: 'Habits',
+};
+
+/**
+ * The instance an entry of this tool belongs to: `given`, or the first one, or a
+ * new one. Without an instance an entry shows up in no list.
+ */
+export async function resolveToolInstance(
+  toolId: string,
+  given?: string | null,
+  ws?: WorkspaceHandle,
+): Promise<string> {
+  const rows = await listToolRows(toolId, ws);
+  if (given && rows.some((r) => r.id === given)) return given;
+  if (rows[0]) return rows[0].id;
+  const id = await createToolInstance({ toolId, name: DEFAULT_NAMES[toolId] ?? toolId }, ws);
+  const workspaceId = ws?.workspaceId ?? getCurrentWorkspaceId() ?? '';
+  eventBus.emit('workspace:tool-added', { workspaceId, toolInstanceId: id, toolId });
+  return id;
+}
+
+/** The settings of one instance. */
+export async function getToolConfig(id: string): Promise<Record<string, unknown>> {
+  const [row] = await getWorkspaceDB().select<{ config: string }[]>(
+    `SELECT config FROM workspace_tools WHERE id = ?`,
+    [id],
+  );
+  return JSON.parse(row?.config || '{}') as Record<string, unknown>;
 }
 
 async function change(id: string, set: string, params: unknown[]): Promise<void> {

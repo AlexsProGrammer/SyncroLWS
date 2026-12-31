@@ -17,7 +17,7 @@
 
 import { assertCanMutate } from './permissions';
 import { listToolRows } from './toolInstances';
-import { executeBatch, getWorkspaceDB, type Statement, type WorkspaceHandle } from './db';
+import { executeBatch, getCurrentWorkspaceId, getWorkspaceDB, type Statement, type WorkspaceHandle } from './db';
 import { eventBus } from './events';
 import { useSyncStore } from '@/store/syncStore';
 import { useWorkspaceStore } from '@/store/workspaceStore';
@@ -136,6 +136,12 @@ function notifyDirty(): void {
   eventBus.emit('sync:dirty', undefined);
 }
 
+// Writes take an optional `ws` for a workspace other than the open one (a timer
+// that was started there). Views of the open one must not hear about those.
+const dbOf = (ws?: WorkspaceHandle) => ws?.db ?? getWorkspaceDB();
+const batchOf = (ws?: WorkspaceHandle) => ws?.batch ?? executeBatch;
+const isOpen = (ws?: WorkspaceHandle) => !ws || ws.workspaceId === getCurrentWorkspaceId();
+
 /** Record a hard-delete in `sync_tombstones` so the next push tells the server. */
 async function recordTombstone(
   kind: 'core' | 'aspect' | 'relation',
@@ -164,8 +170,11 @@ export interface CreateEntityInput {
 }
 
 /** Create a new base entity, optionally seeding it with aspects. */
-export async function createEntity(input: CreateEntityInput): Promise<HybridEntity> {
-  assertCanMutate();
+export async function createEntity(
+  input: CreateEntityInput,
+  ws?: WorkspaceHandle,
+): Promise<HybridEntity> {
+  assertCanMutate(ws?.workspaceId);
   const now = nowIso();
   const core: EntityCore = {
     id: uuid(),
@@ -187,7 +196,7 @@ export async function createEntity(input: CreateEntityInput): Promise<HybridEnti
   // Validate everything before the first write, then write all or nothing.
   const aspects = (input.aspects ?? []).map((a) => buildAspect(core.id, a));
 
-  await executeBatch([
+  await batchOf(ws)([
     {
       sql: `INSERT INTO base_entities
               (id, title, description, description_json, color, icon, tags, parent_id, created_at, updated_at, deleted_at)
@@ -208,14 +217,14 @@ export async function createEntity(input: CreateEntityInput): Promise<HybridEnti
     ...aspects.map(insertStatement),
   ]);
 
-  eventBus.emit('core:created', { core, aspects });
+  if (isOpen(ws)) eventBus.emit('core:created', { core, aspects });
   notifyDirty();
   return { core, aspects };
 }
 
 /** Fetch a single entity (core + all live aspects). Returns null if missing or soft-deleted. */
-export async function getEntity(id: string): Promise<HybridEntity | null> {
-  const db = getWorkspaceDB();
+export async function getEntity(id: string, ws?: WorkspaceHandle): Promise<HybridEntity | null> {
+  const db = dbOf(ws);
   const rows = await db.select<CoreRow[]>(
     `SELECT id, title, description, description_json, color, icon, tags, parent_id, created_at, updated_at, deleted_at
        FROM base_entities WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
@@ -274,10 +283,10 @@ export async function updateCore(id: string, patch: CoreUpdate): Promise<EntityC
 }
 
 /** Soft-delete an entity and all of its aspects. */
-export async function softDeleteEntity(id: string): Promise<void> {
-  assertCanMutate();
+export async function softDeleteEntity(id: string, ws?: WorkspaceHandle): Promise<void> {
+  assertCanMutate(ws?.workspaceId);
   const now = nowIso();
-  await executeBatch([
+  await batchOf(ws)([
     {
       sql: `UPDATE base_entities SET deleted_at = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1 WHERE id = ?`,
       params: [now, now, id],
@@ -288,7 +297,7 @@ export async function softDeleteEntity(id: string): Promise<void> {
       params: [now, now, id],
     },
   ]);
-  eventBus.emit('core:deleted', { id });
+  if (isOpen(ws)) eventBus.emit('core:deleted', { id });
   notifyDirty();
 }
 
@@ -340,8 +349,12 @@ function insertStatement(aspect: EntityAspect): Statement {
  * index), so adding it again restores that row with the new data. Its id and
  * revision stay, which lets the change sync as an ordinary edit.
  */
-async function insertAspect(entity_id: string, input: AspectInput): Promise<EntityAspect> {
-  const db = getWorkspaceDB();
+async function insertAspect(
+  entity_id: string,
+  input: AspectInput,
+  ws?: WorkspaceHandle,
+): Promise<EntityAspect> {
+  const db = dbOf(ws);
   const aspect = buildAspect(entity_id, input);
   const removed = await db.select<{ id: string; created_at: string }[]>(
     `SELECT id, created_at FROM entity_aspects
@@ -386,9 +399,10 @@ export interface AspectUpdate {
 export async function updateAspect(
   aspect_id: string,
   patch: AspectUpdate,
+  ws?: WorkspaceHandle,
 ): Promise<EntityAspect> {
-  assertCanMutate();
-  const db = getWorkspaceDB();
+  assertCanMutate(ws?.workspaceId);
+  const db = dbOf(ws);
   const rows = await db.select<AspectRow[]>(
     `SELECT id, entity_id, aspect_type, data, tool_instance_id, sort_order, created_at, updated_at, deleted_at
        FROM entity_aspects WHERE id = ? LIMIT 1`,
@@ -419,15 +433,15 @@ export async function updateAspect(
     sort_order,
     updated_at,
   };
-  eventBus.emit('aspect:updated', { aspect: next });
+  if (isOpen(ws)) eventBus.emit('aspect:updated', { aspect: next });
   notifyDirty();
   return next;
 }
 
 /** Soft-delete a single aspect. Emits `aspect:removed`. */
-export async function removeAspect(aspect_id: string): Promise<void> {
-  assertCanMutate();
-  const db = getWorkspaceDB();
+export async function removeAspect(aspect_id: string, ws?: WorkspaceHandle): Promise<void> {
+  assertCanMutate(ws?.workspaceId);
+  const db = dbOf(ws);
   const rows = await db.select<AspectRow[]>(
     `SELECT id, entity_id, aspect_type FROM entity_aspects WHERE id = ? LIMIT 1`,
     [aspect_id],
@@ -438,7 +452,7 @@ export async function removeAspect(aspect_id: string): Promise<void> {
     `UPDATE entity_aspects SET deleted_at = ?, updated_at = ?, dirty = 1, edit_seq = edit_seq + 1 WHERE id = ?`,
     [now, now, aspect_id],
   );
-  eventBus.emit('aspect:removed', {
+  if (isOpen(ws)) eventBus.emit('aspect:removed', {
     id: rows[0].id,
     entity_id: rows[0].entity_id,
     aspect_type: rows[0].aspect_type as AspectType,
@@ -454,6 +468,12 @@ export interface ListByAspectOptions {
   /** Maximum rows to return. */
   limit?: number;
   offset?: number;
+  /** Default: the manual order. `start` is the start time in the aspect data. */
+  orderBy?: { field: 'sort_order' | 'created_at' | 'start'; direction?: 'asc' | 'desc' };
+  /** Only aspects whose `start` is at or after this moment … */
+  from?: string;
+  /** … and before this one. */
+  to?: string;
 }
 
 export interface AspectWithCore {
@@ -480,6 +500,22 @@ export async function listByAspect(
       params.push(options.tool_instance_id);
     }
   }
+
+  if (options.from !== undefined) {
+    toolFilter += ` AND json_extract(a.data, '$.start') >= ?`;
+    params.push(options.from);
+  }
+  if (options.to !== undefined) {
+    toolFilter += ` AND json_extract(a.data, '$.start') < ?`;
+    params.push(options.to);
+  }
+
+  const direction = options.orderBy?.direction === 'desc' ? 'DESC' : 'ASC';
+  const order = {
+    sort_order: `a.sort_order ${direction}, a.created_at ${direction}`,
+    created_at: `a.created_at ${direction}`,
+    start: `json_extract(a.data, '$.start') ${direction}, a.created_at ${direction}`,
+  }[options.orderBy?.field ?? 'sort_order'];
 
   let limitClause = '';
   if (options.limit !== undefined) {
@@ -515,7 +551,7 @@ export async function listByAspect(
      WHERE a.aspect_type = ?
        AND a.deleted_at IS NULL
        AND b.deleted_at IS NULL${toolFilter}
-     ORDER BY a.sort_order ASC, a.created_at ASC${limitClause}`,
+     ORDER BY ${order}${limitClause}`,
     params,
   );
 
@@ -555,9 +591,10 @@ export async function addRelation(
   to_entity_id: string,
   kind: RelationKind,
   metadata: Record<string, unknown> = {},
+  ws?: WorkspaceHandle,
 ): Promise<EntityRelation> {
-  assertCanMutate();
-  const db = getWorkspaceDB();
+  assertCanMutate(ws?.workspaceId);
+  const db = dbOf(ws);
   const relation: EntityRelation = {
     id: uuid(),
     from_entity_id,
@@ -579,7 +616,7 @@ export async function addRelation(
       relation.created_at,
     ],
   );
-  eventBus.emit('relation:added', { relation });
+  if (isOpen(ws)) eventBus.emit('relation:added', { relation });
   notifyDirty();
   return relation;
 }
@@ -712,24 +749,61 @@ export async function deleteToolInstanceData(toolInstanceId: string): Promise<vo
 /** Move all entries of one tool instance to another instance of the same tool. */
 export async function moveToolInstanceData(fromId: string, toId: string): Promise<void> {
   assertCanMutate();
-  const db = getWorkspaceDB();
-  for (const row of await liveAspectsOn(fromId)) {
-    const target = await db.select<{ deleted_at: string | null }[]>(
-      `SELECT deleted_at FROM entity_aspects
-        WHERE entity_id = ? AND aspect_type = ? AND tool_instance_id = ? LIMIT 1`,
-      [row.entity_id, row.aspect_type, toId],
-    );
-    if (!target[0]) {
-      await updateAspect(row.id, { tool_instance_id: toId });
-      continue;
-    }
-    // The entry has had a place on the target already: only one row is allowed.
-    if (target[0].deleted_at) {
-      const moved = rowToAspect(row);
-      await addAspect(row.entity_id, { ...moved, tool_instance_id: toId });
-    }
-    await removeAspect(row.id);
+  for (const row of await liveAspectsOn(fromId)) await moveAspect(row, toId);
+}
+
+async function moveAspect(row: AspectRow, toId: string): Promise<void> {
+  const target = await getWorkspaceDB().select<{ deleted_at: string | null }[]>(
+    `SELECT deleted_at FROM entity_aspects
+      WHERE entity_id = ? AND aspect_type = ? AND tool_instance_id = ? LIMIT 1`,
+    [row.entity_id, row.aspect_type, toId],
+  );
+  if (!target[0]) {
+    await updateAspect(row.id, { tool_instance_id: toId });
+    return;
   }
+  // The entry has had a place on the target already: only one row is allowed.
+  if (target[0].deleted_at) {
+    const moved = rowToAspect(row);
+    await addAspect(row.entity_id, { ...moved, tool_instance_id: toId });
+  }
+  await removeAspect(row.id);
+}
+
+// ── Time logs ────────────────────────────────────────────────────────────────
+
+/** Time logs without an end: running timers, or ones that were lost. */
+export async function listOpenTimeLogs(): Promise<AspectWithCore[]> {
+  const rows = await getWorkspaceDB().select<{ entity_id: string; id: string }[]>(
+    `SELECT a.id AS id, a.entity_id AS entity_id FROM entity_aspects a
+       INNER JOIN base_entities b ON b.id = a.entity_id AND b.deleted_at IS NULL
+      WHERE a.aspect_type = 'time_log' AND a.deleted_at IS NULL
+        AND json_extract(a.data, '$.end') IS NULL
+      ORDER BY json_extract(a.data, '$.start') DESC`,
+  );
+  const found: AspectWithCore[] = [];
+  for (const row of rows) {
+    const entity = await getEntity(row.entity_id);
+    const aspect = entity?.aspects.find((a) => a.id === row.id);
+    if (entity && aspect) found.push({ core: entity.core, aspect });
+  }
+  return found;
+}
+
+/** Time logs on no time tracker, or on a pomodoro: they show up in no list. */
+export async function listMisplacedTimeLogs(): Promise<AspectRow[]> {
+  return getWorkspaceDB().select<AspectRow[]>(
+    `SELECT a.* FROM entity_aspects a
+       INNER JOIN base_entities b ON b.id = a.entity_id AND b.deleted_at IS NULL
+       LEFT JOIN workspace_tools t ON t.id = a.tool_instance_id
+      WHERE a.aspect_type = 'time_log' AND a.deleted_at IS NULL
+        AND (a.tool_instance_id IS NULL OR t.tool_id = 'pomodoro')`,
+  );
+}
+
+export async function moveTimeLogs(rows: AspectRow[], toId: string): Promise<void> {
+  assertCanMutate();
+  for (const row of rows) await moveAspect(row, toId);
 }
 
 // ── Cleanup of half-created entries ──────────────────────────────────────────
@@ -952,19 +1026,22 @@ export async function reconcileWikiLinks(
   const db = getWorkspaceDB();
   const targets = extractWikiLinkTargets(content_md);
 
-  // Resolve target names → ids (case-insensitive title match, exclude self & deleted).
+  // Resolve target names → ids in one query (case-insensitive, exclude self & deleted).
   const resolved = new Set<string>();
   const unresolved: string[] = [];
-  for (const name of targets) {
-    const rows = await db.select<{ id: string }[]>(
-      `SELECT id FROM base_entities
-         WHERE LOWER(title) = LOWER(?) AND deleted_at IS NULL
-         LIMIT 1`,
-      [name],
+  if (targets.length > 0) {
+    const rows = await db.select<{ id: string; name: string }[]>(
+      `SELECT id, LOWER(title) AS name FROM base_entities
+        WHERE deleted_at IS NULL AND LOWER(title) IN (${targets.map(() => 'LOWER(?)').join(', ')})`,
+      targets,
     );
-    const id = rows[0]?.id;
-    if (id && id !== from_entity_id) resolved.add(id);
-    else if (!id) unresolved.push(name);
+    const byName = new Map(rows.map((r) => [r.name, r.id]));
+    for (const name of targets) {
+      // SQLite's LOWER only changes A–Z.
+      const id = byName.get(name.replace(/[A-Z]/g, (c) => c.toLowerCase()));
+      if (id && id !== from_entity_id) resolved.add(id);
+      else if (!id) unresolved.push(name);
+    }
   }
 
   // Existing wiki_link relations originating from this entity.

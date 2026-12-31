@@ -14,7 +14,9 @@ import {
   getAspectPlugin,
   type AspectPlugin,
 } from '@/registry/ToolRegistry';
-import { createToolInstance } from '@/core/toolInstances';
+import { createToolInstance, resolveToolInstance } from '@/core/toolInstances';
+import { useTimerStore } from '@/store/timerStore';
+import { loadColumns } from '@/modules/tasks/columns';
 import { addAspect, listToolInstances, type ToolInstance } from '@/core/entityStore';
 import type { EntityAspect } from '@syncrohws/shared-types';
 
@@ -33,10 +35,6 @@ function buildDefaultData(
     const start = now.toISOString();
     const end = new Date(now.getTime() + 60 * 60 * 1000).toISOString(); // +1 h
     return { start, end, ...base };
-  }
-  if (aspectType === 'time_log') {
-    const start = new Date().toISOString();
-    return { start, end: null, duration_seconds: null, ...base };
   }
   return base;
 }
@@ -126,17 +124,25 @@ export function AddAspectDialog({
         });
       }
 
-      if (needsInstance && !toolInstanceId) {
-        setError(`Pick or create a ${plugin.label.toLowerCase()} target.`);
-        setBusy(false);
-        return;
+      if (needsInstance) {
+        toolInstanceId = await resolveToolInstance(plugin.toolId, toolInstanceId);
       }
 
-      const aspect = await addAspect(entityId, {
-        aspect_type: plugin.type as EntityAspect['aspect_type'],
-        data: { ...buildDefaultData(plugin.type, plugin.defaultData) },
-        tool_instance_id: toolInstanceId,
-      });
+      // A new card goes into the first column of its board.
+      const column =
+        plugin.type === 'task'
+          ? { column_id: (await loadColumns(toolInstanceId ?? undefined))[0]!.id }
+          : {};
+
+      // "Track time" starts the timer; a row alone would look like a lost one.
+      const aspect =
+        plugin.type === 'time_log'
+          ? await useTimerStore.getState().start({ sourceId: entityId, toolInstanceId })
+          : await addAspect(entityId, {
+              aspect_type: plugin.type as EntityAspect['aspect_type'],
+              data: { ...buildDefaultData(plugin.type, plugin.defaultData), ...column },
+              tool_instance_id: toolInstanceId,
+            });
       onAdded?.(aspect);
       onOpenChange(false);
     } catch (err) {

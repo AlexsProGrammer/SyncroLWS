@@ -15,6 +15,7 @@ import { AddAspectDialog } from './AddAspectDialog';
 import { LinkedItemsPanel } from './LinkedItemsPanel';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { RichTextEditor } from './RichTextEditor';
+import { useDraft } from '@/ui/hooks/useDraft';
 import {
   getEntity,
   updateCore,
@@ -217,11 +218,11 @@ export function EntityDetailSheet({
                 onChange={(c) => core && patchCore(core.id, { color: c })}
               />
               <div className="flex-1 space-y-2">
-                <Input
+                <TitleInput
+                  key={entityId}
                   value={core?.title ?? ''}
-                  onChange={(e) => core && patchCore(core.id, { title: e.target.value })}
-                  placeholder="Untitled"
-                  className="border-0 px-0 text-lg font-semibold focus-visible:ring-0"
+                  disabled={!core}
+                  onSave={(title) => core && patchCore(core.id, { title })}
                 />
                 <SheetTitle className="sr-only">{core?.title ?? 'Entity'}</SheetTitle>
               </div>
@@ -442,6 +443,31 @@ export function EntityDetailSheet({
         initialType={addInitialType}
       />
     </>
+  );
+}
+
+// ── Title ────────────────────────────────────────────────────────────────────
+
+function TitleInput({
+  value,
+  disabled,
+  onSave,
+}: {
+  value: string;
+  disabled: boolean;
+  onSave: (title: string) => void;
+}): React.ReactElement {
+  const draft = useDraft(value, onSave);
+  return (
+    <Input
+      value={draft.value}
+      disabled={disabled}
+      onChange={(e) => draft.change(e.target.value)}
+      onFocus={draft.focus}
+      onBlur={draft.blur}
+      placeholder="Untitled"
+      className="border-0 px-0 text-lg font-semibold focus-visible:ring-0"
+    />
   );
 }
 

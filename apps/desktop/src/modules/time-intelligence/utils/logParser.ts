@@ -15,31 +15,35 @@
  * Keywords that classify a time entry as `school_uni`.
  * Mutate via `setSchoolKeywords()` for runtime customisation.
  */
-export let SCHOOL_KEYWORDS: string[] = [
+export const DEFAULT_SCHOOL_KEYWORDS: string[] = [
   'lecture', 'study', 'studying', 'assignment', 'homework', 'exam',
   'uni', 'university', 'seminar', 'tutorial', 'coursework', 'thesis',
   'dissertation', 'lab', 'practical', 'reading', 'class', 'school',
   'uni-exam',
 ];
 
+export let SCHOOL_KEYWORDS: string[] = DEFAULT_SCHOOL_KEYWORDS;
+
 /**
  * Keywords that classify a time entry as `work`.
  * A leading `[Project]` anchor is also treated as a work signal.
  * Mutate via `setWorkKeywords()` for runtime customisation.
  */
-export let WORK_KEYWORDS: string[] = [
+export const DEFAULT_WORK_KEYWORDS: string[] = [
   'client', 'invoice', 'billable', 'meeting', 'standup', 'sprint',
   'deploy', 'development', 'dev', 'review', 'consulting', 'contract',
   'refactor', 'api', 'schema', 'feature', 'bug', 'fix', 'release',
   'pr', 'pipeline', 'ci', 'cd', 'ticket',
 ];
 
-/** Replace the school_uni keyword list at runtime (in-memory only; never persisted externally). */
+export let WORK_KEYWORDS: string[] = DEFAULT_WORK_KEYWORDS;
+
+/** Replace the school_uni keyword list in use. Saving is done in `keywords.ts`. */
 export function setSchoolKeywords(keywords: string[]): void {
   SCHOOL_KEYWORDS = keywords;
 }
 
-/** Replace the work keyword list at runtime (in-memory only; never persisted externally). */
+/** Replace the work keyword list in use. Saving is done in `keywords.ts`. */
 export function setWorkKeywords(keywords: string[]): void {
   WORK_KEYWORDS = keywords;
 }
@@ -76,7 +80,7 @@ export interface ParsedTimeLog {
  * Tokenises a raw time-log description and returns structured metadata.
  *
  * Classification priority: `school_uni` > `work` > `life`.
- * - `school_uni`: any token or #tag matches a word in {@link SCHOOL_KEYWORDS}.
+ * - `school_uni`: any word or #tag equals one in {@link SCHOOL_KEYWORDS}.
  * - `work`: a `[Project]` anchor is present, or a token matches {@link WORK_KEYWORDS}.
  * - `life`: default fallback.
  *
@@ -108,16 +112,18 @@ export function parseTimeLogDescription(rawStr: string): ParsedTimeLog {
     .trim();
 
   // 4. Classify into a life-bucket
-  //    Tokenise the full raw string for keyword matching
-  const allTokens = rawStr
-    .toLowerCase()
-    .split(/[\s\-_#[\]]+/)
-    .filter(Boolean);
-  const tagTokens = rawTags.map((t) => t.toLowerCase());
-  const combined = [...allTokens, ...tagTokens];
+  //    Whole words, also the parts of hyphenated ones. `program*` is a prefix.
+  const lower = rawStr.toLowerCase();
+  const words = [
+    ...lower.split(/[^\p{L}\p{N}\-]+/u),
+    ...lower.split(/[^\p{L}\p{N}]+/u),
+  ].filter(Boolean);
 
   const hits = (keywords: string[]): boolean =>
-    keywords.some((kw) => combined.some((tok) => tok === kw || tok.includes(kw)));
+    keywords.some((keyword) => {
+      const prefix = keyword.endsWith('*') ? keyword.slice(0, -1) : null;
+      return words.some((word) => (prefix ? word.startsWith(prefix) : word === keyword));
+    });
 
   const hasSchool = hits(SCHOOL_KEYWORDS);
   // A project anchor acts as a work signal even without keyword matches

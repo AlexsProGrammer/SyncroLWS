@@ -3,6 +3,8 @@ import { Command } from 'cmdk';
 import { Clock, BarChart2, Tag } from 'lucide-react';
 import { eventBus } from '@/core/events';
 import { ftsSearch } from '@/core/db';
+import { Snippet } from '@/ui/components/Snippet';
+import { addDays, startOfLocalDay } from '@/lib/date';
 import { getToolByEntityType, getAllAspectPlugins } from '@/registry/ToolRegistry';
 import { getEntity } from '@/core/entityStore';
 import type { AspectType, BaseEntity, HybridEntity } from '@syncrohws/shared-types';
@@ -13,6 +15,7 @@ interface SearchResult {
   primaryAspectType: AspectType | 'general';
   title: string;
   subtitle?: string;
+  snippet: string | null;
 }
 
 interface AnalyticsCard {
@@ -80,7 +83,7 @@ export function CommandPalette(): React.ReactElement {
     if (trimmed.startsWith(':time') || trimmed.startsWith(':stats')) {
       setResults([]);
       try {
-        const from = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const from = addDays(startOfLocalDay(), -29).toISOString();
         if (trimmed.startsWith(':time')) {
           const buckets = await getBucketSummary(from);
           const totalSec = buckets.reduce((s, b) => s + b.total_seconds, 0);
@@ -134,14 +137,15 @@ export function CommandPalette(): React.ReactElement {
 
     setAnalyticsCards([]);
     try {
-      const ids = await ftsSearch(q);
-      if (!ids.length) {
+      const matches = await ftsSearch(q);
+      if (!matches.length) {
         setResults([]);
         return;
       }
       // Phase G.3: hydrate via entityStore and pass the HybridEntity directly
       // to tool helpers — no more synthesized payload shim.
-      const hydrated = await Promise.all(ids.map((id) => getEntity(id)));
+      const snippets = new Map(matches.map((m) => [m.id, m.snippet]));
+      const hydrated = await Promise.all(matches.map((m) => getEntity(m.id)));
       const mapped: SearchResult[] = hydrated
         .filter((h): h is NonNullable<typeof h> => h !== null)
         .map((h) => {
@@ -156,7 +160,7 @@ export function CommandPalette(): React.ReactElement {
             (h.core.description && h.core.description.trim()) ||
             tool?.getEntitySubtitle?.(h) ||
             undefined;
-          return { entity: h, primaryAspectType: aspectType, title, subtitle };
+          return { entity: h, primaryAspectType: aspectType, title, subtitle, snippet: snippets.get(h.core.id) ?? null };
         });
       console.log('[fts] results:', mapped);
       setResults(mapped);
@@ -300,8 +304,12 @@ export function CommandPalette(): React.ReactElement {
                 )}
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate">{r.title}</span>
-                  {r.subtitle && (
-                    <span className="truncate text-xs text-muted-foreground">{r.subtitle}</span>
+                  {r.snippet ? (
+                    <Snippet text={r.snippet} />
+                  ) : (
+                    r.subtitle && (
+                      <span className="truncate text-xs text-muted-foreground">{r.subtitle}</span>
+                    )
                   )}
                 </div>
                 <span className="shrink-0 text-[10px] text-muted-foreground/60 capitalize">
