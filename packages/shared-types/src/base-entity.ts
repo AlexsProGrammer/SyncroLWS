@@ -361,6 +361,8 @@ export const NoteAspectDataSchema = z.object({
   content_json: z.string().optional(),
   /** Plain-text extract for FTS / preview. */
   content_md: z.string().default(''),
+  /** Tags that came from `#tag` in the text; removing the text removes them. */
+  text_tags: z.array(z.string()).default([]),
 });
 export type NoteAspectData = z.infer<typeof NoteAspectDataSchema>;
 
@@ -397,6 +399,10 @@ export const CalendarEventAspectDataSchema = z.object({
   all_day: z.boolean().default(false),
   recurrence_rule: z.string().nullable().default(null),
   location: z.string().default(''),
+  /** Dates (`YYYY-MM-DD`, local) on which the series does not take place. */
+  exdates: z.array(z.string()).default([]),
+  /** Remind this many minutes before the start; null: no reminder. */
+  reminder_minutes: z.number().int().nonnegative().nullable().default(null),
 });
 export type CalendarEventAspectData = z.infer<typeof CalendarEventAspectDataSchema>;
 
@@ -430,6 +436,12 @@ export const HabitAspectDataSchema = z.object({
   /** ISO date strings (YYYY-MM-DD) → completion count. */
   completions: z.record(z.number().int().nonnegative()).default({}),
   archived: z.boolean().default(false),
+  /** Weekdays (0 = Sunday) that are off for a daily habit. */
+  days_off: z.array(z.number().int().min(0).max(6)).default([]),
+  /** Days (weekly habits: the Monday) marked off. They do not break a streak. */
+  skipped: z.array(z.string()).default([]),
+  /** `HH:MM` local time of the daily reminder. */
+  reminder_time: z.string().nullable().default(null),
 });
 export type HabitAspectData = z.infer<typeof HabitAspectDataSchema>;
 
@@ -455,6 +467,11 @@ export const ProjectAspectDataSchema = z.object({
   due_date: z.string().datetime().nullable().default(null),
   /** Free-form owner / responsible label. */
   owner_label: z.string().default(''),
+  /** Budget in hours, or in money (cents). */
+  budget_hours: z.number().nonnegative().nullable().default(null),
+  budget_cents: z.number().int().nonnegative().nullable().default(null),
+  /** Default hourly rate for time logged on this project. */
+  hourly_rate_cents: z.number().int().nonnegative().default(0),
   /** Optional milestones — id + label + done flag + optional due date. */
   milestones: z
     .array(

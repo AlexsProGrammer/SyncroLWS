@@ -30,7 +30,7 @@ const SAFE_TYPES: PortalType[] = ['note', 'task', 'calendar_event', 'file_attach
 const FIELDS: Record<PortalType, readonly string[]> = {
   note: ['content_md'],
   task: ['status', 'priority', 'due_date', 'column_id'],
-  calendar_event: ['start', 'end', 'all_day', 'recurrence_rule', 'location'],
+  calendar_event: ['start', 'end', 'all_day', 'recurrence_rule', 'exdates', 'location'],
   time_log: ['start', 'end', 'duration_seconds', 'project'],
   file_attachment: ['hash', 'name', 'mime_type', 'size_bytes'],
   project: ['status', 'due_date'],

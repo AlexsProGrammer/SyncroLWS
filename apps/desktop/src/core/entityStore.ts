@@ -123,7 +123,8 @@ function validateAspectData(
   data: Record<string, unknown>,
 ): Record<string, unknown> {
   const schema = ASPECT_DATA_SCHEMAS[type];
-  return schema.parse(data) as Record<string, unknown>;
+  // Keys this version does not know are kept: a newer device wrote them.
+  return { ...data, ...(schema.parse(data) as Record<string, unknown>) };
 }
 
 /**

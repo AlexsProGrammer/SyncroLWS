@@ -15,6 +15,7 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
+  arrayMove,
 } from '@dnd-kit/sortable';
 import { eventBus } from '@/core/events';
 import { useEntityList } from '@/ui/hooks/useEntityList';
@@ -39,6 +40,10 @@ import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import { cn } from '@/lib/utils';
 import type { TaskAspectData, TaskLabel } from '@syncrohws/shared-types';
 import { KanbanCard, SortableKanbanCard, type CardFacts, type KanbanTaskItem } from './KanbanCard';
+import { TaskTable } from './TaskTable';
+import { columnName, priorityName, statusName } from './names';
+import { statusOfColumn, type TaskStatus } from '@/core/columns';
+import { nextOrder, placeAt, syncTask } from '@/core/tasks';
 import {
   DEFAULT_COLUMNS,
   loadColumns,
@@ -59,23 +64,10 @@ import {
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type { KanbanColumn };
+export { columnName };
 
 /** Holds tasks whose column no longer exists, so that none is ever hidden. */
 const WITHOUT_COLUMN: KanbanColumn = { id: '__none__', get name() { return t('Without column'); }, color: 'border-red-500/40' };
-
-/** The default columns are shown in the language of the app; renamed ones as typed. */
-export function columnName(column: KanbanColumn): string {
-  const names: Record<string, string> = {
-    'To Do': t('To Do'),
-    'In Progress': t('In Progress'),
-    Done: t('Done'),
-    'Without column': t('Without column'),
-  };
-  return names[column.name] ?? column.name;
-}
-
-const priorityName = (priority: string): string =>
-  ({ low: t('Low'), medium: t('Medium'), high: t('High'), urgent: t('Urgent') })[priority] ?? priority;
 
 function dataOf(item: KanbanTaskItem): Partial<TaskAspectData> {
   return item.aspect.data as Partial<TaskAspectData>;
@@ -92,6 +84,11 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
   const [assignee, setAssignee] = useState('');
   const [labelId, setLabelId] = useState('');
   const [newColName, setNewColName] = useState('');
+  const [view, setView] = useState(() => localStorage.getItem('tasks-view') ?? 'board');
+  const chooseView = (next: string): void => {
+    localStorage.setItem('tasks-view', next);
+    setView(next);
+  };
   /** The column being deleted, and where its tasks go. */
   const [deleting, setDeleting] = useState<{ id: string; target: string } | null>(null);
 
@@ -183,14 +180,19 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
       if (!title?.trim()) return;
       const colId = columnId ?? columns[0]?.id ?? 'todo';
       await run(
-        () =>
+        async () =>
           createEntity({
             core: { title: title.trim() },
             aspects: [
               {
                 aspect_type: 'task',
-                data: { status: 'todo', priority: 'medium', column_id: colId },
+                data: {
+                  status: statusOfColumn(columns.find((c) => c.id === colId)) ?? 'todo',
+                  priority: 'medium',
+                  column_id: colId,
+                },
                 tool_instance_id: toolInstanceId ?? null,
+                sort_order: await nextOrder(toolInstanceId ?? null),
               },
             ],
           }),
@@ -220,6 +222,21 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     [toolInstanceId, reloadColumns],
   );
 
+  /** Cards already in the column take its new status. */
+  const setColumnStatus = useCallback(
+    async (id: string, status: TaskStatus | undefined) => {
+      const next = columns.map((c) => (c.id === id ? { ...c, status } : c));
+      await changeColumns(next);
+      if (!status) return;
+      for (const task of tasks.filter((task) => dataOf(task).column_id === id)) {
+        await run(() => updateAspect(task.aspect.id, { data: { status } }), {
+          error: t("The task couldn't be changed. Please try again."),
+        });
+      }
+    },
+    [columns, tasks, changeColumns],
+  );
+
   const addColumn = useCallback(() => {
     const name = newColName.trim();
     if (!name) return;
@@ -240,7 +257,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
       // Tasks first: if one fails, it stays visible under "Without column".
       for (const task of tasks.filter((task) => dataOf(task).column_id === colId)) {
         try {
-          await updateAspect(task.aspect.id, { data: { column_id: target } });
+          await updateAspect(task.aspect.id, { data: syncTask(columns, task.aspect.data, { column_id: target }) });
         } catch (err) {
           reportError(t("A task couldn'task be moved. Please try again."), err);
         }
@@ -276,24 +293,38 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
       const { active, over } = event;
       if (!over) return;
 
-      const taskId = active.id as string;
-      let newColumnId: string | undefined;
-
-      if (columns.some((c) => c.id === over.id)) {
-        newColumnId = over.id as string;
-      } else {
-        const overTask = tasks.find((row) => row.core.id === over.id);
-        if (overTask) newColumnId = dataOf(overTask).column_id;
-      }
+      const task = tasks.find((row) => row.core.id === active.id);
+      if (!task) return;
+      const overTask = tasks.find((row) => row.core.id === over.id);
+      const target = overTask ? dataOf(overTask).column_id : (over.id as string);
       // Only real columns are a target.
-      if (!newColumnId || !columns.some((c) => c.id === newColumnId)) return;
+      if (!target || !columns.some((c) => c.id === target)) return;
 
-      const task = tasks.find((row) => row.core.id === taskId);
-      if (!task || dataOf(task).column_id === newColumnId) return;
+      // All cards of the column, also the filtered ones, in their order.
+      const inColumn = tasks.filter((row) => dataOf(row).column_id === target);
+      const others = inColumn.filter((row) => row.core.id !== task.core.id);
+      const from = inColumn.findIndex((row) => row.core.id === task.core.id);
+      let index = others.length;
+      if (overTask) {
+        const to = inColumn.findIndex((row) => row.core.id === overTask.core.id);
+        index =
+          from >= 0
+            ? arrayMove(inColumn, from, to).findIndex((row) => row.core.id === task.core.id)
+            : to;
+      }
+      if (from === index && dataOf(task).column_id === target) return;
 
-      const status = columns.find((c) => c.id === newColumnId)?.status;
-      const move = () =>
-        updateAspect(task.aspect.id, { data: { column_id: newColumnId, ...(status ? { status } : {}) } });
+      const moves = placeAt(
+        others.map((row) => ({ id: row.aspect.id, sort_order: row.aspect.sort_order })),
+        task.aspect.id,
+        index,
+      );
+      const move = async (): Promise<void> => {
+        const data = syncTask(columns, task.aspect.data, { column_id: target });
+        for (const { id, sort_order } of moves) {
+          await updateAspect(id, id === task.aspect.id ? { sort_order, data } : { sort_order });
+        }
+      };
       void run(move, { error: t("The task couldn't be moved. Please try again."), retry: true });
     },
     [tasks, columns],
@@ -328,6 +359,14 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
             ...(allLabels.length ? [{ label: t('All labels'), value: labelId, onChange: setLabelId, options: allLabels.map((l) => ({ id: l.id, label: l.name })) }] : []),
           ],
         }}
+        views={{
+          value: view,
+          onChange: chooseView,
+          options: [
+            { id: 'board', label: t('Board') },
+            { id: 'list', label: t('List') },
+          ],
+        }}
         primaryAction={{ label: t('Task'), onClick: () => void createTask() }}
       />
 
@@ -341,8 +380,12 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
         filteredTasks.length === 0 && <p className="px-4 pt-3 text-sm text-muted-foreground">{t('No results for these filters.')}</p>
       )}
 
+      {view === 'list' && tasks.length > 0 && (
+        <TaskTable tasks={filteredTasks} columns={columns} assignees={allAssignees} onOpen={openDetail} onDelete={deleteTask} />
+      )}
+
       {/* ── Kanban columns ────────────────────────────────────────── */}
-      <DndContext
+      {view === 'board' && <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
         onDragStart={onDragStart}
@@ -360,6 +403,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
               onRemove={() => askDelete(col.id)}
               onRename={(name) => renameColumn(col.id, name)}
               onMove={(by) => void changeColumns(moveColumn(columns, col.id, by))}
+              onStatus={(status) => void setColumnStatus(col.id, status)}
               onOpenTask={openDetail}
               onDeleteTask={deleteTask}
             />
@@ -386,7 +430,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
         </div>
 
         <DragOverlay>{activeTask ? <KanbanCard item={activeTask} isOverlay /> : null}</DragOverlay>
-      </DndContext>
+      </DndContext>}
 
       <Dialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <DialogContent className="max-w-sm">
@@ -436,6 +480,7 @@ interface KanbanColumnViewProps {
   onRemove: () => void;
   onRename: (name: string) => void;
   onMove: (by: -1 | 1) => void;
+  onStatus: (status: TaskStatus | undefined) => void;
   onOpenTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
 }
@@ -449,6 +494,7 @@ function KanbanColumnView({
   onRemove,
   onRename,
   onMove,
+  onStatus,
   onOpenTask,
   onDeleteTask,
 }: KanbanColumnViewProps): React.ReactElement {
@@ -514,6 +560,22 @@ function KanbanColumnView({
           )}
         </div>
       </div>
+
+      {editable && (
+        <select
+          aria-label={t('Status of the column {{name}}', { name: columnName(column) })}
+          className="mb-2 h-6 rounded border border-transparent bg-transparent px-1 text-xs text-muted-foreground hover:border-border"
+          value={statusOfColumn(column) ?? ''}
+          onChange={(e) => onStatus((e.target.value || undefined) as TaskStatus | undefined)}
+        >
+          {!column.status && !statusOfColumn(column) && <option value="">{t('No status')}</option>}
+          {(['todo', 'in_progress', 'done', 'cancelled'] as const).map((s) => (
+            <option key={s} value={s}>
+              {t('Status: {{status}}', { status: statusName(s) })}
+            </option>
+          ))}
+        </select>
+      )}
 
       <SortableContext items={tasks.map((t) => t.core.id)} strategy={verticalListSortingStrategy}>
         <div className="flex flex-1 flex-col gap-2 overflow-y-auto">

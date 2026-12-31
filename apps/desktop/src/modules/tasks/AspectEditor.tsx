@@ -7,6 +7,10 @@ import { ChecklistEditor } from './ChecklistEditor';
 import { Button } from '@/ui/components/button';
 import { toLocalInput } from '@/lib/utils';
 import { loadColumns, type KanbanColumn } from '@/core/columns';
+import { syncTask } from '@/core/tasks';
+import { listByAspect } from '@/core/entityStore';
+import { LabelEditor } from './LabelEditor';
+import { columnName, priorityName, statusName } from './names';
 import {
   Select,
   SelectContent,
@@ -26,6 +30,16 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
     void loadColumns(aspect.tool_instance_id ?? undefined).then(setColumns);
   }, [aspect.tool_instance_id]);
 
+  const [assignees, setAssignees] = React.useState<string[]>([]);
+  React.useEffect(() => {
+    void listByAspect('task').then((rows) =>
+      setAssignees([...new Set(rows.flatMap((r) => (r.aspect.data['assigned_to'] as string | null) || []))].sort()),
+    );
+  }, []);
+
+  // Status and column always change together.
+  const change = (patch: Record<string, unknown>): void => onChange(syncTask(columns, aspect.data, patch));
+
   return (
     <div className="flex flex-col gap-3 p-4">
       <div className="flex gap-2">
@@ -33,7 +47,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
           <label className="text-xs font-medium text-muted-foreground">{t('Status')}</label>
           <Select
             value={data.status ?? 'todo'}
-            onValueChange={(v) => onChange({ status: v })}
+            onValueChange={(v) => change({ status: v })}
           >
             <SelectTrigger className="h-9">
               <SelectValue />
@@ -41,7 +55,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
             <SelectContent>
               {STATUSES.map((s) => (
                 <SelectItem key={s} value={s}>
-                  {s.replace('_', ' ')}
+                  {statusName(s)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -59,7 +73,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
             <SelectContent>
               {PRIORITIES.map((p) => (
                 <SelectItem key={p} value={p}>
-                  {p}
+                  {priorityName(p)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -79,18 +93,39 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
 
       <div>
         <label className="text-xs font-medium text-muted-foreground">{t('Column')}</label>
-        <Select value={data.column_id ?? 'todo'} onValueChange={(v) => onChange({ column_id: v })}>
+        <Select value={data.column_id ?? 'todo'} onValueChange={(v) => change({ column_id: v })}>
           <SelectTrigger className="h-9">
             <SelectValue placeholder={t('Without column')} />
           </SelectTrigger>
           <SelectContent>
             {columns.map((c) => (
               <SelectItem key={c.id} value={c.id}>
-                {c.name}
+                {columnName(c)}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      <div>
+        <label className="text-xs font-medium text-muted-foreground" htmlFor={`assignee-${aspect.id}`}>{t('Assignee')}</label>
+        <Input
+          id={`assignee-${aspect.id}`}
+          list={`assignees-${aspect.id}`}
+          value={data.assigned_to ?? ''}
+          onChange={(e) => onChange({ assigned_to: e.target.value || null })}
+          className="h-9"
+        />
+        <datalist id={`assignees-${aspect.id}`}>
+          {assignees.map((a) => (
+            <option key={a} value={a} />
+          ))}
+        </datalist>
+      </div>
+
+      <div>
+        <p className="mb-1 text-xs font-medium text-muted-foreground">{t('Labels')}</p>
+        <LabelEditor instanceId={aspect.tool_instance_id} selected={data.labels ?? []} onChange={(labels) => onChange({ labels })} />
       </div>
 
       <div>
