@@ -680,6 +680,7 @@ function ColorPicker({
             key={c}
             type="button"
             aria-label={c}
+            title={c}
             aria-pressed={c === value}
             onClick={() => {
               onChange(c);

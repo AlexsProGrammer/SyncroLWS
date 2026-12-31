@@ -274,6 +274,7 @@ export function LiveRegexTerminal({ toolInstanceId }: { toolInstanceId?: string 
                 onClick={() => removeSample(i)}
                 className="absolute right-2 top-2 rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 aria-label={t('Remove sample')}
+                title={t('Remove sample')}
               >
                 <XIcon className="h-3.5 w-3.5" aria-hidden />
               </button>

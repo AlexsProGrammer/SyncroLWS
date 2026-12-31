@@ -19,6 +19,8 @@ export function reportError(message: string, err: unknown, retry?: () => void): 
   toast({
     title: message,
     variant: 'destructive',
+    // Messages that do not say what to do get the usual advice.
+    description: message.includes('.') ? undefined : t('Please try again.'),
     duration: 10_000,
     details: detailsOf(err),
     actions: retry ? [{ label: t('Retry'), onClick: retry }] : undefined,

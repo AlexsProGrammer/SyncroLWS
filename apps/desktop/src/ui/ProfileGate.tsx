@@ -147,6 +147,7 @@ function AddProfileForm({ onCreated, onCancel }: AddProfileFormProps): React.Rea
               ].join(' ')}
               style={{ backgroundColor: c }}
               aria-label={c}
+              title={c}
             />
           ))}
         </div>
@@ -403,6 +404,7 @@ function AuthPanel({ profile, onSuccess, onBack }: AuthPanelProps): React.ReactE
           onClick={onBack}
           className="rounded-md p-1 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
           aria-label={t('Back')}
+          title={t('Back')}
         >
           ←
         </button>

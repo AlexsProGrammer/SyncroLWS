@@ -313,6 +313,7 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
                     key={c}
                     type="button"
                     aria-label={c}
+                    title={c}
                     aria-pressed={newColor === c}
                     onClick={() => setNewColor(c)}
                     className="h-6 w-6 rounded-full border-2 transition-transform hover:scale-110"

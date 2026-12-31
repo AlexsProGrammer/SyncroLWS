@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.12.0] — 2026-12-31
+
+UI/UX (plan 09): one consistent interface that shows what is going on and forgives mistakes.
+
+> **Things have moved.** The header now holds back/forward, the running timer (no floating pill
+> any more), “+ New” and the sync status with the conflicts (no floating button). Every tool has
+> the same toolbar with the main action on the right. Canvas is now `Ctrl+0`. “Group by” in Tasks
+> is gone. Settings are sorted into General, Account and sync, Workspace and Advanced.
+
+### Added
+
+- German and English; language, first day of the week, clock and currency in the settings.
+- Header with breadcrumb menus, history (`Alt+←` / `Alt+→`), timer and quick create (`Ctrl+N`).
+- Command palette with actions, tools, workspaces and entries; `>` shows actions only;
+  `?` lists all shortcuts.
+- The same filters (text, tag, project, status, date) in the tools, saved per instance.
+- “Deleted – Undo” and a trash per workspace, emptied after 30 days.
+- Conflict view with highlighted differences: Mine, Theirs, Keep both.
+- Detail view: adjustable width, open beside or as a page, previous/next, save status.
+- Sidebar: favourites, groups, hidden tools, adjustable width.
+- Templates for new workspaces and a first start in three steps.
+
+### Changed
+
+- Dialogs close with Escape and give the focus back; the app uses its own confirm and input
+  dialogs.
+- Failures are shown with a message and technical details instead of only being logged.
+- Text is at least 12 px, one icon set, better contrast, visible keyboard focus, reduced motion.
+- Plain wording: “Entry”, “Also use as”, “Create share link”, “Advanced text rules”.
+
+### Fixed
+
+- `syncrohws://entity/<type>/<id>` links lost their first part.
+- Tool shortcuts are saved when a tool is added; no two tools get the same number.
+
 ## [0.11.0] — 2026-12-31
 
 Interconnectivity (plan 08): tools work together through one interface.

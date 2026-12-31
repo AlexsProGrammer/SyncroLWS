@@ -30,7 +30,7 @@ function nameless(file: string): string[] {
       const tag = opening.tagName.getText();
       if (tag === 'button' || tag === 'Button') {
         const names = opening.attributes.properties.map((p) => (ts.isJsxAttribute(p) ? p.name.getText() : '...'));
-        const named = names.includes('...') || names.includes('aria-label') || names.includes('title') || names.includes('asChild');
+        const named = names.includes('...') || names.includes('title') || names.includes('asChild');
         const read = ts.isJsxElement(node) && node.children.some(hasText);
         if (!named && !read) {
           found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
