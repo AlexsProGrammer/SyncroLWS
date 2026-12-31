@@ -132,6 +132,20 @@ html {
   color: hsl(var(--primary));
   text-underline-offset: 2px;
 }
+.rich-text-editor .wiki-link {
+  cursor: pointer;
+  color: hsl(var(--primary));
+  text-decoration: underline;
+}
+.rich-text-editor .wiki-link-missing {
+  text-decoration-style: dashed;
+  opacity: 0.7;
+}
+.rich-text-editor .wiki-link-unclear {
+  color: #d97706;
+  text-decoration-style: wavy;
+}
+
 .note-editor-content .wiki-link:hover {
   text-decoration: underline;
 }

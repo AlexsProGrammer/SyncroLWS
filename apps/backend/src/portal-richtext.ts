@@ -60,6 +60,8 @@ function render(node: Node, depth: number): string {
   const type = String(node.type);
   if (type === 'text') return text(node);
   if (type === 'hardBreak') return '<br>';
+  // A link to another entry: the client only sees what it was called.
+  if (type === 'entityLink') return escape(String(node.attrs?.['label'] ?? ''));
   if (type === 'horizontalRule') return '<hr>';
   const children = Array.isArray(node.content)
     ? node.content.map((child) => render(child as Node, depth + 1)).join('')

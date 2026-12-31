@@ -24,6 +24,9 @@ import {
 } from 'lucide-react';
 import { WikiLink } from './editor/WikiLinkExtension';
 import { TagHighlight } from './editor/TagExtension';
+import { EntityLink } from './editor/EntityLink';
+import { LinkSuggestions } from './editor/LinkSuggestions';
+import { titleIndex } from '@/core/links';
 import { cn } from '@/lib/utils';
 
 const lowlight = createLowlight(common);
@@ -163,6 +166,9 @@ export function RichTextEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const titlesRef = React.useRef<Map<string, string[]> | null>(null);
+  const suggestionKeys = React.useRef<((event: KeyboardEvent) => boolean) | null>(null);
+
   const extensions = React.useMemo<AnyExtension[]>(() => {
     // Disable StarterKit's plain codeBlock when user opts into lowlight version.
     const starter = f.codeBlock
@@ -174,6 +180,8 @@ export function RichTextEditor({
       TextStyle,
       Color.configure({ types: ['textStyle'] }),
       FontSize,
+      // Always known, or stored links would be dropped from a text.
+      EntityLink,
     ];
     if (f.codeBlock) list.push(CodeBlockLowlight.configure({ lowlight }));
     if (f.highlight) list.push(Highlight.configure({ multicolor: true }));
@@ -192,6 +200,7 @@ export function RichTextEditor({
     }
     if (f.wikiLinks) {
       list.push(WikiLink.configure({
+        titles: () => titlesRef.current,
         onLinkClick(linkText: string) { onWikiLinkClick?.(linkText); },
       }));
     }
@@ -216,6 +225,7 @@ export function RichTextEditor({
     extensions,
     content: initialContent,
     editable: !readOnly,
+    editorProps: { handleKeyDown: (_view, event) => suggestionKeys.current?.(event) ?? false },
     // Not called for `setContent(…, false)`, so loading is never a change.
     onUpdate({ editor: ed }) {
       dirtyRef.current = true;
@@ -228,6 +238,17 @@ export function RichTextEditor({
       if (dirtyRef.current) emit(ed);
     },
   });
+
+  React.useEffect(() => {
+    if (!editor || !f.wikiLinks) return;
+    void titleIndex()
+      .then((index) => {
+        titlesRef.current = index;
+        // Draw the marks again; this is no change of the text.
+        if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('wikiLink', true));
+      })
+      .catch((err) => console.error('[links] titles failed:', err));
+  }, [editor, f.wikiLinks]);
 
   React.useEffect(() => {
     if (editorRef) editorRef.current = editor;
@@ -319,6 +340,7 @@ export function RichTextEditor({
           }}
         >
           <EditorContent editor={editor} />
+          {f.wikiLinks && editor && <LinkSuggestions editor={editor} keys={suggestionKeys} />}
           {f.slashMenu && editor && <SlashMenu editor={editor} features={f} />}
         </div>
       )}

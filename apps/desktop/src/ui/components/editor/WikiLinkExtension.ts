@@ -5,6 +5,8 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 export interface WikiLinkOptions {
   /** Called when user clicks a [[link]] — receives the raw link text */
   onLinkClick?: (linkText: string) => void;
+  /** Entries by lower-case title, to mark links that lead nowhere or are unclear. */
+  titles?: () => Map<string, string[]> | null;
 }
 
 const WIKILINK_RE = /\[\[([^\]]+)]]/g;
@@ -20,7 +22,7 @@ export const WikiLink = Extension.create<WikiLinkOptions>({
   name: 'wikiLink',
 
   addOptions() {
-    return { onLinkClick: undefined };
+    return { onLinkClick: undefined, titles: undefined };
   },
 
   addProseMirrorPlugins() {
@@ -43,9 +45,13 @@ export const WikiLink = Extension.create<WikiLinkOptions>({
               while ((match = WIKILINK_RE.exec(node.text)) !== null) {
                 const start = pos + match.index;
                 const end = start + match[0].length;
+                const titles = options.titles?.();
+                const found = titles?.get((match[1] ?? '').trim().toLocaleLowerCase())?.length ?? 0;
+                const state = !titles || found === 1 ? '' : found === 0 ? ' wiki-link-missing' : ' wiki-link-unclear';
                 decorations.push(
                   Decoration.inline(start, end, {
-                    class: 'wiki-link',
+                    class: `wiki-link${state}`,
+                    ...(found > 1 ? { title: 'Unclear: several entries have this title' } : {}),
                     'data-wiki-link': match[1],
                   }),
                 );

@@ -1065,6 +1065,8 @@ export function extractWikiLinkTargets(content_md: string): string[] {
 export async function reconcileWikiLinks(
   from_entity_id: string,
   content_md: string,
+  /** Targets that are stored with their id. */
+  ids: string[] = [],
 ): Promise<{ added: number; removed: number; unresolved: string[] }> {
   const db = getWorkspaceDB();
   const targets = extractWikiLinkTargets(content_md);
@@ -1078,13 +1080,22 @@ export async function reconcileWikiLinks(
         WHERE deleted_at IS NULL AND LOWER(title) IN (${targets.map(() => 'LOWER(?)').join(', ')})`,
       targets,
     );
-    const byName = new Map(rows.map((r) => [r.name, r.id]));
+    const byName = new Map<string, string[]>();
+    for (const r of rows) byName.set(r.name, [...(byName.get(r.name) ?? []), r.id]);
     for (const name of targets) {
       // SQLite's LOWER only changes A–Z.
-      const id = byName.get(name.replace(/[A-Z]/g, (c) => c.toLowerCase()));
-      if (id && id !== from_entity_id) resolved.add(id);
-      else if (!id) unresolved.push(name);
+      const found = byName.get(name.replace(/[A-Z]/g, (c) => c.toLowerCase())) ?? [];
+      // Two entries with the same title: unclear, so no link.
+      if (found.length === 1 && found[0] !== from_entity_id) resolved.add(found[0]!);
+      else if (found.length !== 1) unresolved.push(name);
     }
+  }
+  if (ids.length > 0) {
+    const live = await db.select<{ id: string }[]>(
+      `SELECT id FROM base_entities WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(ids)],
+    );
+    for (const { id } of live) if (id !== from_entity_id) resolved.add(id);
   }
 
   // Existing wiki_link relations originating from this entity.

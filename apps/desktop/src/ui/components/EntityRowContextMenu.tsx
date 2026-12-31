@@ -7,6 +7,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from './context-menu';
+import { dropFiles } from './fileDrop';
 import { ActionItems } from './ActionItems';
 import { eventBus } from '@/core/events';
 import { getAllAspectPlugins } from '@/registry/ToolRegistry';
@@ -86,7 +87,9 @@ export function EntityRowContextMenu({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild>
+        {React.isValidElement(children) ? React.cloneElement(children, dropFiles(entityId)) : children}
+      </ContextMenuTrigger>
       <ContextMenuContent className="min-w-[14rem]">
         <ContextMenuItem onSelect={openDetails}>Open details…</ContextMenuItem>
         <ActionItems entityId={entityId} item={ContextMenuItem} />
