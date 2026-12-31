@@ -6,6 +6,10 @@ import { Input } from '@/ui/components/input';
 import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
 import { localDateKey } from '@/lib/date';
+import { parseAmount } from '@/lib/money';
+import { formatNumber } from '@/i18n/format';
+import { usePrefs } from '@/store/prefsStore';
+import { useDraft } from '@/ui/hooks/useDraft';
 import {
   Select,
   SelectContent,
@@ -37,6 +41,24 @@ function fromDateInputValue(v: string): string | null {
   // The local midnight of the chosen day.
   const d = new Date(v + 'T00:00:00');
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** A number with two decimals, held in hundredths. Empty is none. */
+function AmountField({ label, value, onSave }: { label: string; value: number | null; onSave: (hundredths: number | null) => void }): React.ReactElement {
+  const id = React.useId();
+  const draft = useDraft(value === null ? '' : formatNumber(value / 100, { useGrouping: false }), (text) => {
+    if (!text.trim()) onSave(null);
+    else {
+      const next = parseAmount(text);
+      if (next !== null) onSave(next);
+    }
+  });
+  return (
+    <div>
+      <label htmlFor={id} className="text-xs font-medium text-muted-foreground">{label}</label>
+      <Input id={id} inputMode="decimal" className="h-9" value={draft.value} onChange={(e) => draft.change(e.target.value)} onFocus={draft.focus} onBlur={draft.blur} />
+    </div>
+  );
 }
 
 export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps): React.ReactElement {
@@ -79,7 +101,7 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
             <SelectContent>
               {STATUS_OPTIONS.map((s) => (
                 <SelectItem key={s} value={s}>
-                  {s.replace('_', ' ')}
+                  {{ active: t('Active'), on_hold: t('On hold'), completed: t('Completed'), archived: t('Archived') }[s]}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -95,6 +117,24 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
             className="h-9"
           />
         </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3">
+        <AmountField
+          label={t('Budget (hours)')}
+          value={data.budget_hours ? Math.round(data.budget_hours * 100) : null}
+          onSave={(cents) => onChange({ budget_hours: cents ? cents / 100 : null })}
+        />
+        <AmountField
+          label={t('Budget ({{currency}})', { currency: usePrefs.getState().currency })}
+          value={data.budget_cents ?? null}
+          onSave={(cents) => onChange({ budget_cents: cents || null })}
+        />
+        <AmountField
+          label={t('Hourly rate ({{currency}})', { currency: usePrefs.getState().currency })}
+          value={data.hourly_rate_cents || null}
+          onSave={(cents) => onChange({ hourly_rate_cents: cents ?? 0 })}
+        />
       </div>
 
       <div>

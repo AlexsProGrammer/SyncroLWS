@@ -5,7 +5,7 @@ import type { CalendarItem, ToolCapabilities } from '@/registry/capabilities';
 import { createEntity, listByAspect, updateAspect, type AspectWithCore } from '@/core/entityStore';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { startTimerAction } from '@/core/timerAction';
-import { isTaskDone, setTaskDone } from '@/core/tasks';
+import { isTaskDone, nextOrder, setTaskDone } from '@/core/tasks';
 import { localDateKey, addDaysToKey, weekKey } from '@/lib/date';
 import type { TaskAspectData } from '@syncrohws/shared-types';
 
@@ -21,7 +21,7 @@ export const capabilities: ToolCapabilities = {
       const tool_instance_id = await resolveToolInstance('tasks', ctx.toolInstanceId);
       const { core } = await createEntity({
         core: { title: text, parent_id: ctx.projectId ?? null },
-        aspects: [{ aspect_type: 'task', data: { column_id: 'todo' }, tool_instance_id }],
+        aspects: [{ aspect_type: 'task', data: { column_id: 'todo' }, tool_instance_id, sort_order: await nextOrder(tool_instance_id) }],
       });
       return core.id;
     },

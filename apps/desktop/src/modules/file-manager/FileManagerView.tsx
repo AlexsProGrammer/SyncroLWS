@@ -5,7 +5,10 @@
  * the server. `core/fileStore.ts` stores and transfers the content.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { fileUsage, renameFile, type FileUse } from '@/core/files';
+import { promptText } from '@/ui/components/ConfirmDialog';
+import { FilePreview } from './FilePreview';
 import { getCurrentWorkspaceId, openWorkspaceDB, type WorkspaceHandle } from '@/core/db';
 import { eventBus } from '@/core/events';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
@@ -58,6 +61,7 @@ interface FileItem {
   /** Display name from the file_attachment aspect. */
   name: string;
   entity_id: string;
+  aspect_id: string;
   project_id: string | null;
   project_name?: string;
   state: FileState;
@@ -100,15 +104,6 @@ function FileIcon({ mime, className }: { mime: string; className: string }): Rea
   return <Icon className={className} aria-hidden />;
 }
 
-function isPreviewable(mime: string): boolean {
-  return (
-    mime.startsWith('image/') ||
-    mime === 'application/pdf' ||
-    mime.startsWith('text/') ||
-    mime === 'text/markdown'
-  );
-}
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function FileManagerView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
@@ -118,7 +113,7 @@ export function FileManagerView({ toolInstanceId }: { toolInstanceId?: string })
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [dragOver, setDragOver] = useState(false);
   const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
-  const [previewContent, setPreviewContent] = useState<string | null>(null);
+  const [usage, setUsage] = useState<FileUse[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const [autoMb, setAutoMb] = useState<number | null>(null);
 
@@ -149,6 +144,7 @@ export function FileManagerView({ toolInstanceId }: { toolInstanceId?: string })
           created_at: core.created_at,
           name: data.name || core.title || t('Untitled'),
           entity_id: core.id,
+          aspect_id: aspect.id,
           project_id: projectIn(tree, core.id),
           project_name: tree.get(projectIn(tree, core.id) ?? '') ? names.get(projectIn(tree, core.id)!) : undefined,
           state: failed
@@ -255,20 +251,41 @@ export function FileManagerView({ toolInstanceId }: { toolInstanceId?: string })
 
   // ── Preview ───────────────────────────────────────────────────────────────
 
-  const openPreview = useCallback(async (item: FileItem) => {
+  const openPreview = useCallback((item: FileItem) => {
     setPreviewFile(item);
-    setPreviewContent(null);
-
-    if (item.mime_type.startsWith('text/') || item.mime_type === 'application/json') {
-      try {
-        const { readTextFile } = await import('@tauri-apps/plugin-fs');
-        const text = await readTextFile(item.local_path);
-        setPreviewContent(text.slice(0, 50000)); // Cap at 50k chars
-      } catch {
-        setPreviewContent(t('The file could not be read.'));
-      }
-    }
+    setUsage([]);
+    void fileUsage(item.entity_id, item.hash)
+      .then(setUsage)
+      .catch((err) => reportError(t('The uses of the file could not be read.'), err));
   }, []);
+
+  const openOutside = (item: FileItem): void =>
+    void run(
+      async () => {
+        if (!(await invoke<boolean>('open_file', { path: item.local_path, name: item.name }))) {
+          eventBus.emit('notification:show', {
+            title: t('Not opened'),
+            body: t('Files of this kind could run programs. Use “Save as…” and open it yourself if you trust it.'),
+            type: 'info',
+          });
+        }
+      },
+      { error: t("The file couldn't be opened.") },
+    );
+
+  const saveAs = (item: FileItem): void =>
+    void run(() => invoke('save_file_as', { path: item.local_path, name: item.name }), {
+      error: t("The file couldn't be saved."),
+    });
+
+  const rename = async (item: FileItem): Promise<void> => {
+    const name = (await promptText({ title: t('Rename file'), value: item.name, confirm: t('Rename') }))?.trim();
+    if (!name || name === item.name) return;
+    await run(() => renameFile(item.entity_id, item.aspect_id, name), {
+      error: t("The change couldn't be saved. Please try again."),
+    });
+    setPreviewFile((shown) => (shown?.entity_id === item.entity_id ? { ...shown, name } : shown));
+  };
 
   // ── Download and open ────────────────────────────────────────────────────
 
@@ -294,7 +311,7 @@ export function FileManagerView({ toolInstanceId }: { toolInstanceId?: string })
 
   const open = (item: FileItem): void => {
     if (!item.local_path || item.state === 'failed') void fetchFile(item);
-    else if (isPreviewable(item.mime_type)) void openPreview(item);
+    else openPreview(item);
   };
 
   // ── Filtered list ─────────────────────────────────────────────────────────
@@ -474,24 +491,37 @@ export function FileManagerView({ toolInstanceId }: { toolInstanceId?: string })
 
           {previewFile && (
             <div className="mt-2">
-              {previewFile.mime_type.startsWith('image/') && (
-                <img
-                  src={convertFileSrc(previewFile.local_path)}
-                  alt={previewFile.name}
-                  className="max-h-[60vh] w-full rounded-lg object-contain"
-                />
-              )}
-              {(previewFile.mime_type.startsWith('text/') ||
-                previewFile.mime_type === 'application/json') && (
-                <pre className="max-h-[60vh] overflow-auto rounded-lg bg-muted p-4 text-xs text-foreground">
-                  {previewContent ?? t('Loading…')}
-                </pre>
-              )}
-              {previewFile.mime_type === 'application/pdf' && (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  {t('PDFs can’t be shown here. The file is saved at {{path}}', { path: previewFile.local_path })}
-                </p>
-              )}
+              <FilePreview
+                path={previewFile.local_path}
+                name={previewFile.name}
+                mime={previewFile.mime_type}
+                size={previewFile.size_bytes}
+              />
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => openOutside(previewFile)}>{t('Open')}</Button>
+                <Button size="sm" variant="outline" onClick={() => saveAs(previewFile)}>{t('Save as…')}</Button>
+                <Button size="sm" variant="outline" onClick={() => void rename(previewFile)}>{t('Rename')}</Button>
+              </div>
+
+              <div className="mt-3 text-xs">
+                <p className="font-semibold text-muted-foreground">{t('Used in')}</p>
+                {previewFile.project_name && <p>{t('Project: {{name}}', { name: previewFile.project_name })}</p>}
+                {usage.map((use) => (
+                  <button
+                    key={use.id}
+                    type="button"
+                    className="block underline"
+                    onClick={() => {
+                      setPreviewFile(null);
+                      eventBus.emit('nav:open-detail-sheet', { id: use.id });
+                    }}
+                  >
+                    {use.title}
+                  </button>
+                ))}
+                {!usage.length && !previewFile.project_name && <p className="text-muted-foreground">{t('Not used anywhere else.')}</p>}
+              </div>
 
               <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
                 <span>{formatSize(previewFile.size_bytes)}</span>

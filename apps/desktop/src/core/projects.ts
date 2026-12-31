@@ -89,16 +89,33 @@ export async function listProjectEntries(projectId: string, type?: AspectType): 
   return type ? entries.filter((e) => e.aspects.some((a) => a.aspect_type === type)) : entries;
 }
 
+/** The hourly rate a project sets for its time logs, in cents. 0 if it has none. */
+export async function projectRate(projectId: string | null | undefined, ws?: WorkspaceHandle): Promise<number> {
+  if (!projectId) return 0;
+  const [row] = await (ws?.db ?? getWorkspaceDB()).select<{ rate: number | null }[]>(
+    `SELECT json_extract(data, '$.hourly_rate_cents') AS rate FROM entity_aspects
+      WHERE entity_id = ? AND aspect_type = 'project' AND deleted_at IS NULL LIMIT 1`,
+    [projectId],
+  );
+  return Number(row?.rate) || 0;
+}
+
 export interface ProjectRef {
   id: string;
   title: string;
+  /** Left out of selection lists. */
+  archived?: boolean;
 }
 
 export async function listProjects(ws?: WorkspaceHandle): Promise<ProjectRef[]> {
-  const rows = await (ws?.db ?? getWorkspaceDB()).select<ProjectRef[]>(
-    `SELECT b.id AS id, b.title AS title FROM base_entities b
+  const found = await (ws?.db ?? getWorkspaceDB()).select<{ id: string; title: string; archived: number }[]>(
+    `SELECT b.id AS id, b.title AS title,
+            EXISTS (SELECT 1 FROM entity_aspects a WHERE a.entity_id = b.id AND a.aspect_type = 'project'
+                     AND a.deleted_at IS NULL AND json_extract(a.data, '$.status') = 'archived') AS archived
+       FROM base_entities b
       WHERE b.deleted_at IS NULL AND ${IS_PROJECT}`,
   );
+  const rows = found.map((p): ProjectRef => ({ id: p.id, title: p.title, ...(p.archived ? { archived: true } : {}) }));
   return rows.sort((a, b) => a.title.localeCompare(b.title));
 }
 

@@ -4,6 +4,8 @@ use tauri_plugin_deep_link::DeepLinkExt;
 mod backup;
 mod batch;
 mod commands;
+mod file_actions;
+mod page_info;
 mod secrets;
 
 // ── Deep Links ────────────────────────────────────────────────────────────────
@@ -47,6 +49,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             // Before the UI can open a database: setup blocks its commands.
             let app_data = app.path().app_data_dir()?;
@@ -66,6 +69,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_active_window,
+            page_info::fetch_page_info,
+            file_actions::open_file,
+            file_actions::save_file_as,
             commands::create_profile_folder,
             commands::get_profile_path,
             commands::create_workspace_folder,

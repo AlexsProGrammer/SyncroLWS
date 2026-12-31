@@ -33,7 +33,8 @@ import {
 } from '@/ui/components/dialog';
 import type { HabitAspectData } from '@syncrohws/shared-types';
 import { addDays, parseDateKey } from '@/lib/date';
-import { periodKey, type Frequency } from '@/core/habitPeriod';
+import { isOff, periodKey, streakOf, type Frequency } from '@/core/habitPeriod';
+import { ScheduleFields } from './ScheduleFields';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -45,16 +46,9 @@ export function getStreak(
   completions: Record<string, number>,
   targetCount: number,
   frequency: Frequency,
+  off: Partial<HabitAspectData> = {},
 ): number {
-  const step = frequency === 'daily' ? -1 : -7;
-  const done = (date: Date) => (completions[periodKey(frequency, date)] ?? 0) >= targetCount;
-  let streak = 0;
-  for (let date = addDays(new Date(), step); done(date) && streak <= 1000; date = addDays(date, step)) {
-    streak++;
-  }
-  // The running period counts once it is complete, and does not break the streak before.
-  if (done(new Date())) streak++;
-  return streak;
+  return streakOf({ ...off, completions, target_count: targetCount, frequency });
 }
 
 /** The last 90 days of a daily habit, or the last 13 weeks of a weekly one. */
@@ -255,11 +249,13 @@ export function HabitsView({ toolInstanceId }: { toolInstanceId?: string }): Rea
       const key = periodKey(frequency);
       const current = completions[key] ?? 0;
       const completed = current >= target;
-      const streak = getStreak(completions, target, frequency);
-      return { item, data, frequency, target, completions, key, current, completed, streak };
+      const streak = getStreak(completions, target, frequency, data);
+      const off = !completed && isOff(data);
+      return { item, data, frequency, target, completions, key, current, completed, streak, off };
     });
   }, [activeHabits]);
 
+  const dueCount = activeHabitsDerived.filter((h) => !h.off).length;
   const completedCount = useMemo(
     () => activeHabitsDerived.filter((h) => h.completed).length,
     [activeHabitsDerived],
@@ -281,7 +277,7 @@ export function HabitsView({ toolInstanceId }: { toolInstanceId?: string }): Rea
         {activeHabits.length > 0 && (
           <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
             {t('Today’s habits')}
-            <Badge variant="outline" className="text-xs">{completedCount}/{activeHabits.length}</Badge>
+            <Badge variant="outline" className="text-xs">{completedCount}/{dueCount}</Badge>
           </h3>
         )}
         {activeHabits.length === 0 &&
@@ -290,7 +286,7 @@ export function HabitsView({ toolInstanceId }: { toolInstanceId?: string }): Rea
           ) : (
             <EmptyState text={t('Habits are things you tick off every day or week. Streaks show how you are doing.')} action={t('Create a habit')} onAction={() => setShowCreateDialog(true)} />
           ))}
-        {activeHabitsDerived.map(({ item, frequency, target, current, completed, streak }) => {
+        {activeHabitsDerived.map(({ item, frequency, target, current, completed, streak, off }) => {
           const color = item.core.color;
           const icon = item.core.icon || '✅';
 
@@ -329,6 +325,7 @@ export function HabitsView({ toolInstanceId }: { toolInstanceId?: string }): Rea
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-foreground">{item.core.title}</span>
                   <Badge variant="outline" className="text-xs">{frequencyName(frequency)}</Badge>
+                  {off && <Badge variant="secondary" className="text-xs">{t('Off')}</Badge>}
                   {target > 1 && (
                     <span className="text-xs text-muted-foreground">{current}/{target}</span>
                   )}
@@ -450,14 +447,14 @@ export function HabitsView({ toolInstanceId }: { toolInstanceId?: string }): Rea
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs text-muted-foreground">{t('Target count')}</label>
+                <label className="mb-1 block text-xs text-muted-foreground">{newFrequency === 'daily' ? t('Times per day') : t('Times per week')}</label>
                 <Input
                   type="number"
                   min={1}
                   max={100}
                   value={newTarget}
                   onChange={(e) => setNewTarget(Math.max(1, Number(e.target.value) || 1))}
-                  aria-label={t('Target count')}
+                  aria-label={newFrequency === 'daily' ? t('Times per day') : t('Times per week')}
                   className="h-8 text-sm"
                 />
               </div>
@@ -491,7 +488,7 @@ export function HabitsView({ toolInstanceId }: { toolInstanceId?: string }): Rea
                 <div className="flex flex-wrap items-center gap-3">
                   <Badge variant="outline">{frequencyName(frequency)}</Badge>
                   <Badge variant="secondary">
-                    {streakText(getStreak(completions, target, frequency), frequency)}
+                    {streakText(getStreak(completions, target, frequency, d), frequency)}
                   </Badge>
                   <Badge variant="secondary">
                     {frequency === 'daily' ? t('Target: {{count}} per day', { count: target }) : t('Target: {{count}} per week', { count: target })}
@@ -504,6 +501,15 @@ export function HabitsView({ toolInstanceId }: { toolInstanceId?: string }): Rea
                   </label>
                   <ContributionGraph completions={completions} target={target} color={color} frequency={frequency} />
                 </div>
+
+                <ScheduleFields
+                  data={d}
+                  onChange={(patch) =>
+                    void run(() => updateAspect(selectedHabit.aspect.id, { data: patch }), {
+                      error: t("The habit couldn't be saved. Please try again."),
+                    })
+                  }
+                />
 
                 <div className="flex justify-end gap-2">
                   <Button variant="outline" size="sm" onClick={() => openDetail(selectedHabit.core.id)}>

@@ -230,33 +230,74 @@ interface Attachment {
   mime_type: string;
 }
 
-/** Files named by entries and drawings of the workspace. */
+/** Aspects that can name files. */
+export const FILE_ASPECTS = ['file_attachment', 'canvas_document', 'note', 'bookmark'] as const;
+
+interface DocNode {
+  type?: string;
+  attrs?: { hash?: unknown };
+  content?: DocNode[];
+}
+
+/** The files one aspect names: attachment, drawing images and preview, note images, favicon. */
+export function filesOf(aspectType: string, raw: Record<string, unknown>): Attachment[] {
+  const data = raw as Partial<Attachment> & {
+    snapshot?: { files?: Record<string, { hash?: string; mimeType?: string }> };
+    thumbnail_hash?: string | null;
+    favicon_hash?: string | null;
+    content_json?: string;
+  };
+  const only = (hash: string, mime_type = 'application/octet-stream'): Attachment => ({
+    hash,
+    name: '',
+    size_bytes: 0,
+    mime_type,
+  });
+  if (aspectType === 'file_attachment') {
+    if (!data.hash) return [];
+    return [
+      {
+        hash: data.hash,
+        name: data.name ?? '',
+        size_bytes: data.size_bytes ?? 0,
+        mime_type: data.mime_type ?? 'application/octet-stream',
+      },
+    ];
+  }
+  if (aspectType === 'canvas_document') {
+    const images = Object.values(data.snapshot?.files ?? {}).flatMap((image) =>
+      image.hash ? [only(image.hash, image.mimeType)] : [],
+    );
+    return data.thumbnail_hash ? [...images, only(data.thumbnail_hash, 'image/png')] : images;
+  }
+  if (aspectType === 'bookmark') return data.favicon_hash ? [only(data.favicon_hash)] : [];
+  if (aspectType !== 'note' || !data.content_json) return [];
+  const found: Attachment[] = [];
+  const walk = (node: DocNode): void => {
+    if (node.type === 'image' && typeof node.attrs?.hash === 'string') found.push(only(node.attrs.hash));
+    node.content?.forEach(walk);
+  };
+  try {
+    walk(JSON.parse(data.content_json) as DocNode);
+  } catch {
+    /* not a document */
+  }
+  return found;
+}
+
+/** Files named by entries of the workspace. */
 async function referencedFiles(ws: WorkspaceHandle): Promise<Map<string, Attachment>> {
   const rows = await ws.db.select<{ aspect_type: string; data: string }[]>(
     `SELECT a.aspect_type AS aspect_type, a.data AS data
        FROM entity_aspects a
        INNER JOIN base_entities b ON b.id = a.entity_id AND b.deleted_at IS NULL
-      WHERE a.deleted_at IS NULL AND a.aspect_type IN ('file_attachment', 'canvas_document')`,
+      WHERE a.deleted_at IS NULL AND a.aspect_type IN (${FILE_ASPECTS.map((a) => `'${a}'`).join(', ')})`,
   );
   const out = new Map<string, Attachment>();
   for (const row of rows) {
-    const data = JSON.parse(row.data) as Partial<Attachment> & {
-      snapshot?: { files?: Record<string, { hash?: string; mimeType?: string }> };
-    };
-    if (row.aspect_type === 'file_attachment') {
-      if (!data.hash) continue;
-      out.set(data.hash, {
-        hash: data.hash,
-        name: data.name ?? '',
-        size_bytes: data.size_bytes ?? 0,
-        mime_type: data.mime_type ?? 'application/octet-stream',
-      });
-    } else {
-      for (const image of Object.values(data.snapshot?.files ?? {})) {
-        if (!image.hash || out.has(image.hash)) continue;
-        const mime_type = image.mimeType ?? 'application/octet-stream';
-        out.set(image.hash, { hash: image.hash, name: '', size_bytes: 0, mime_type });
-      }
+    for (const file of filesOf(row.aspect_type, JSON.parse(row.data) as Record<string, unknown>)) {
+      // The attachment knows the name and the size.
+      if (!out.has(file.hash) || file.name) out.set(file.hash, file);
     }
   }
   return out;

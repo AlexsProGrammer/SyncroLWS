@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.13.0] — 2026-12-31
+
+Tool features (plan 10, all **A** items). Update every device: older versions can drop the new
+fields when they save an entry.
+
+### Added
+
+- Tasks: a column can stand for a status, sorting by dragging, list view, assignee and labels
+  of the board.
+- Calendar: repetition editor, “this / this and following / all” for a series, week numbers,
+  reminders.
+- Notes: editor beside the list, tables, pictures stored as files, `#tags` from the text.
+- Time: editable start and end, hourly rate per project, one place for reports with filters.
+- Pomodoro: pause, sound and notification, choice whether the next phase starts by itself.
+- Projects: deadline and budget with a warning at 80 %; archived projects leave selection lists.
+- Habits: times per week, days off that keep a streak, reminders.
+- Bookmarks: checked addresses, system browser, title and icon loaded from the page.
+- Files: preview, open, save as, rename, where a file is used and a warning before deleting.
+- Canvas: overview of all boards with preview picture and rename.
+- Analytics: rename, delete and re-import datasets; dashboards are normal entries and sync.
+  The imported rows stay on the importing device.
+
+### Privacy
+
+- Adding a bookmark contacts its website (can be turned off); see `docs/privacy.md`.
+
 ## [0.12.0] — 2026-12-31
 
 UI/UX (plan 09): one consistent interface that shows what is going on and forgives mistakes.

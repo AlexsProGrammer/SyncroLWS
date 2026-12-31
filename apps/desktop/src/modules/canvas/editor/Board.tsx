@@ -10,9 +10,10 @@ import { reportError } from '@/core/feedback';
 import { t } from '@/i18n';
 import { usePrefs } from '@/store/prefsStore';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Excalidraw, CaptureUpdateAction } from '@excalidraw/excalidraw';
+import { Excalidraw, CaptureUpdateAction, exportToBlob } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import { getCurrentWorkspaceId, openWorkspaceDB, type WorkspaceHandle } from '@/core/db';
+import { importFile, removeIfUnused } from '@/core/fileStore';
 import { loadCanvasDocument, saveCanvasDocument } from '@/core/entityStore';
 import { eventBus } from '@/core/events';
 import { writeMeta, readMeta } from '@/core/sync/context';
@@ -24,6 +25,7 @@ import {
   signature,
   snapshotOf,
   storeImage,
+  thumbnailOf,
   type Snapshot,
 } from '../document';
 import { hasShapes, readIndexedDb, readShapeRows } from '../legacy';
@@ -114,6 +116,9 @@ function Editor({ board }: { board: Board }): React.ReactElement {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const images = useRef<Snapshot['files']>({ ...board.snapshot.files });
   const chain = useRef(Promise.resolve());
+  const thumbnail = useRef(thumbnailOf(board.base));
+  /** The drawing as last saved, if the preview does not show it yet. */
+  const unpictured = useRef<{ snapshot: Snapshot; files: any } | null>(null);
 
   const flush = useCallback((): void => {
     if (timer.current) clearTimeout(timer.current);
@@ -142,12 +147,49 @@ function Editor({ board }: { board: Board }): React.ReactElement {
         base.current = await saveCanvasDocument(ws, {
           toolInstanceId: instance,
           title: board.title,
-          document: documentOf(snapshot),
+          document: documentOf(snapshot, thumbnail.current),
           base: base.current,
         });
+        unpictured.current = { snapshot, files: change.files };
       } catch (err) {
         reportError(t('The drawing was not saved. Draw something or reopen it to try again.'), err);
         notify(t("The drawing couldn't be saved. Please try again."), 'error');
+      }
+    });
+  }, [ws, instance, board.title]);
+
+  // The preview is drawn once on leaving, not after every change.
+  const picture = useCallback((): void => {
+    chain.current = chain.current.then(async () => {
+      const last = unpictured.current;
+      if (!last) return;
+      unpictured.current = null;
+      try {
+        let next: string | null = null;
+        if (last.snapshot.elements.length) {
+          const blob = await exportToBlob({
+            elements: last.snapshot.elements,
+            files: last.files,
+            appState: { ...last.snapshot.appState, exportBackground: true },
+            maxWidthOrHeight: 320,
+            mimeType: 'image/png',
+          });
+          next = (await importFile(ws, blob, 'preview.png')).hash;
+        }
+        const old = thumbnail.current;
+        if (next === old) return;
+        thumbnail.current = next;
+        base.current = await saveCanvasDocument(ws, {
+          toolInstanceId: instance,
+          title: board.title,
+          document: documentOf(last.snapshot, next),
+          base: base.current,
+        });
+        if (old) await removeIfUnused(ws, old);
+        eventBus.emit('files:changed', undefined);
+      } catch (err) {
+        // The drawing is saved; only its preview is missing.
+        console.warn('[canvas] no preview:', err);
       }
     });
   }, [ws, instance, board.title]);
@@ -158,8 +200,9 @@ function Editor({ board }: { board: Board }): React.ReactElement {
     return () => {
       window.removeEventListener('beforeunload', flush);
       flush();
+      picture();
     };
-  }, [flush]);
+  }, [flush, picture]);
 
   const showImages = useCallback(
     async (editor: any, files: Snapshot['files']): Promise<void> => {
@@ -193,6 +236,8 @@ function Editor({ board }: { board: Board }): React.ReactElement {
       if (!stored || stored.data === base.current || pending.current) return;
       const next = snapshotOf(stored.data);
       base.current = stored.data;
+      thumbnail.current = thumbnailOf(stored.data);
+      unpictured.current = null;
       images.current = { ...next.files };
       saved.current = signature(next.elements, next.appState.viewBackgroundColor);
       api.updateScene({

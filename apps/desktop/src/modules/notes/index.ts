@@ -2,6 +2,7 @@ import { t } from '@/i18n';
 import { reportError } from '@/core/feedback';
 import { eventBus } from '@/core/events';
 import { reconcileEntityLinks } from '@/core/links';
+import { syncTextTags } from './textTags';
 import type { HybridEntity, NoteAspectData } from '@syncrohws/shared-types';
 
 function noteData(entity: HybridEntity): Partial<NoteAspectData> {
@@ -37,7 +38,9 @@ export function init(): void {
     void reconcileEntityLinks(id).catch((err) => reportError(t('The links of the note were not updated'), err));
   };
   const onAspect = ({ aspect }: { aspect: { aspect_type: string; entity_id: string } }): void => {
-    if (aspect.aspect_type === 'note') reconcile(aspect.entity_id);
+    if (aspect.aspect_type !== 'note') return;
+    reconcile(aspect.entity_id);
+    void syncTextTags(aspect.entity_id).catch((err) => reportError(t('The tags of the note were not updated'), err));
   };
 
   eventBus.on('aspect:added', onAspect);

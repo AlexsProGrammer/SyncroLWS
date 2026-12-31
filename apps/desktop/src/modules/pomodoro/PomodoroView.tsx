@@ -8,9 +8,9 @@ import { listByAspect } from '@/core/entityStore';
 import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
 import { useEntityList } from '@/ui/hooks/useEntityList';
 import { isTaskDone } from '@/core/tasks';
-import { phaseLabel, usePomodoroStore, type Phase } from '@/store/pomodoroStore';
+import { elapsedSeconds, phaseLabel, phaseSeconds, usePomodoroStore, type Phase } from '@/store/pomodoroStore';
 import { localDateKey } from '@/lib/date';
-import { secondsSince, useNow } from '@/lib/useNow';
+import { useNow } from '@/lib/useNow';
 import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
 import { Badge } from '@/ui/components/badge';
@@ -72,19 +72,19 @@ function CircularTimer({
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): React.ReactElement {
-  const { config, phase, startedAt, totalSeconds, interval: currentInterval, label, taskId } = usePomodoroStore();
-  const { setConfig, setLabel, setTask, start, stop, skip } = usePomodoroStore.getState();
+  const { config, phase, startedAt, pausedAt, next, totalSeconds, interval: currentInterval, label, taskId } = usePomodoroStore();
+  const { setConfig, setLabel, setTask, start, stop, skip, pause, resume } = usePomodoroStore.getState();
   const [completedToday, setCompletedToday] = useState(0);
   const [showConfig, setShowConfig] = useState(false);
   const [pipActive, setPipActive] = useState(false);
   const pipWindowRef = useRef<WebviewWindow | null>(null);
 
   const tasks = useEntityList({ type: 'task' }).items.filter((task) => task.core.id === taskId || !isTaskDone(task.aspect.data));
-  const now = useNow(phase !== 'idle', 500);
+  const now = useNow(phase !== 'idle' && !pausedAt, 500);
   const remaining =
     phase === 'idle' || !startedAt
-      ? config.focusMinutes * 60
-      : Math.max(0, totalSeconds - secondsSince(startedAt, now));
+      ? phaseSeconds(next ?? 'focus', config)
+      : Math.max(0, totalSeconds - elapsedSeconds({ startedAt, pausedAt }, pausedAt ? undefined : now));
 
   // ── Load today's completed focus sessions ─────────────────────────────────
 
@@ -172,7 +172,7 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
 
   // ── Action handlers ───────────────────────────────────────────────────────
 
-  const handleStart = (): void => void start('focus', toolInstanceId ?? null);
+  const handleStart = (): void => void start(next ?? 'focus', toolInstanceId ?? null);
   const handleStop = (): void => void stop();
   const handleSkip = (): void => void skip();
 
@@ -184,7 +184,11 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
         { label: showConfig ? t('Hide timer settings') : t('Timer settings'), onSelect: () => setShowConfig(!showConfig) },
         { label: pipActive ? t('Close the small window') : t('Show in a small window'), onSelect: () => void (pipActive ? closePip() : openPip()) },
       ]}
-      primaryAction={{ label: t('Start focus'), onClick: handleStart, disabled: phase !== 'idle' }}
+      primaryAction={{
+        label: next && next !== 'focus' ? t('Start {{phase}}', { phase: phaseLabel(next) }) : t('Start focus'),
+        onClick: handleStart,
+        disabled: phase !== 'idle',
+      }}
     />
     <div className="flex flex-1 flex-col items-center overflow-auto p-6">
       <div className="mb-6 flex items-center gap-3">
@@ -224,8 +228,19 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
         ))}
       </select>
 
+      {pausedAt && <p className="mt-4 text-sm font-medium" role="status">{t('Paused')}</p>}
+      {phase === 'idle' && next && (
+        <div className="mt-4 flex items-center gap-2">
+          <p className="text-sm" role="status">{t('Next: {{phase}}', { phase: phaseLabel(next) })}</p>
+          <Button variant="outline" size="sm" onClick={handleStop}>{t('Reset')}</Button>
+        </div>
+      )}
+
       {phase !== 'idle' && (
         <div className="mt-6 flex items-center gap-3">
+          <Button size="sm" onClick={() => void (pausedAt ? resume() : pause())}>
+            {pausedAt ? t('Continue') : t('Pause')}
+          </Button>
           <Button variant="outline" size="sm" onClick={handleStop}>{t('Stop')}</Button>
           <Button variant="secondary" size="sm" onClick={handleSkip}>{t('Skip')}</Button>
         </div>
@@ -279,6 +294,13 @@ export function PomodoroView({ toolInstanceId }: { toolInstanceId?: string }): R
               disabled={phase !== 'idle'} className="h-8 text-sm"
             />
           </div>
+          {([['autoStart', t('Start the next phase by itself')], ['sound', t('Sound at the end of a phase')]] as const).map(([key, text]) => (
+            <label key={key} className="col-span-2 flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={config[key]} onChange={(e) => void setConfig({ [key]: e.target.checked })} />
+              {text}
+            </label>
+          ))}
+          <p className="col-span-2 text-xs text-muted-foreground">{t('These settings are saved on this device.')}</p>
         </div>
       )}
 

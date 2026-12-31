@@ -3,12 +3,13 @@
  */
 import { formatDate } from '@/i18n/format';
 import { reportError } from '@/core/feedback';
-import { formatMoney } from '@/i18n/format';
+import { formatMoney, formatNumber } from '@/i18n/format';
+import { parseAmount } from '@/lib/money';
 import { usePrefs } from '@/store/prefsStore';
 import { t } from '@/i18n';
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { createEntity } from '@/core/entityStore';
-import { findProjectByName } from '@/core/projects';
+import { findProjectByName, projectRate } from '@/core/projects';
 import { useProjects } from '@/ui/hooks/useProjects';
 import { SharedNotice } from '@/ui/components/ProjectPicker';
 import { resolveToolInstance } from '@/core/toolInstances';
@@ -36,6 +37,10 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
   const [saving, setSaving] = useState(false);
   const projects = useProjects();
   const chosen = projects.find((p) => p.title.trim().toLocaleLowerCase() === project.trim().toLocaleLowerCase())?.id ?? null;
+  const [defaultRate, setDefaultRate] = useState(0);
+  useEffect(() => {
+    void projectRate(chosen).then(setDefaultRate);
+  }, [chosen]);
   const [success, setSuccess] = useState(false);
 
   const reset = useCallback(() => {
@@ -59,12 +64,10 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
       await loadKeywords();
       const parsed = parseTimeLogDescription(description.trim());
 
-      const rateCents = billable && hourlyRate
-        ? Math.round(parseFloat(hourlyRate) * 100)
-        : 0;
-
       const name = project.trim() || parsed.project;
       const found = await findProjectByName(name);
+      // An empty rate means the rate of the project.
+      const rateCents = (hourlyRate.trim() ? parseAmount(hourlyRate) : null) ?? (await projectRate(found?.id));
 
       const data: TimeLogAspectData = {
         start: start.toISOString(),
@@ -103,10 +106,8 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
   const previewDuration = preview
     ? `${Math.floor(preview.seconds / 3600)}h ${Math.floor((preview.seconds % 3600) / 60)}m`
     : '—';
-  const previewCost =
-    preview && billable && !Number.isNaN(parseFloat(hourlyRate))
-      ? ((preview.seconds / 3600) * parseFloat(hourlyRate)).toFixed(2)
-      : null;
+  const rate = (hourlyRate.trim() ? parseAmount(hourlyRate) : null) ?? defaultRate;
+  const previewCost = preview && billable && rate > 0 ? Math.round((preview.seconds / 3600) * rate) : null;
 
   return (
     <div className="mx-auto max-w-lg">
@@ -186,7 +187,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
           {previewCost !== null && (
             <div className="text-right">
               <p className="text-xs text-muted-foreground">{t('Estimated cost')}</p>
-              <p className="font-mono text-lg font-semibold text-green-700 dark:text-green-400">{formatMoney(Number(previewCost) * 100)}</p>
+              <p className="font-mono text-lg font-semibold text-green-700 dark:text-green-400">{formatMoney(previewCost)}</p>
             </div>
           )}
         </div>
@@ -205,12 +206,10 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
               {t('Hourly rate ({{currency}})', { currency: usePrefs.getState().currency })}
             </label>
             <input
-              type="number"
-              min="0"
-              step="0.01"
+              inputMode="decimal"
               value={hourlyRate}
               onChange={(e) => setHourlyRate(e.target.value)}
-              placeholder="75.00"
+              placeholder={formatNumber((defaultRate || 7500) / 100, { minimumFractionDigits: 2, useGrouping: false })}
               className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>

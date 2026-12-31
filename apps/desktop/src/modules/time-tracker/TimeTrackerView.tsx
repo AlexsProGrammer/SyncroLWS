@@ -1,6 +1,6 @@
 /**
- * TimeTrackerView — the timer (see `timerStore`), the newest logs, manual entry
- * and reports. `core.title` is the description of a log.
+ * TimeTrackerView — the timer (see `timerStore`), the newest logs and manual
+ * entry. Reports are in Time Intelligence. `core.title` is the description of a log.
  */
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { eventBus } from '@/core/events';
@@ -10,7 +10,8 @@ import {
   updateAspect,
   updateCore,
 } from '@/core/entityStore';
-import { setProject } from '@/core/projects';
+import { projectRate, setProject } from '@/core/projects';
+import { toLocalInput } from '@/lib/utils';
 import { useTimerStore } from '@/store/timerStore';
 import { startOfLocalDay } from '@/lib/date';
 import { secondsSince, useNow } from '@/lib/useNow';
@@ -23,7 +24,6 @@ import { VirtualList } from '@/ui/components/VirtualList';
 import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';
 import { ManualEntryForm } from './ManualEntryForm';
-import { TimeTrackerReports } from './TimeTrackerReports';
 import { deleteWithUndo } from '@/core/trash';
 import { run, reportError } from '@/core/feedback';
 import { applyFilters, useFilters, isFiltered } from '@/core/filters';
@@ -33,7 +33,7 @@ import { IconButton } from '@/ui/components/IconButton';
 import { Pencil, Play, Square, Trash2 } from 'lucide-react';
 import { formatDate, formatTime } from '@/i18n/format';
 import { t } from '@/i18n';
-import { formatDuration, toItem, type TimeLogItem, type TimeLogPayload } from './timeLog';
+import { formatDuration, timesPatch, toItem, type TimeLogItem, type TimeLogPayload } from './timeLog';
 import { ForecastPredictor } from '@/ui/components/ForecastPredictor';
 
 export { formatDuration };
@@ -143,6 +143,11 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
   const updateLog = useCallback(
     async (coreId: string, aspectId: string, updates: Partial<TimeLogPayload>) => {
       try {
+        if (updates.start !== undefined) {
+          const times = timesPatch(updates.start, updates.end ?? null);
+          if (!times) throw new Error(t('The end is before the start. The times were not saved.'));
+          await updateAspect(aspectId, { data: times });
+        }
         if (updates.description !== undefined) {
           await updateCore(coreId, { title: updates.description });
         }
@@ -189,7 +194,6 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
           options: [
             { id: 'timer', label: t('Timer') },
             { id: 'manual', label: t('Manual entry') },
-            { id: 'reports', label: t('Reports') },
           ],
         }}
         filters={tab === 'timer' ? { value: filters, onChange: setFilters, text: true, tags: logs.flatMap((l) => l.tags), project: true, date: true } : undefined}
@@ -202,6 +206,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
             <span>{t('Billable: {{time}}', { time: formatDuration(todayStats.billableSeconds) })}</span>
           )}
           <span>{t('{{count}} entries', { count: todayStats.count })}</span>
+          <span>{t('Reports are in Time Intelligence.')}</span>
         </p>
 
         {/* ── Timer Tab ──────────────────────────────────────────────── */}
@@ -290,7 +295,7 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
             ) : (
                             <VirtualList
                 items={shownLogs}
-                rowHeight={editingId ? 132 : 64}
+                rowHeight={editingId ? 168 : 64}
                 getKey={(log) => log.aspectId}
                 onScroll={onScroll}
                 className="min-h-0 flex-1"
@@ -314,10 +319,6 @@ export function TimeTrackerView({ toolInstanceId }: { toolInstanceId?: string })
         <TabsContent value="manual" className="data-[state=active]:flex flex-1 flex-col overflow-auto p-4">
           <ManualEntryForm onSaved={loadLogs} toolInstanceId={toolInstanceId} />
         </TabsContent>
-
-        <TabsContent value="reports" className="data-[state=active]:flex flex-1 flex-col overflow-auto p-4">
-          <TimeTrackerReports toolInstanceId={toolInstanceId} />
-        </TabsContent>
       </Tabs>
     </div>
   );
@@ -339,6 +340,10 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
   const { payload } = log;
   const [desc, setDesc] = useState(payload.description);
   const [billable, setBillable] = useState(payload.billable);
+  const [start, setStart] = useState(() => toLocalInput(payload.start));
+  const [end, setEnd] = useState(() => (payload.end ? toLocalInput(payload.end) : ''));
+  // A running log has no end; its times are changed in the details.
+  const valid = !payload.end || (!!start && !!end && new Date(end) >= new Date(start));
 
   if (isEditing) {
     return (
@@ -352,6 +357,13 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
             aria-label={t('Description')}
             className="rounded border border-border bg-background px-2 py-1.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           />
+          {payload.end && (
+            <div className="flex items-center gap-2">
+              <input type="datetime-local" aria-label={t('Start')} value={start} onChange={(e) => setStart(e.target.value)} className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-xs" />
+              <input type="datetime-local" aria-label={t('End')} value={end} onChange={(e) => setEnd(e.target.value)} className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-xs" />
+              {!valid && <span role="alert" className="text-xs text-red-700 dark:text-red-400">{t('The end is before the start.')}</span>}
+            </div>
+          )}
           <div className="flex items-center gap-2">
             <div className="flex-1">
               <ProjectSelect value={log.projectId} onChange={(id) => void setProject(log.id, id)} />
@@ -373,11 +385,19 @@ function TimeLogRow({ log, isEditing, onEdit, onCancelEdit, onUpdate, onDelete, 
             <Button
               size="sm"
               className="h-7 text-xs"
+              disabled={!valid}
               onClick={() =>
-                void onUpdate(log.id, log.aspectId, {
-                  description: desc.trim(),
-                  billable,
-                })
+                void (async () => {
+                  // Unchanged times are not written, so that seconds are kept.
+                  const moved = payload.end && (start !== toLocalInput(payload.start) || end !== toLocalInput(payload.end));
+                  const rate = billable && !payload.hourly_rate_cents ? await projectRate(log.projectId) : 0;
+                  await onUpdate(log.id, log.aspectId, {
+                    description: desc.trim(),
+                    billable,
+                    ...(rate ? { hourly_rate_cents: rate } : {}),
+                    ...(moved ? { start: new Date(start).toISOString(), end: new Date(end).toISOString() } : {}),
+                  });
+                })()
               }
             >
               {t('Save')}

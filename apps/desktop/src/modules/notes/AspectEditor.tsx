@@ -13,7 +13,17 @@ import { ai, getAISettings } from '@/core/ai';
  * Notes aspect editor — thin wrapper around the shared `RichTextEditor` that
  * adds notes-specific concerns: wiki-link click resolution and the AI summary.
  */
-export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorProps): React.ReactElement {
+export function AspectEditor({
+  aspect,
+  onChange,
+  onRemove,
+  onTagClick,
+}: Omit<AspectEditorProps, 'onRemove' | 'core'> & {
+  core?: AspectEditorProps['core'];
+  /** Not given where the note cannot lose its text, as in the notes view. */
+  onRemove?: () => void;
+  onTagClick?: (tag: string) => void;
+}): React.ReactElement {
   const data = aspect.data as Partial<NoteAspectData>;
   const editorRef = React.useRef<Editor | null>(null);
   const [aiBusy, setAiBusy] = React.useState(false);
@@ -68,7 +78,10 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
           link: true,
           codeBlock: true,
           slashMenu: true,
+          table: true,
+          image: true,
         }}
+        onTagClick={onTagClick}
         // Wiki links are reconciled by the module, once for each save.
         onChange={({ content_md, content_json }) => onChange({ content_md, content_json })}
         onWikiLinkClick={(linkText) => {
@@ -83,9 +96,11 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
         </Button>
         {aiError && <span className="text-xs text-red-700 dark:text-red-400">{aiError}</span>}
         <div className="flex-1" />
-        <Button variant="destructive" size="sm" onClick={onRemove}>
-          {t('Remove note aspect')}
-        </Button>
+        {onRemove && (
+          <Button variant="destructive" size="sm" onClick={onRemove}>
+            {t('Remove note aspect')}
+          </Button>
+        )}
       </div>
     </div>
   );

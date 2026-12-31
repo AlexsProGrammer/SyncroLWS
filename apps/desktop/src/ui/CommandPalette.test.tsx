@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const ftsSearch = vi.hoisted(() => vi.fn());
 vi.mock('@/core/db', async (original) => ({ ...(await original<object>()), ftsSearch }));
-vi.mock('@/core/entityStore', () => ({
+vi.mock('@/core/entityStore', async (original) => ({
+  ...(await original<object>()),
   getEntity: async () => null,
   getEntities: async (ids: string[]) =>
     ids.map((id) => ({ core: { id, title: id, description: '' }, aspects: [] })),

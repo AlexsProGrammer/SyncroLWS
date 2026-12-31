@@ -11,7 +11,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Typography from '@tiptap/extension-typography';
-import Image from '@tiptap/extension-image';
+import { StoredImage, insertImageFiles } from './editor/StoredImage';
 import Table from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
@@ -194,7 +194,7 @@ export function RichTextEditor({
       list.push(TaskItem.configure({ nested: true }));
     }
     if (f.typography) list.push(Typography);
-    if (f.image) list.push(Image.configure({ inline: false, allowBase64: true }));
+    if (f.image) list.push(StoredImage.configure({ inline: false, allowBase64: true }));
     if (f.table) {
       list.push(Table.configure({ resizable: true }));
       list.push(TableRow);
@@ -224,11 +224,25 @@ export function RichTextEditor({
     });
   }, []);
 
-  const editor = useEditor({
+  /** Pasted or dropped pictures are stored as files. */
+  const takeImages = (files: FileList | undefined, event: Event, pos?: number): boolean => {
+    const images = f.image && !readOnly ? [...(files ?? [])].filter((file) => file.type.startsWith('image/')) : [];
+    if (!images.length || !editor) return false;
+    event.preventDefault();
+    void insertImageFiles(editor, images, pos);
+    return true;
+  };
+
+  const editor: Editor | null = useEditor({
     extensions,
     content: initialContent,
     editable: !readOnly,
-    editorProps: { handleKeyDown: (_view, event) => suggestionKeys.current?.(event) ?? false },
+    editorProps: {
+      handleKeyDown: (_view, event) => suggestionKeys.current?.(event) ?? false,
+      handlePaste: (_view, event) => takeImages(event.clipboardData?.files, event),
+      handleDrop: (view, event) =>
+        takeImages(event.dataTransfer?.files, event, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos),
+    },
     // Not called for `setContent(…, false)`, so loading is never a change.
     onUpdate({ editor: ed }) {
       dirtyRef.current = true;
@@ -410,10 +424,7 @@ function Toolbar({ editor, features, rawMode, onToggleRawMode }: ToolbarProps): 
     };
   }, [editor]);
 
-  const insertImage = async (): Promise<void> => {
-    const url = await promptText({ title: t('Image address'), value: 'https://', confirm: t('Insert') });
-    if (url) editor.chain().focus().setImage({ src: url }).run();
-  };
+  const imageInput = React.useRef<HTMLInputElement>(null);
   const setLink = async (): Promise<void> => {
     const prev = editor.getAttributes('link').href as string | undefined;
     const url = await promptText({ title: t('Link address'), value: prev ?? 'https://' });
@@ -490,7 +501,22 @@ function Toolbar({ editor, features, rawMode, onToggleRawMode }: ToolbarProps): 
       <TBtn label={t('Divider')} disabled={D} onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus className="h-3.5 w-3.5" /></TBtn>
       <Sep />
       {features.link && <TBtn label={t('Link')} disabled={D} active={editor.isActive('link')} onClick={setLink}><LinkIcon className="h-3.5 w-3.5" /></TBtn>}
-      {features.image && <TBtn label={t('Image')} disabled={D} onClick={insertImage}><ImageIcon className="h-3.5 w-3.5" /></TBtn>}
+      {features.image && (
+        <>
+          <TBtn label={t('Image')} disabled={D} onClick={() => imageInput.current?.click()}><ImageIcon className="h-3.5 w-3.5" /></TBtn>
+          <input
+            ref={imageInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              void insertImageFiles(editor, [...(e.target.files ?? [])]);
+              e.target.value = '';
+            }}
+          />
+        </>
+      )}
       {features.table && (
         <TBtn label={t('Table')} disabled={D} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon className="h-3.5 w-3.5" /></TBtn>
       )}

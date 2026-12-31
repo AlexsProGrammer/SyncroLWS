@@ -7,6 +7,7 @@ import { reportError } from '@/core/feedback';
 import type { LucideIcon } from 'lucide-react';
 import type { AspectType, HybridEntity } from '@syncrohws/shared-types';
 import { eventBus } from '@/core/events';
+import type { WorkspaceHandle } from '@/core/db';
 
 export interface CreateContext {
   projectId?: string;
@@ -30,6 +31,9 @@ export interface EntityAction {
   run(entity: HybridEntity): Promise<void>;
 }
 
+/** Only this occurrence, this and all later ones, or the whole series. */
+export type SeriesScope = 'one' | 'following' | 'all';
+
 export interface CalendarItem {
   /** Unique within its source. */
   id: string;
@@ -44,6 +48,12 @@ export interface CalendarItem {
   done?: boolean;
   /** Tick off (or reopen) from the calendar. */
   toggle?(): Promise<void>;
+  /** For repeating entries: what happens to one occurrence or the rest. */
+  series?: {
+    /** Returns the id of the entry that now holds the occurrence. */
+    change(scope: SeriesScope, occurrence: Date, start: Date, end: Date | null, allDay: boolean): Promise<string>;
+    remove(scope: SeriesScope, occurrence: Date): Promise<void>;
+  };
   /** Further FullCalendar event fields, e.g. a recurrence rule. */
   extra?: Record<string, unknown>;
 }
@@ -79,7 +89,19 @@ export interface MetricSource {
   list(): Promise<{ x: string; y: number }[]>;
 }
 
+export interface Reminder {
+  /** Unique per occurrence: the same key is only shown once. */
+  key: string;
+  /** Time in milliseconds. */
+  at: number;
+  title: string;
+  body?: string;
+}
+
 export interface ToolCapabilities {
+  /** Reminders that fire between the two moments, in the given workspace. */
+  reminders?(from: Date, to: Date, ws: WorkspaceHandle): Promise<Reminder[]>;
+
   quickCreate?: QuickCreator;
   actions?: EntityAction[];
   calendarSource?: CalendarSource | CalendarSource[];
@@ -155,6 +177,20 @@ export const getQuickCreators = (): (QuickCreator & { toolId: string })[] =>
   all().flatMap(([toolId, c]) => (c.quickCreate ? [{ ...c.quickCreate, toolId }] : []));
 
 export const getMetrics = (): MetricSource[] => collect('metrics', (c) => c.metrics ?? []);
+
+export async function getReminders(from: Date, to: Date, ws: WorkspaceHandle): Promise<Reminder[]> {
+  const results = await Promise.all(
+    all().map(async ([id, c]) => {
+      try {
+        return (await c.reminders?.(from, to, ws)) ?? [];
+      } catch (err) {
+        console.warn(`[reminders] ${id}:`, err);
+        return [];
+      }
+    }),
+  );
+  return results.flat();
+}
 
 /** The sections of the Today page. A failing tool only loses its own. */
 export async function getTodayItems(day: string): Promise<TodayItem[]> {

@@ -23,6 +23,10 @@ import { applyFilters, useFilters } from '@/core/filters';
 import { useCurrentList } from '@/store/detailStore';
 import { useContextStore } from '@/store/contextStore';
 import { formatDate } from '@/i18n/format';
+import { localDateKey } from '@/lib/date';
+import { trackedLogs, type TrackedLog } from '@/core/tracking';
+import { budgetUse } from './budget';
+import { BudgetBar } from './BudgetBar';
 import { t } from '@/i18n';
 import type { ProjectAspectData } from '@syncrohws/shared-types';
 
@@ -45,6 +49,7 @@ export function ProjectsView({ toolInstanceId }: { toolInstanceId?: string }): R
   const [filters, setFilters] = useFilters(toolInstanceId ?? 'projects');
   const [sort, setSort] = useState('manual');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [logs, setLogs] = useState(() => new Map<string, TrackedLog[]>());
 
   useEffect(() => {
     const onOpen = ({ id, type }: { id: string; type: string }): void => {
@@ -56,7 +61,9 @@ export function ProjectsView({ toolInstanceId }: { toolInstanceId?: string }): R
 
   const reload = useCallback(async (): Promise<void> => {
     try {
-      setItems(await listByAspect('project'));
+      const found = await listByAspect('project');
+      setItems(found);
+      setLogs(await trackedLogs(found.map((i) => i.core.id)));
     } catch (err) {
       reportError(t("The projects couldn't be loaded. Please try again."), err);
     }
@@ -66,7 +73,7 @@ export function ProjectsView({ toolInstanceId }: { toolInstanceId?: string }): R
     void reload();
   }, [reload]);
 
-  useEntityEvents(reload, { aspectType: 'project' });
+  useEntityEvents(reload);
 
   const filtered = useMemo(() => {
     const found = applyFilters(items, filters, (i) => ({
@@ -167,13 +174,20 @@ export function ProjectsView({ toolInstanceId }: { toolInstanceId?: string }): R
                     )}
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       {data.owner_label && <span className="truncate">{data.owner_label}</span>}
-                      {due && <span>· {t('due {{day}}', { day: formatDate(due) })}</span>}
+                      {due && (
+                        <span className={status === 'active' && localDateKey(due) < localDateKey() ? 'font-medium text-red-700 dark:text-red-400' : ''}>
+                          · {t('due {{day}}', { day: formatDate(due) })}
+                        </span>
+                      )}
                       {milestones.length > 0 && (
                         <span>
                           · {t('{{done}}/{{total}} milestones', { done, total: milestones.length })}
                         </span>
                       )}
                     </div>
+                    {budgetUse(data, logs.get(item.core.id) ?? []).map((use) => (
+                      <BudgetBar key={use.kind} use={use} />
+                    ))}
                   </button>
                 </EntityRowContextMenu>
               );

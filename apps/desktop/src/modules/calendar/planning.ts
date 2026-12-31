@@ -1,7 +1,7 @@
 /** What the calendar does beyond its own events: time blocks and logging the past. */
 import { t } from '@/i18n';
 import { addAspect, addRelation, createEntity, getEntity, listByAspect } from '@/core/entityStore';
-import { getProjectOf } from '@/core/projects';
+import { getProjectOf, projectRate } from '@/core/projects';
 import { isTaskDone } from '@/core/tasks';
 import { resolveToolInstance } from '@/core/toolInstances';
 import type { CalendarItem } from '@/registry/capabilities';
@@ -47,6 +47,7 @@ export async function logTime(item: { entityId: string; title: string; start: Da
           start: item.start.toISOString(),
           end: item.end.toISOString(),
           duration_seconds: Math.round((item.end.getTime() - item.start.getTime()) / 1000),
+          hourly_rate_cents: await projectRate(projectId),
           ...(project ? { project: project.core.title } : {}),
         },
         tool_instance_id: await resolveToolInstance('time-tracker'),

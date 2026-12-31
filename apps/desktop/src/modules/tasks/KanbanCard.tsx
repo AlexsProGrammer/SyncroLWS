@@ -8,6 +8,7 @@ import { formatDate, formatTime } from '@/i18n/format';
 import { formatHours } from '@/lib/duration';
 import { ProjectChip } from '@/ui/components/ProjectPicker';
 import type { EntityCore, EntityAspect, TaskAspectData } from '@syncrohws/shared-types';
+import { priorityName } from './names';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -39,9 +40,6 @@ const PRIORITY_COLORS: Record<string, string> = {
   high: 'bg-orange-500/20 text-orange-800 dark:text-orange-300',
   urgent: 'bg-red-500/20 text-red-700 dark:text-red-300',
 };
-
-const priorityName = (priority: string): string =>
-  ({ low: t('Low'), medium: t('Medium'), high: t('High'), urgent: t('Urgent') })[priority] ?? priority;
 
 // ── Card ──────────────────────────────────────────────────────────────────────
 

@@ -123,7 +123,8 @@ function validateAspectData(
   data: Record<string, unknown>,
 ): Record<string, unknown> {
   const schema = ASPECT_DATA_SCHEMAS[type];
-  return schema.parse(data) as Record<string, unknown>;
+  // Keys this version does not know are kept: a newer device wrote them.
+  return { ...data, ...(schema.parse(data) as Record<string, unknown>) };
 }
 
 /**
@@ -504,6 +505,8 @@ export interface ListByAspectOptions {
   from?: string;
   /** … and before this one. */
   to?: string;
+  /** Another workspace than the open one. */
+  ws?: WorkspaceHandle;
 }
 
 export interface AspectWithCore {
@@ -519,7 +522,7 @@ export async function listByAspect(
   aspect_type: AspectType,
   options: ListByAspectOptions = {},
 ): Promise<AspectWithCore[]> {
-  const db = getWorkspaceDB();
+  const db = dbOf(options.ws);
   const params: unknown[] = [aspect_type];
   let toolFilter = '';
   if (options.tool_instance_id !== undefined) {

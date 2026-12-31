@@ -1,11 +1,13 @@
-import { formatTime } from '@/i18n/format';
+import { formatDate, formatTime } from '@/i18n/format';
 import { t } from '@/i18n';
-import { RRule, rrulestr } from 'rrule';
-import type { ToolCapabilities } from '@/registry/capabilities';
+import type { Reminder, ToolCapabilities } from '@/registry/capabilities';
+import type { WorkspaceHandle } from '@/core/db';
 import { createEntity, listByAspect, updateAspect } from '@/core/entityStore';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { startTimerAction } from '@/core/timerAction';
-import { addDays, parseDateKey } from '@/lib/date';
+import { addDays, localDateKey, parseDateKey } from '@/lib/date';
+import { asWall, ruleFor, startOf } from './repeat';
+import { changeOccurrence, removeOccurrence } from './series';
 import { readTimes, toEventTimes, toStored, type EventTimes } from './eventData';
 import type { CalendarEventAspectData } from '@syncrohws/shared-types';
 
@@ -17,18 +19,52 @@ function onDay(data: Partial<CalendarEventAspectData>, day: string): EventTimes 
   const start = times.all_day ? parseDateKey(times.start) : new Date(times.start);
   const end = times.all_day ? parseDateKey(times.end) : new Date(times.end);
   if (!data.recurrence_rule) return start < to && (end > from || start >= from) ? times : null;
-  try {
-    // rrule computes in "UTC wall clock": give it the local time as if it were UTC.
-    const wall = (d: Date) =>
-      new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()));
-    const rule = new RRule({
-      ...rrulestr(data.recurrence_rule.trim().replace(/^RRULE:/i, '')).origOptions,
-      dtstart: wall(start),
-    });
-    return rule.between(wall(from), new Date(wall(to).getTime() - 1), true).length > 0 ? times : null;
-  } catch {
-    return null;
+  if ((data.exdates ?? []).includes(day)) return null;
+  const rule = ruleFor(data.recurrence_rule, times);
+  return rule?.between(asWall(from), new Date(asWall(to).getTime() - 1), true).length ? times : null;
+}
+
+/** Reminders of the events (and time blocks) that start soon after `from`. */
+async function reminders(from: Date, to: Date, ws: WorkspaceHandle): Promise<Reminder[]> {
+  const found: Reminder[] = [];
+  for (const { core, aspect } of await listByAspect('calendar_event', { ws })) {
+    const data = aspect.data as Partial<CalendarEventAspectData>;
+    const before = data.reminder_minutes;
+    if (before === null || before === undefined) continue;
+    const times = readTimes(data);
+    // All-day events count as starting at 09:00.
+    const first = startOf(times);
+    if (times.all_day) first.setHours(9);
+    const lead = before * 60_000;
+    let starts = [first];
+    if (data.recurrence_rule) {
+      const rule = ruleFor(data.recurrence_rule, times);
+      starts = (
+        rule?.between(
+          asWall(addDays(new Date(from.getTime() + lead), -1)),
+          asWall(addDays(new Date(to.getTime() + lead), 1)),
+          true,
+        ) ?? []
+      ).flatMap((wall) => {
+        const start = new Date(
+          wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate(),
+          times.all_day ? 9 : wall.getUTCHours(), wall.getUTCMinutes(),
+        );
+        return (data.exdates ?? []).includes(localDateKey(start)) ? [] : [start];
+      });
+    }
+    for (const start of starts) {
+      const at = start.getTime() - lead;
+      if (at <= from.getTime() || at > to.getTime()) continue;
+      found.push({
+        key: `event:${aspect.id}:${start.toISOString()}:${before}`,
+        at,
+        title: core.title || t('Untitled event'),
+        body: times.all_day ? formatDate(start) : `${formatDate(start)}, ${formatTime(start.toISOString())}`,
+      });
+    }
   }
+  return found;
 }
 
 const clock = (iso: string) =>
@@ -78,7 +114,14 @@ export const capabilities: ToolCapabilities = {
             end: times.end,
             allDay: times.all_day,
             color: r.core.color,
-            movable: !input.rrule,
+            movable: true,
+            series: input.rrule
+              ? {
+                  change: (scope, occurrence, start, end, allDay) =>
+                    changeOccurrence(r.aspect.id, scope, occurrence, toStored(start, end, allDay)),
+                  remove: (scope, occurrence) => removeOccurrence(r.aspect.id, scope, occurrence),
+                }
+              : undefined,
             extra: input as Record<string, unknown>,
           };
         });
@@ -87,6 +130,8 @@ export const capabilities: ToolCapabilities = {
       await updateAspect(aspectId, { data: { ...toStored(start, end, allDay) } });
     },
   },
+
+  reminders,
 
   todayItems: async (day) =>
     (await listByAspect('calendar_event')).flatMap((row) => {

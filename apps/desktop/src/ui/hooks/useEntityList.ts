@@ -88,7 +88,8 @@ export function useEntityList({ type, instance, project, from, to }: EntityListF
       const row = { core: entity.core, aspect };
       publish((rows) => {
         const at = rows.findIndex((r) => r.core.id === id);
-        if (at >= 0) return rows.map((r, i) => (i === at ? row : r));
+        // A moved card changes its place.
+        if (at >= 0) return rows.map((r, i) => (i === at ? row : r)).sort(inOrder);
         return [...rows, row].sort(inOrder);
       });
     },

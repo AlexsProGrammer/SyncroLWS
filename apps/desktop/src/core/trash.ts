@@ -1,7 +1,9 @@
 /** Deleted entries: undo right away, restore later, or delete for good. */
 import { getCurrentWorkspaceId, getWorkspaceDB, openWorkspaceDB } from './db';
-import { removeIfUnused } from './fileStore';
-import { purgeEntity, restoreEntity, softDeleteEntity } from './entityStore';
+import { filesOf, removeIfUnused } from './fileStore';
+import { getEntity, purgeEntity, restoreEntity, softDeleteEntity } from './entityStore';
+import { fileUsage } from './files';
+import { confirmAction } from '@/ui/components/ConfirmDialog';
 import { assertCanMutate } from './permissions';
 import { run } from './feedback';
 import { eventBus } from './events';
@@ -37,18 +39,18 @@ export async function listTrash(search = ''): Promise<TrashEntry[]> {
 export const restoreFromTrash = restoreEntity;
 /** Delete for good, together with the file content nothing else names. */
 export async function purgeFromTrash(id: string): Promise<void> {
-  const rows = await getWorkspaceDB().select<{ data: string }[]>(
-    `SELECT data FROM entity_aspects WHERE entity_id = ? AND aspect_type = 'file_attachment'`,
+  const rows = await getWorkspaceDB().select<{ aspect_type: string; data: string }[]>(
+    `SELECT aspect_type, data FROM entity_aspects WHERE entity_id = ?`,
     [id],
+  );
+  const hashes = new Set(
+    rows.flatMap((row) => filesOf(row.aspect_type, JSON.parse(row.data) as Record<string, unknown>).map((f) => f.hash)),
   );
   await purgeEntity(id);
   const workspaceId = getCurrentWorkspaceId();
-  if (rows.length === 0 || !workspaceId) return;
+  if (hashes.size === 0 || !workspaceId) return;
   const ws = await openWorkspaceDB(workspaceId);
-  for (const { data } of rows) {
-    const { hash } = JSON.parse(data) as { hash?: string };
-    if (hash) await removeIfUnused(ws, hash);
-  }
+  for (const hash of hashes) await removeIfUnused(ws, hash);
 }
 
 /** Remove what was deleted more than 30 days ago. Returns how many. */
@@ -67,10 +69,25 @@ export async function emptyExpiredTrash(now = Date.now()): Promise<number> {
   return rows.length;
 }
 
+/** A file that other entries use is only deleted after asking. */
+async function mayDelete(id: string): Promise<boolean> {
+  const file = (await getEntity(id))?.aspects.find((a) => a.aspect_type === 'file_attachment');
+  const hash = file?.data['hash'] as string | undefined;
+  if (!hash) return true;
+  const used = await fileUsage(id, hash);
+  if (!used.length) return true;
+  return confirmAction({
+    title: t('This file is used elsewhere'),
+    description: t('It is used by: {{entries}}. Delete it anyway?', { entries: used.map((u) => u.title).join(', ') }),
+    confirm: t('Delete'),
+  });
+}
+
 /** Delete at once and offer “Undo” for a few seconds. */
 export async function deleteWithUndo(id: string, kind?: string): Promise<void> {
   const deleted = await run(
     async () => {
+      if (!(await mayDelete(id))) return false;
       await softDeleteEntity(id);
       return true;
     },

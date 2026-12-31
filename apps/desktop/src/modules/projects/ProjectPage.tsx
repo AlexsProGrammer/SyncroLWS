@@ -13,7 +13,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/components/tabs';
 import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import { SharedNotice } from '@/ui/components/ProjectPicker';
 import { formatHours } from '@/lib/duration';
-import type { AspectType, HybridEntity } from '@syncrohws/shared-types';
+import { budgetUse } from './budget';
+import { BudgetBar } from './BudgetBar';
+import type { AspectType, HybridEntity, ProjectAspectData } from '@syncrohws/shared-types';
 import { aspectOf, summarise, useProjectData, type ProjectData } from './useProjectData';
 
 const open = (id: string, initialAspectType?: AspectType): void =>
@@ -140,6 +142,9 @@ function Overview({ data }: { data: ProjectData }): React.ReactElement {
           </Button>
         ))}
       </div>
+      {budgetUse((aspectOf(data.project, 'project')?.data ?? {}) as Partial<ProjectAspectData>, data.logs).map((use) => (
+        <BudgetBar key={use.kind} use={use} />
+      ))}
       <div className="grid gap-2 sm:grid-cols-3">
         <Stat label={t('Progress')} value={`${progress}%`} />
         <Stat label={t('Tasks done')} value={`${s.done}/${s.tasks}`} />

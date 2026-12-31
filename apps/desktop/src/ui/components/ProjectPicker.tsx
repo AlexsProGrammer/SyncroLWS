@@ -46,7 +46,7 @@ export function ProjectSelect({
   autoFocus?: boolean;
   onBlur?: () => void;
 }): React.ReactElement {
-  const projects = useProjects();
+  const projects = useProjects(value);
   return (
     <div>
       <select

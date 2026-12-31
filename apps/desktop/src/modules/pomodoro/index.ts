@@ -1,5 +1,7 @@
 import { t } from '@/i18n';
 import { eventBus } from '@/core/events';
+import { beep, notify } from '@/core/notify';
+import { usePomodoroStore } from '@/store/pomodoroStore';
 import type { HybridEntity } from '@syncrohws/shared-types';
 
 function pomodoroData(entity: HybridEntity): Record<string, unknown> {
@@ -34,7 +36,8 @@ export function init(): void {
         ? `${t('Focus session complete! Time for a break.')}${label ? ` (${label})` : ''}`
         : t('Break is over — time to focus!');
 
-    eventBus.emit('notification:show', { title: t('Focus Timer'), body: msg, type: 'info' });
+    if (usePomodoroStore.getState().config.sound) beep();
+    void notify(t('Focus Timer'), msg);
   });
 
   console.log('[module:pomodoro] initialised');

@@ -24,7 +24,7 @@ import {
   updateCore,
   type AspectWithCore,
 } from '@/core/entityStore';
-import { findProjectByName, getProjectOf, setProject } from '@/core/projects';
+import { findProjectByName, getProjectOf, projectRate, setProject } from '@/core/projects';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { eventBus } from '@/core/events';
 import { parseTimeLogDescription } from '@/core/time/logParser';
@@ -172,7 +172,7 @@ async function startNow(input: StartTimer): Promise<EntityAspect> {
     duration_seconds: null,
     window_title: input.windowTitle ?? '',
     billable: false,
-    hourly_rate_cents: 0,
+    hourly_rate_cents: await projectRate(projectId),
     project: project?.core.title || parsed.project,
     manual: false,
   };
