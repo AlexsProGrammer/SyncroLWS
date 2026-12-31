@@ -26,6 +26,8 @@ import { Button } from '@/ui/components/button';
 import { Badge } from '@/ui/components/badge';
 import { Input } from '@/ui/components/input';
 import { VirtualList } from '@/ui/components/VirtualList';
+import { ProjectChip } from '@/ui/components/ProjectPicker';
+import { listProjects, loadTree, projectIn } from '@/core/projects';
 import {
   Dialog,
   DialogContent,
@@ -48,6 +50,8 @@ interface FileItem {
   /** Display name from the file_attachment aspect. */
   name: string;
   entity_id: string;
+  project_id: string | null;
+  project_name?: string;
   state: FileState;
   error: string | null;
 }
@@ -114,6 +118,8 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
       const ws = await workspace();
       if (!ws) return;
       const transfers = await listTransfers(ws);
+      const tree = await loadTree();
+      const names = new Map((await listProjects()).map((p) => [p.id, p.title]));
       const items: FileItem[] = [];
       for (const { core, aspect } of await listByAspect('file_attachment')) {
         const data = aspect.data as Partial<FileAttachmentAspectData>;
@@ -132,6 +138,8 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
           created_at: core.created_at,
           name: data.name || core.title || 'Untitled',
           entity_id: core.id,
+          project_id: projectIn(tree, core.id),
+          project_name: tree.get(projectIn(tree, core.id) ?? '') ? names.get(projectIn(tree, core.id)!) : undefined,
           state: failed
             ? 'failed'
             : !local
@@ -450,6 +458,7 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
                   {f.name}
                 </p>
                 <p className="text-[10px] text-muted-foreground">{formatSize(f.size_bytes)}</p>
+                <ProjectChip entityId={f.entity_id} projectId={f.project_id} name={f.project_name} />
                 <p
                   className={`text-[10px] ${f.state === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
                   title={f.error ?? undefined}
@@ -491,6 +500,7 @@ export function FileManagerView({ toolInstanceId: _toolInstanceId }: { toolInsta
                 >
                   {STATE_LABELS[f.state]}
                 </span>
+                <ProjectChip entityId={f.entity_id} projectId={f.project_id} name={f.project_name} />
                 <Badge variant="outline" className="text-[10px]">{formatSize(f.size_bytes)}</Badge>
                 <span className="text-xs text-muted-foreground">
                   {new Date(f.created_at).toLocaleDateString()}

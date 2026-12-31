@@ -17,6 +17,8 @@ export interface TimeLogPayload {
 export interface TimeLogItem {
   id: string;          // core entity id
   aspectId: string;    // aspect id
+  /** Set when the log hangs directly on a project (or an entry). */
+  projectId: string | null;
   payload: TimeLogPayload;
   created_at: string;
   updated_at: string;
@@ -27,6 +29,7 @@ export function toItem(row: AspectWithCore): TimeLogItem {
   return {
     id: row.core.id,
     aspectId: row.aspect.id,
+    projectId: row.core.parent_id,
     payload: {
       description: row.core.title,
       start: d.start ?? row.core.created_at,

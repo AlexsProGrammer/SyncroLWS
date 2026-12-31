@@ -11,6 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from './dropdown-menu';
+import { ProjectPicker } from './ProjectPicker';
 import { ActionItems } from './ActionItems';
 import { AddAspectDialog } from './AddAspectDialog';
 import { LinkedItemsPanel } from './LinkedItemsPanel';
@@ -182,6 +183,11 @@ export function EntityDetailSheet({
 
   async function handleDeleteEntity(): Promise<void> {
     if (!core) return;
+    if (presentTypes.includes('project')) {
+      eventBus.emit('project:confirm-delete', { id: core.id });
+      onOpenChange(false);
+      return;
+    }
     const confirmed = window.confirm('Delete this entity everywhere? This cannot be undone.');
     if (!confirmed) return;
     await softDeleteEntity(core.id);
@@ -240,6 +246,8 @@ export function EntityDetailSheet({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+
+            {current && !presentTypes.includes('project') && <ProjectPicker entityId={entityId} />}
 
             {/* Tags */}
             <div className="flex flex-wrap items-center gap-1.5 pt-1">

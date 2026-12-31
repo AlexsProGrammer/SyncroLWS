@@ -23,6 +23,7 @@ import {
   updateCore,
   type AspectWithCore,
 } from '@/core/entityStore';
+import { findProjectByName, getProjectOf, setProject } from '@/core/projects';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { eventBus } from '@/core/events';
 import { parseTimeLogDescription } from '@/core/time/logParser';
@@ -41,7 +42,7 @@ export interface RunningTimer {
 
 export interface StartTimer {
   title?: string;
-  /** A project entity; its name becomes the project of the log. */
+  /** The project of the log. Otherwise that of the source, or `[Name]` in the title. */
   projectId?: string;
   /** The entry that is worked on. */
   sourceId?: string;
@@ -152,11 +153,17 @@ async function startNow(input: StartTimer): Promise<EntityAspect> {
   if (!workspaceId) throw new Error('Open a workspace to track time.');
 
   const source = input.sourceId ? await getEntity(input.sourceId) : null;
-  const project = input.projectId ? await getEntity(input.projectId) : null;
   const raw = input.title?.trim() || source?.core.title || (input.windowTitle ? `Working on: ${input.windowTitle}` : 'Time log');
   await loadKeywords();
   const parsed = parseTimeLogDescription(raw);
   const toolInstanceId = await resolveToolInstance('time-tracker', input.toolInstanceId);
+  const has = (type: string) => !!source?.aspects.some((a) => a.aspect_type === type);
+  const projectId =
+    input.projectId ??
+    (source ? (has('project') ? source.core.id : await getProjectOf(source.core.id)) : null) ??
+    (await findProjectByName(parsed.project))?.id ??
+    null;
+  const project = projectId ? await getEntity(projectId) : null;
   const now = new Date().toISOString();
   const data: TimeLogAspectData = {
     start: now,
@@ -165,7 +172,7 @@ async function startNow(input: StartTimer): Promise<EntityAspect> {
     window_title: input.windowTitle ?? '',
     billable: false,
     hourly_rate_cents: 0,
-    project: parsed.project || project?.core.title || '',
+    project: project?.core.title || parsed.project,
     manual: false,
   };
   const log = { aspect_type: 'time_log' as const, data, tool_instance_id: toolInstanceId };
@@ -173,19 +180,27 @@ async function startNow(input: StartTimer): Promise<EntityAspect> {
   let entityId: string;
   let title: string;
   let aspect: EntityAspect;
-  if (source && !source.aspects.some((a) => a.aspect_type === 'time_log')) {
+  // Tasks, projects and events get their time as separate logs that refer to
+  // them, so that they can be worked on more than once.
+  if (source && !['task', 'project', 'calendar_event', 'time_log'].some(has)) {
     aspect = await addAspect(source.core.id, log);
     await updateCore(source.core.id, { tags: [...new Set([...source.core.tags, ...parsed.tags])] });
+    if (project && !source.core.parent_id) await setProject(source.core.id, project.core.id);
     entityId = source.core.id;
     title = source.core.title;
   } else {
     title = parsed.cleanText || raw;
-    const created = await createEntity({ core: { title, tags: parsed.tags }, aspects: [log] });
+    const created = await createEntity({
+      core: { title, tags: parsed.tags, parent_id: project?.core.id ?? null },
+      aspects: [log],
+    });
     aspect = created.aspects[0]!;
     entityId = created.core.id;
-    if (source) await addRelation(entityId, source.core.id, 'reference', { source: 'timer' });
+    // A project is the parent already; other sources are linked.
+    if (source && source.core.id !== project?.core.id) {
+      await addRelation(entityId, source.core.id, 'reference', { source: 'timer' });
+    }
   }
-  if (project) await addRelation(entityId, project.core.id, 'reference', { source: 'timer' });
 
   const running = { workspaceId, entityId, aspectId: aspect.id, title, start: now };
   await remember(running);

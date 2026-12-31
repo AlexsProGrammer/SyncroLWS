@@ -3,6 +3,9 @@
  */
 import React, { useState, useCallback } from 'react';
 import { createEntity } from '@/core/entityStore';
+import { findProjectByName } from '@/core/projects';
+import { useProjects } from '@/ui/hooks/useProjects';
+import { SharedNotice } from '@/ui/components/ProjectPicker';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { parseTimeLogDescription } from '@/core/time/logParser';
 import { localDateKey } from '@/lib/date';
@@ -26,6 +29,8 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
   const [billable, setBillable] = useState(false);
   const [hourlyRate, setHourlyRate] = useState('');
   const [saving, setSaving] = useState(false);
+  const projects = useProjects();
+  const chosen = projects.find((p) => p.title.trim().toLocaleLowerCase() === project.trim().toLocaleLowerCase())?.id ?? null;
   const [success, setSuccess] = useState(false);
 
   const reset = useCallback(() => {
@@ -53,6 +58,9 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
         ? Math.round(parseFloat(hourlyRate) * 100)
         : 0;
 
+      const name = project.trim() || parsed.project;
+      const found = await findProjectByName(name);
+
       const data: TimeLogAspectData = {
         start: start.toISOString(),
         end: end.toISOString(),
@@ -60,12 +68,12 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
         window_title: '',
         billable,
         hourly_rate_cents: rateCents,
-        project: project.trim() || parsed.project,
+        project: found?.title ?? name,
         manual: true,
       };
 
       await createEntity({
-        core: { title: parsed.cleanText || description.trim(), tags: parsed.tags },
+        core: { title: parsed.cleanText || description.trim(), tags: parsed.tags, parent_id: found?.id ?? null },
         aspects: [
           {
             aspect_type: 'time_log',
@@ -118,9 +126,17 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
             value={project}
             onChange={(e) => setProject(e.target.value)}
             placeholder="e.g. ClientX Website Redesign"
+            list="time-log-projects"
             className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
+
+        <datalist id="time-log-projects">
+          {projects.map((p) => (
+            <option key={p.id} value={p.title} />
+          ))}
+        </datalist>
+        <SharedNotice projectId={chosen} />
 
         <div className="grid grid-cols-3 gap-3">
           <div className="flex flex-col gap-1.5">

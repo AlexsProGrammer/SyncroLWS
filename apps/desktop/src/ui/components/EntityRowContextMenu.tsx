@@ -75,6 +75,10 @@ export function EntityRowContextMenu({
       await onDelete();
       return;
     }
+    if (existingTypes.includes('project')) {
+      eventBus.emit('project:confirm-delete', { id: entityId });
+      return;
+    }
     const ok = window.confirm('Delete this entity everywhere? This cannot be undone.');
     if (!ok) return;
     await softDeleteEntity(entityId);

@@ -22,12 +22,13 @@ import {
   softDeleteEntity,
   updateAspect,
 } from '@/core/entityStore';
+import { useCardFacts } from './useCardFacts';
 import { Button } from '@/ui/components/button';
 import { Input } from '@/ui/components/input';
 import { EntityRowContextMenu } from '@/ui/components/EntityRowContextMenu';
 import { cn } from '@/lib/utils';
 import type { TaskAspectData, TaskLabel } from '@syncrohws/shared-types';
-import { KanbanCard, SortableKanbanCard, type KanbanTaskItem } from './KanbanCard';
+import { KanbanCard, SortableKanbanCard, type CardFacts, type KanbanTaskItem } from './KanbanCard';
 import {
   KanbanFilters,
   type KanbanFilterState,
@@ -77,6 +78,8 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor),
   );
+
+  const facts = useCardFacts(tasks);
 
   // ── Derived ───────────────────────────────────────────────────────────────
 
@@ -338,6 +341,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
               key={col.id}
               column={col}
               tasks={tasksByColumn(col.id)}
+              facts={facts}
               editable={col.id !== WITHOUT_COLUMN.id}
               canRemove={columns.length > 1}
               onRemove={() => askDelete(col.id)}
@@ -412,6 +416,7 @@ export function TasksView({ toolInstanceId }: { toolInstanceId?: string }): Reac
 interface KanbanColumnViewProps {
   column: KanbanColumn;
   tasks: KanbanTaskItem[];
+  facts: Map<string, CardFacts>;
   editable: boolean;
   canRemove: boolean;
   onRemove: () => void;
@@ -424,6 +429,7 @@ interface KanbanColumnViewProps {
 function KanbanColumnView({
   column,
   tasks,
+  facts,
   editable,
   canRemove,
   onRemove,
@@ -517,7 +523,7 @@ function KanbanColumnView({
               onDelete={() => onDeleteTask(task.core.id)}
             >
             <div className="group/card relative">
-              <SortableKanbanCard item={task} onClick={() => onOpenTask(task.core.id)} />
+              <SortableKanbanCard item={task} facts={facts.get(task.core.id)} onClick={() => onOpenTask(task.core.id)} />
               <button
                 onClick={(e) => {
                   e.stopPropagation();

@@ -9,6 +9,7 @@ import { Separator } from './ui/components/separator';
 import { EntityDetailSheetHost } from './ui/components/EntityDetailSheetHost';
 import { AddAspectDialogHost } from './ui/components/AddAspectDialogHost';
 import { TimerHost } from './ui/components/TimerHost';
+import { DeleteProjectDialog, ProjectMigration } from './ui/components/ProjectDialogs';
 import { getTool, getToolByEntityType } from './registry/ToolRegistry';
 import { eventBus } from './core/events';
 import { announceRestoreResult, startBackupScheduler } from './core/backup';
@@ -415,6 +416,8 @@ export default function App(): React.ReactElement {
       <EmptyEventsCleanup />
       <AddAspectDialogHost />
       <TimerHost />
+      <ProjectMigration />
+      <DeleteProjectDialog />
       <ChangePasswordDialog
         open={showForcedChange || showVoluntaryChange}
         forced={showForcedChange}
