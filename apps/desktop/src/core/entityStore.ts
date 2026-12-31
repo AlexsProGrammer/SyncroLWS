@@ -854,6 +854,19 @@ export async function findEmptyEvents(): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
+/** Entries that record nothing but a break. Breaks are not saved any more. */
+export async function findBreakEntries(): Promise<string[]> {
+  const rows = await getWorkspaceDB().select<{ id: string }[]>(
+    `SELECT b.id AS id FROM base_entities b
+       JOIN entity_aspects a ON a.entity_id = b.id AND a.deleted_at IS NULL
+      WHERE b.deleted_at IS NULL AND a.aspect_type = 'pomodoro_session'
+        AND json_extract(a.data, '$.phase') IN ('short_break', 'long_break')
+        AND NOT EXISTS (SELECT 1 FROM entity_aspects o WHERE o.entity_id = b.id
+                         AND o.deleted_at IS NULL AND o.aspect_type <> 'pomodoro_session')`,
+  );
+  return rows.map((r) => r.id);
+}
+
 // ── Canvas documents ─────────────────────────────────────────────────────────
 
 /** A UUID derived from `seed`, so that every device uses the same one. */

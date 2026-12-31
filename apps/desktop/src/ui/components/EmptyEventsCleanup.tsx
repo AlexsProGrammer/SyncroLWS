@@ -1,30 +1,56 @@
 /**
- * One-time offer per workspace to delete the empty "New event" entries that an
- * earlier bug left behind. Nothing is deleted without a click.
+ * One-time offers per workspace to delete entries that are of no use: empty
+ * "New event" entries of an earlier bug, and breaks of the focus timer. Nothing
+ * is deleted without a click.
  */
 import * as React from 'react';
 import { Button } from './button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './dialog';
 import { getCurrentWorkspaceId, getProfileSetting, setProfileSetting } from '@/core/db';
-import { findEmptyEvents, softDeleteEntity } from '@/core/entityStore';
+import { findBreakEntries, findEmptyEvents, softDeleteEntity } from '@/core/entityStore';
 import { eventBus } from '@/core/events';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 
-const settingKey = (workspaceId: string) => `cleanup.emptyEvents.${workspaceId}`;
+interface Offer {
+  key: string;
+  find: () => Promise<string[]>;
+  title: string;
+  text: (count: string) => string;
+}
+
+const OFFERS: Offer[] = [
+  {
+    key: 'cleanup.emptyEvents',
+    find: findEmptyEvents,
+    title: 'Delete empty events?',
+    text: (count) => `This workspace holds ${count} named “New event” without any content. An earlier error created them.`,
+  },
+  {
+    key: 'cleanup.breaks',
+    find: findBreakEntries,
+    title: 'Delete saved breaks?',
+    text: (count) => `This workspace holds ${count} of focus timer breaks. Breaks are not saved any more.`,
+  },
+];
 
 export function EmptyEventsCleanup(): React.ReactElement | null {
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const loading = useWorkspaceStore((s) => s.loading);
-  const [found, setFound] = React.useState<{ workspaceId: string; ids: string[] } | null>(null);
+  const [found, setFound] = React.useState<{ workspaceId: string; ids: string[]; offer: Offer } | null>(null);
 
   React.useEffect(() => {
     setFound(null);
     if (!workspaceId || loading || getCurrentWorkspaceId() !== workspaceId) return;
     let stale = false;
     void (async () => {
-      if (await getProfileSetting(settingKey(workspaceId))) return;
-      const ids = await findEmptyEvents();
-      if (!stale && ids.length > 0) setFound({ workspaceId, ids });
+      for (const offer of OFFERS) {
+        if (await getProfileSetting(`${offer.key}.${workspaceId}`)) continue;
+        const ids = await offer.find();
+        if (ids.length > 0) {
+          if (!stale) setFound({ workspaceId, ids, offer });
+          return;
+        }
+      }
     })().catch((err) => console.error('[cleanup] check failed:', err));
     return () => {
       stale = true;
@@ -39,7 +65,7 @@ export function EmptyEventsCleanup(): React.ReactElement | null {
       if (remove) {
         for (const id of found.ids) await softDeleteEntity(id);
       }
-      await setProfileSetting(settingKey(found.workspaceId), new Date().toISOString());
+      await setProfileSetting(`${found.offer.key}.${found.workspaceId}`, new Date().toISOString());
     } catch (err) {
       eventBus.emit('notification:show', {
         title: 'Cleanup failed',
@@ -54,11 +80,10 @@ export function EmptyEventsCleanup(): React.ReactElement | null {
     <Dialog open onOpenChange={(open) => !open && setFound(null)}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Delete empty events?</DialogTitle>
+          <DialogTitle>{found.offer.title}</DialogTitle>
         </DialogHeader>
         <p className="mt-2 text-sm text-muted-foreground">
-          This workspace holds {count} {count === 1 ? 'entry' : 'entries'} named “New event” without
-          any content. An earlier error created them.
+          {found.offer.text(`${count} ${count === 1 ? 'entry' : 'entries'}`)}
         </p>
         <div className="mt-3 flex gap-2">
           <Button variant="destructive" onClick={() => void finish(true)} className="flex-1">

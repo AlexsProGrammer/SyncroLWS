@@ -35,7 +35,7 @@ afterEach(async () => {
   await useTimerStore.getState().discard();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  useSyncStore.setState({ syncUrl: '', deviceToken: null });
+  useSyncStore.setState({ syncUrl: '', deviceToken: undefined });
 });
 
 describe('projects', () => {
