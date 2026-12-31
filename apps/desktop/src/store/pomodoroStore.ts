@@ -8,7 +8,7 @@ import { addRelation, createEntity } from '@/core/entityStore';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { eventBus } from '@/core/events';
 import { startOfLocalDay } from '@/lib/date';
-import { parseTimeLogDescription } from '@/modules/time-intelligence/utils/logParser';
+import { parseTimeLogDescription } from '@/core/time/logParser';
 import type { PomodoroAspectData, TimeLogAspectData } from '@syncrohws/shared-types';
 
 const SETTING = 'pomodoro';

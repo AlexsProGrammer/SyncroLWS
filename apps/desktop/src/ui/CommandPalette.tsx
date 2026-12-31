@@ -8,7 +8,7 @@ import { addDays, startOfLocalDay } from '@/lib/date';
 import { getToolByEntityType, getAllAspectPlugins } from '@/registry/ToolRegistry';
 import { getEntity } from '@/core/entityStore';
 import type { AspectType, BaseEntity, HybridEntity } from '@syncrohws/shared-types';
-import { getBucketSummary, getProjectTotals } from '@/modules/time-intelligence/utils/metricsCalculator';
+import { getBucketSummary, getProjectTotals } from '@/core/time/metrics';
 
 interface SearchResult {
   entity: HybridEntity;

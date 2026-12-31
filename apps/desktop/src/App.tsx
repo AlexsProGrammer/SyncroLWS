@@ -203,7 +203,11 @@ export default function App(): React.ReactElement {
     const tool = toolId ? getTool(toolId) : getTool(activeView); // fallback for legacy strings
     if (tool) {
       const Component = tool.component;
-      return <Component toolInstanceId={activeView} />;
+      return (
+        <React.Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</div>}>
+          <Component toolInstanceId={activeView} />
+        </React.Suspense>
+      );
     }
     return <SettingsView />;
   }, [activeView, instanceMap]);

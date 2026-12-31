@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as db from '@/core/db';
 import * as store from '@/core/entityStore';
-import { parseTimeLogDescription, setWorkKeywords, DEFAULT_WORK_KEYWORDS } from './logParser';
-import { applyRebucket, loadKeywords, planRebucket, saveKeywords } from './keywords';
-import { getTimeWindowStats } from './metricsCalculator';
+import { parseTimeLogDescription, setWorkKeywords, DEFAULT_WORK_KEYWORDS } from '@/core/time/logParser';
+import { applyRebucket, loadKeywords, planRebucket, saveKeywords } from '@/core/time/keywords';
+import { getTimeWindowStats } from '@/core/time/metrics';
 
 afterEach(() => {
   vi.useRealTimers();

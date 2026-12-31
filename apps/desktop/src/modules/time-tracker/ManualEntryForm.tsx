@@ -4,10 +4,10 @@
 import React, { useState, useCallback } from 'react';
 import { createEntity } from '@/core/entityStore';
 import { resolveToolInstance } from '@/core/toolInstances';
-import { parseTimeLogDescription } from '../time-intelligence/utils/logParser';
+import { parseTimeLogDescription } from '@/core/time/logParser';
 import { localDateKey } from '@/lib/date';
 import { manualTimes } from './manualTimes';
-import { loadKeywords } from '../time-intelligence/utils/keywords';
+import { loadKeywords } from '@/core/time/keywords';
 import { Button } from '@/ui/components/button';
 import { Switch } from '@/ui/components/switch';
 import type { TimeLogAspectData } from '@syncrohws/shared-types';

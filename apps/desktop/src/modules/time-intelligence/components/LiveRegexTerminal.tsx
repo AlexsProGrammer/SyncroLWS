@@ -15,14 +15,14 @@ import {
   SCHOOL_KEYWORDS,
   WORK_KEYWORDS,
   type LifeBucket,
-} from '../utils/logParser';
+} from '@/core/time/logParser';
 import {
   applyRebucket,
   loadKeywords,
   planRebucket,
   saveKeywords,
   type BucketChange,
-} from '../utils/keywords';
+} from '@/core/time/keywords';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

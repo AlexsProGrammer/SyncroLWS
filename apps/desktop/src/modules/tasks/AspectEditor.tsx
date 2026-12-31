@@ -5,7 +5,7 @@ import { Input } from '@/ui/components/input';
 import { ChecklistEditor } from './ChecklistEditor';
 import { Button } from '@/ui/components/button';
 import { toLocalInput } from '@/lib/utils';
-import { loadColumns, type KanbanColumn } from './columns';
+import { loadColumns, type KanbanColumn } from '@/core/columns';
 import {
   Select,
   SelectContent,

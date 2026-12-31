@@ -22,8 +22,8 @@ import {
   List, ListOrdered, ListChecks, Quote, Minus, Link as LinkIcon, Highlighter,
   Image as ImageIcon, Table as TableIcon, Undo2, Redo2, Palette, Type, Eye, FileCode,
 } from 'lucide-react';
-import { WikiLink } from '@/modules/notes/WikiLinkExtension';
-import { TagHighlight } from '@/modules/notes/TagExtension';
+import { WikiLink } from './editor/WikiLinkExtension';
+import { TagHighlight } from './editor/TagExtension';
 import { cn } from '@/lib/utils';
 
 const lowlight = createLowlight(common);

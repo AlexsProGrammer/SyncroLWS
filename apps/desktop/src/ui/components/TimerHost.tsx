@@ -7,7 +7,7 @@ import '@/core/repairs';
 import '@/store/pomodoroStore';
 import { openWorkspaceDB, getCurrentWorkspaceId } from '@/core/db';
 import { discardTimeLog, finishTimeLog, useTimerStore } from '@/store/timerStore';
-import { formatDuration } from '@/modules/time-tracker/timeLog';
+import { formatDuration } from '@/lib/duration';
 import { secondsSince, useNow } from '@/lib/useNow';
 import { toLocalInput } from '@/lib/utils';
 import type { AspectWithCore } from '@/core/entityStore';

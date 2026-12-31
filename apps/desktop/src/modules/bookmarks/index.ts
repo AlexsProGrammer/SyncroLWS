@@ -1,7 +1,5 @@
 import type { HybridEntity } from '@syncrohws/shared-types';
 
-export { BookmarksView } from './BookmarksView';
-
 function bookmarkData(entity: HybridEntity): Record<string, unknown> {
   return (entity.aspects.find((a) => a.aspect_type === 'bookmark')?.data ?? {}) as Record<string, unknown>;
 }

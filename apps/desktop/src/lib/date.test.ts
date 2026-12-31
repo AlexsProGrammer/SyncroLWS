@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addDaysToKey, localDateKey, startOfLocalDay, weekKey } from './date';
-import { mergeIntoWeeks, periodKey } from '@/modules/habits/period';
+import { mergeIntoWeeks, periodKey } from '@/core/habitPeriod';
 import { getStreak, graphCells } from '@/modules/habits/HabitsView';
 
 afterEach(() => vi.useRealTimers());

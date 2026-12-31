@@ -16,7 +16,7 @@ import {
 } from '@/registry/ToolRegistry';
 import { createToolInstance, resolveToolInstance } from '@/core/toolInstances';
 import { useTimerStore } from '@/store/timerStore';
-import { loadColumns } from '@/modules/tasks/columns';
+import { loadColumns } from '@/core/columns';
 import { addAspect, listToolInstances, type ToolInstance } from '@/core/entityStore';
 import type { EntityAspect } from '@syncrohws/shared-types';
 

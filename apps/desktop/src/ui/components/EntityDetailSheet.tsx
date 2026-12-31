@@ -11,6 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from './dropdown-menu';
+import { ActionItems } from './ActionItems';
 import { AddAspectDialog } from './AddAspectDialog';
 import { LinkedItemsPanel } from './LinkedItemsPanel';
 import { AttachmentsPanel } from './AttachmentsPanel';
@@ -232,6 +233,7 @@ export function EntityDetailSheet({
                   <Button variant="ghost" size="sm">⋯</Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <ActionItems entityId={entityId} item={DropdownMenuItem} />
                   <DropdownMenuItem onSelect={handleDeleteEntity} className="text-destructive">
                     Delete entity
                   </DropdownMenuItem>
@@ -413,12 +415,14 @@ export function EntityDetailSheet({
                 >
                   <fieldset disabled={viewOnly} className="contents">
                   {plugin && core ? (
-                    <plugin.editorComponent
-                      core={core}
-                      aspect={a}
-                      onChange={(data) => patchAspect(a, data)}
-                      onRemove={() => void handleRemoveAspect(a)}
-                    />
+                    <React.Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+                      <plugin.editorComponent
+                        core={core}
+                        aspect={a}
+                        onChange={(data) => patchAspect(a, data)}
+                        onRemove={() => void handleRemoveAspect(a)}
+                      />
+                    </React.Suspense>
                   ) : (
                     <div className="text-sm text-muted-foreground">
                       No editor registered for aspect type “{a.aspect_type}”.

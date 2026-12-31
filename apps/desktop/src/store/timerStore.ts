@@ -25,8 +25,8 @@ import {
 } from '@/core/entityStore';
 import { resolveToolInstance } from '@/core/toolInstances';
 import { eventBus } from '@/core/events';
-import { parseTimeLogDescription } from '@/modules/time-intelligence/utils/logParser';
-import { loadKeywords } from '@/modules/time-intelligence/utils/keywords';
+import { parseTimeLogDescription } from '@/core/time/logParser';
+import { loadKeywords } from '@/core/time/keywords';
 import type { EntityAspect, TimeLogAspectData } from '@syncrohws/shared-types';
 
 const SETTING = 'running_timer';

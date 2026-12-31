@@ -2,11 +2,6 @@ import { eventBus } from '@/core/events';
 import { reconcileWikiLinks } from '@/core/entityStore';
 import type { HybridEntity, NoteAspectData } from '@syncrohws/shared-types';
 
-export { NotesView } from './NotesView';
-export { WikiLink } from './WikiLinkExtension';
-export { TagHighlight } from './TagExtension';
-export { AspectEditor } from './AspectEditor';
-
 function noteData(entity: HybridEntity): Partial<NoteAspectData> {
   return (entity.aspects.find((a) => a.aspect_type === 'note')?.data ?? {}) as Partial<NoteAspectData>;
 }

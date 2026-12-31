@@ -22,6 +22,7 @@
         "resizable": true,
         "fullscreen": false,
         "decorations": true,
+        "dragDropEnabled": false,
         "center": true
       }
     ],

@@ -243,6 +243,36 @@ export async function getEntity(id: string, ws?: WorkspaceHandle): Promise<Hybri
   return { core, aspects: aspectRows.map(rowToAspect) };
 }
 
+/** Ids per query, well below SQLite's limit on parameters. */
+const CHUNK = 500;
+
+/**
+ * Many entities with one query for the cores and one for the aspects. In the
+ * order of `ids`; missing and deleted ones are left out.
+ */
+export async function getEntities(ids: readonly string[], ws?: WorkspaceHandle): Promise<HybridEntity[]> {
+  const db = dbOf(ws);
+  const found = new Map<string, HybridEntity>();
+  for (let at = 0; at < ids.length; at += CHUNK) {
+    const chunk = ids.slice(at, at + CHUNK);
+    const marks = chunk.map(() => '?').join(', ');
+    const cores = await db.select<CoreRow[]>(
+      `SELECT id, title, description, description_json, color, icon, tags, parent_id, created_at, updated_at, deleted_at
+         FROM base_entities WHERE id IN (${marks}) AND deleted_at IS NULL`,
+      chunk,
+    );
+    for (const row of cores) found.set(row.id, { core: rowToCore(row), aspects: [] });
+    const aspects = await db.select<AspectRow[]>(
+      `SELECT id, entity_id, aspect_type, data, tool_instance_id, sort_order, created_at, updated_at, deleted_at
+         FROM entity_aspects WHERE entity_id IN (${marks}) AND deleted_at IS NULL
+         ORDER BY sort_order ASC, created_at ASC`,
+      chunk,
+    );
+    for (const row of aspects) found.get(row.entity_id)?.aspects.push(rowToAspect(row));
+  }
+  return ids.flatMap((id) => found.get(id) ?? []);
+}
+
 export interface CoreUpdate {
   title?: string;
   description?: string;

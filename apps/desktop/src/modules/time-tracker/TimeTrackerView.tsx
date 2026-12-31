@@ -23,7 +23,7 @@ import type { TimeLogAspectData } from '@syncrohws/shared-types';
 import { ManualEntryForm } from './ManualEntryForm';
 import { TimeTrackerReports } from './TimeTrackerReports';
 import { formatDuration, toItem, type TimeLogItem, type TimeLogPayload } from './timeLog';
-import { ForecastPredictor } from '../time-intelligence/components/ForecastPredictor';
+import { ForecastPredictor } from '@/ui/components/ForecastPredictor';
 
 export { formatDuration };
 export type { TimeLogItem, TimeLogPayload };

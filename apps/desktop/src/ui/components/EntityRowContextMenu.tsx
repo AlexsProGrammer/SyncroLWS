@@ -7,6 +7,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from './context-menu';
+import { ActionItems } from './ActionItems';
 import { eventBus } from '@/core/events';
 import { getAllAspectPlugins } from '@/registry/ToolRegistry';
 import { softDeleteEntity } from '@/core/entityStore';
@@ -84,6 +85,7 @@ export function EntityRowContextMenu({
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="min-w-[14rem]">
         <ContextMenuItem onSelect={openDetails}>Open details…</ContextMenuItem>
+        <ActionItems entityId={entityId} item={ContextMenuItem} />
         {missing.length > 0 && (
           <>
             <ContextMenuSeparator />

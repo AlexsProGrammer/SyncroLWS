@@ -5,7 +5,7 @@
  */
 import { runBackupNow } from './backup';
 import { listByAspect, listMisplacedTimeLogs, moveTimeLogs, updateAspect } from './entityStore';
-import { mergeIntoWeeks } from '@/modules/habits/period';
+import { mergeIntoWeeks } from './habitPeriod';
 import type { HabitAspectData } from '@syncrohws/shared-types';
 import { assertCanMutate } from './permissions';
 import { resolveToolInstance } from './toolInstances';

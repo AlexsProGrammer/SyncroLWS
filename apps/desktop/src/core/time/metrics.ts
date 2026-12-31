@@ -525,7 +525,7 @@ export async function getTimeWindowStats(fromISO?: string, toISO?: string): Prom
  * (all I/O is async).
  *
  * Call from the browser console inside the Tauri runtime:
- *   import('@/modules/time-intelligence/utils/metricsCalculator').then(m => m.runSelfTest())
+ *   import('@/core/time/metrics').then(m => m.runSelfTest())
  */
 export async function runSelfTest(): Promise<void> {
   console.log('[time-intelligence] running self-test…');

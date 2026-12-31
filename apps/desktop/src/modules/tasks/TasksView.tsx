@@ -41,7 +41,7 @@ import {
   newColumn,
   saveColumns,
   type KanbanColumn,
-} from './columns';
+} from '@/core/columns';
 import {
   Dialog,
   DialogContent,
