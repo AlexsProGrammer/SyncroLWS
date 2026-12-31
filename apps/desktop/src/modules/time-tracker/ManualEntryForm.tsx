@@ -177,7 +177,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
             <p className="text-xs text-muted-foreground">Duration</p>
             <p className="font-mono text-lg font-semibold text-foreground">{previewDuration}</p>
             {preview?.nextDay && (
-              <p className="text-xs text-amber-600">
+              <p className="text-xs text-amber-700 dark:text-amber-400">
                 Ends the next day, {preview.end.toLocaleDateString()}
               </p>
             )}
@@ -220,7 +220,7 @@ export function ManualEntryForm({ onSaved, toolInstanceId }: ManualEntryFormProp
             {saving ? 'Saving…' : 'Add Entry'}
           </Button>
           <Button variant="outline" onClick={reset}>Reset</Button>
-          {success && <span className="text-sm text-green-500">✓ Entry added</span>}
+          {success && <span className="text-sm text-green-700 dark:text-green-400">✓ Entry added</span>}
         </div>
       </div>
     </div>

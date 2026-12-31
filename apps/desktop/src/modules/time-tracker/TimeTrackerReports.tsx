@@ -308,7 +308,7 @@ export function TimeTrackerReports({ toolInstanceId }: { toolInstanceId?: string
       {/* ── Summary cards ──────────────────────────────────────────── */}
       <div className="grid grid-cols-4 gap-3">
         <StatCard label="Total Time" value={formatDuration(stats.totalSeconds)} />
-        <StatCard label="Billable" value={formatDuration(stats.billableSeconds)} className="text-green-500" />
+        <StatCard label="Billable" value={formatDuration(stats.billableSeconds)} className="text-green-700 dark:text-green-400" />
         <StatCard label="Earnings" value={formatMoney(stats.totalEarnings * 100)} className="text-green-700 dark:text-green-400" />
         <StatCard label="Entries" value={String(stats.entryCount)} />
       </div>

@@ -65,7 +65,7 @@ function ProfileCard({ profile, selected, onClick }: ProfileCardProps): React.Re
         className={[
           'rounded-full px-2 py-0.5 text-xs font-medium',
           profile.mode === 'enterprise'
-            ? 'bg-blue-500/15 text-blue-500'
+            ? 'bg-blue-500/15 text-blue-700 dark:text-blue-400'
             : 'bg-muted text-muted-foreground',
         ].join(' ')}
       >

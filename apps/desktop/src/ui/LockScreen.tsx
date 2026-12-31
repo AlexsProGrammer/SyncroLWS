@@ -84,7 +84,7 @@ export function LockScreen(): React.ReactElement {
             disabled={busy || remainingCooldown > 0}
           />
           {error && (
-            <p className="text-xs font-medium text-red-500">{error}</p>
+            <p className="text-xs font-medium text-red-700 dark:text-red-400">{error}</p>
           )}
           {remainingCooldown > 0 && (
             <p className="text-xs text-muted-foreground">

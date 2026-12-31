@@ -438,7 +438,7 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
               onChange={setAxisConfig}
             />
 
-            {cutOff && <p className="px-6 pt-2 text-xs text-amber-600">{cutOff}</p>}
+            {cutOff && <p className="px-6 pt-2 text-xs text-amber-700 dark:text-amber-400">{cutOff}</p>}
 
             {/* Chart area */}
             <div className="flex-1 overflow-hidden">

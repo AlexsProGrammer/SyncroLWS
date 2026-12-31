@@ -80,7 +80,7 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
         <Button variant="outline" size="sm" onClick={() => void onSummarize()} disabled={aiBusy}>
           {aiBusy ? 'Summarizing…' : 'AI summarize'}
         </Button>
-        {aiError && <span className="text-xs text-red-500">{aiError}</span>}
+        {aiError && <span className="text-xs text-red-700 dark:text-red-400">{aiError}</span>}
         <div className="flex-1" />
         <Button variant="destructive" size="sm" onClick={onRemove}>
           Remove note aspect

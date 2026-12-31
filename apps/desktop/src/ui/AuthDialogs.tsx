@@ -98,7 +98,7 @@ export function EnterpriseLoginDialog({ open, onClose }: EnterpriseLoginDialogPr
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
-          {error && <p className="text-sm font-medium text-red-500">{error}</p>}
+          {error && <p className="text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
           <Button
             type="submit"
             className="w-full"
@@ -216,7 +216,7 @@ export function ChangePasswordDialog({ open, forced, onClose }: ChangePasswordDi
             />
             Sign out all other devices
           </label>
-          {error && <p className="text-sm font-medium text-red-500">{error}</p>}
+          {error && <p className="text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
           <Button
             type="submit"
             className="w-full"
@@ -324,7 +324,7 @@ export function FirstRunSetupDialog({ open, onComplete }: FirstRunSetupDialogPro
             </p>
           </button>
         </div>
-        {error && <p className="mt-3 text-sm font-medium text-red-500">{error}</p>}
+        {error && <p className="mt-3 text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
       </DialogContent>
     </Dialog>
   );

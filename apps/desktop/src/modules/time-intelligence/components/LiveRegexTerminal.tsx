@@ -30,9 +30,9 @@ import {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const BUCKET_COLORS: Record<LifeBucket, string> = {
-  work: 'bg-blue-500/15 text-blue-600 border-blue-500/30',
-  school_uni: 'bg-purple-500/15 text-purple-600 border-purple-500/30',
-  life: 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30',
+  work: 'bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30',
+  school_uni: 'bg-purple-500/15 text-purple-700 dark:text-purple-400 border-purple-500/30',
+  life: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
 };
 
 const DEFAULT_SAMPLES: string[] = [

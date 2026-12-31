@@ -680,12 +680,12 @@ export function SettingsView(): React.ReactElement {
               </Button>
 
               {connectionStatus === 'success' && (
-                <span className="text-sm font-medium text-green-500">
+                <span className="text-sm font-medium text-green-700 dark:text-green-400">
                   {connectionMessage}
                 </span>
               )}
               {connectionStatus === 'error' && (
-                <span className="text-sm font-medium text-red-500">
+                <span className="text-sm font-medium text-red-700 dark:text-red-400">
                   {connectionMessage}
                 </span>
               )}
@@ -789,8 +789,8 @@ function SyncStatusPanel(): React.ReactElement | null {
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
               online
-                ? 'bg-green-500/10 text-green-600'
-                : 'bg-amber-500/10 text-amber-600'
+                ? 'bg-green-500/10 text-green-700 dark:text-green-400'
+                : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
             }`}
             title={online ? 'Connected' : 'Offline — sync paused'}
           >
@@ -823,7 +823,7 @@ function SyncStatusPanel(): React.ReactElement | null {
         <p className="text-xs text-muted-foreground">Downloading… {downloaded} rows so far</p>
       )}
       {refused.length > 0 && (
-        <details className="text-xs text-amber-600">
+        <details className="text-xs text-amber-700 dark:text-amber-400">
           <summary className="cursor-pointer font-medium">
             {refused.length === 1 ? '1 entry' : `${refused.length} entries`} couldn’t be synced
           </summary>
@@ -838,7 +838,7 @@ function SyncStatusPanel(): React.ReactElement | null {
         </details>
       )}
       {lastError && (
-        <p className="text-xs font-medium text-red-500 break-all">
+        <p className="text-xs font-medium text-red-700 dark:text-red-400 break-all">
           Error: {lastError}
         </p>
       )}
@@ -1056,7 +1056,7 @@ function BackupSettingsPanel(): React.ReactElement {
         <p className="text-xs text-muted-foreground">
           This folder is on the same disk as your data. Copy it elsewhere to survive a disk failure.
         </p>
-        {restoreBlocked && <p className="text-xs text-amber-600">{restoreBlocked}</p>}
+        {restoreBlocked && <p className="text-xs text-amber-700 dark:text-amber-400">{restoreBlocked}</p>}
 
         <div className="rounded-lg border border-border">
           <div className="border-b border-border bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
@@ -1304,7 +1304,7 @@ function ShareLinksPanel(): React.ReactElement {
         </Button>
         {lastMintedToken && (
           <div className="rounded-md border border-green-500/30 bg-green-500/5 p-3 text-xs">
-            <p className="font-medium text-green-600 mb-1">Link minted — copy it now (it will not be shown again):</p>
+            <p className="font-medium text-green-700 dark:text-green-400 mb-1">Link minted — copy it now (it will not be shown again):</p>
             <code className="break-all text-foreground select-all">{portalUrl(lastMintedToken)}</code>
             <Button
               variant="outline"
@@ -1316,7 +1316,7 @@ function ShareLinksPanel(): React.ReactElement {
             </Button>
           </div>
         )}
-        {error && <p className="text-sm font-medium text-red-500">{error}</p>}
+        {error && <p className="text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
       </div>
 
       <div className="space-y-2">
@@ -1435,8 +1435,8 @@ function AISettingsPanel(): React.ReactElement {
         </Button>
         {savedAt && <span className="text-xs text-muted-foreground">Saved.</span>}
       </div>
-      {testStatus === 'ok' && <p className="text-sm font-medium text-green-500">{testMsg}</p>}
-      {testStatus === 'err' && <p className="text-sm font-medium text-red-500">{testMsg}</p>}
+      {testStatus === 'ok' && <p className="text-sm font-medium text-green-700 dark:text-green-400">{testMsg}</p>}
+      {testStatus === 'err' && <p className="text-sm font-medium text-red-700 dark:text-red-400">{testMsg}</p>}
     </section>
   );
 }
@@ -1737,8 +1737,8 @@ function SecurityPanel(): React.ReactElement {
         </p>
       </div>
 
-      {error && <p className="text-sm font-medium text-red-500">{error}</p>}
-      {info && <p className="text-sm font-medium text-green-500">{info}</p>}
+      {error && <p className="text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
+      {info && <p className="text-sm font-medium text-green-700 dark:text-green-400">{info}</p>}
 
       {!enabled ? (
         <div className="rounded-lg border border-border p-3 space-y-3">

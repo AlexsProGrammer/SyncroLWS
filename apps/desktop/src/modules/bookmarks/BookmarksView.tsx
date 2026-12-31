@@ -215,7 +215,7 @@ export function BookmarksView({ toolInstanceId }: { toolInstanceId?: string }): 
                   style={{ borderLeftColor: item.core.color, borderLeftWidth: '3px' }}
                 >
                   {data.pinned && (
-                    <Pin className="absolute right-2 top-2 h-3.5 w-3.5 fill-current text-yellow-600" aria-label={t('Pinned')} />
+                    <Pin className="absolute right-2 top-2 h-3.5 w-3.5 fill-current text-yellow-700 dark:text-yellow-400" aria-label={t('Pinned')} />
                   )}
 
                   <div onClick={() => openDetail(item.core.id)} className="cursor-pointer">

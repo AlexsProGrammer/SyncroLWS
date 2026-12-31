@@ -26,7 +26,7 @@ export function SharedNotice({ projectId }: { projectId: string | null }): React
     };
   }, [projectId]);
   return shared ? (
-    <p role="status" className="text-xs text-amber-600">
+    <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
       {SHARED_TEXT}
     </p>
   ) : null;

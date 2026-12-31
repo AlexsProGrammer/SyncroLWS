@@ -313,7 +313,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                   label="Billable ratio"
                   value={fmtPct(overallBillableRatio)}
                   sub={topProject ? `Top: ${topProject.project}` : undefined}
-                  accent="text-green-500"
+                  accent="text-green-700 dark:text-green-400"
                 />
               </div>
 
@@ -444,13 +444,13 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                         {p.billable_seconds > 0 && (
                           <Badge
                             variant="outline"
-                            className="h-4 border-green-500/30 px-1 text-xs text-green-500"
+                            className="h-4 border-green-500/30 px-1 text-xs text-green-700 dark:text-green-400"
                           >
                             {fmtPct(p.billable_ratio)}
                           </Badge>
                         )}
                         {p.earned_cents > 0 && (
-                          <span className="text-xs text-green-500">
+                          <span className="text-xs text-green-700 dark:text-green-400">
                             ${(p.earned_cents / 100).toFixed(0)}
                           </span>
                         )}
@@ -595,7 +595,7 @@ export function IntelligenceDashboardView({ toolInstanceId }: ToolViewProps): Re
                       <div className="flex items-center gap-2">
                         <p className="truncate text-sm font-medium text-foreground">{m.project}</p>
                         {exceeded && (
-                          <span className="shrink-0 rounded-full bg-green-500/15 px-1.5 py-0.5 text-xs font-medium text-green-500">
+                          <span className="shrink-0 rounded-full bg-green-500/15 px-1.5 py-0.5 text-xs font-medium text-green-700 dark:text-green-400">
                             MILESTONE
                           </span>
                         )}

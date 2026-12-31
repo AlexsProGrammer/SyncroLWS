@@ -706,7 +706,7 @@ function SyncBadge({ state }: { state: EntitySyncState }): React.ReactElement {
     );
   }
   return (
-    <Badge variant="outline" className="gap-1 text-xs text-amber-600">
+    <Badge variant="outline" className="gap-1 text-xs text-amber-700 dark:text-amber-400">
       <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
       {t('Not synced yet')}
     </Badge>
