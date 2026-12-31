@@ -387,9 +387,13 @@ export const TaskAspectDataSchema = z.object({
 });
 export type TaskAspectData = z.infer<typeof TaskAspectDataSchema>;
 
+/** A moment, or a plain date (`2026-12-30`) that no time zone moves. */
+const DateOrDateTimeSchema = z.union([z.string().datetime(), z.string().date()]);
+
 export const CalendarEventAspectDataSchema = z.object({
-  start: z.string().datetime(),
-  end: z.string().datetime(),
+  start: DateOrDateTimeSchema,
+  /** Exclusive, as in FullCalendar. All-day events store two plain dates. */
+  end: DateOrDateTimeSchema,
   all_day: z.boolean().default(false),
   recurrence_rule: z.string().nullable().default(null),
   location: z.string().default(''),
