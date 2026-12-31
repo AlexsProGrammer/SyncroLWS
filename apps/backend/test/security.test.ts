@@ -21,6 +21,8 @@ vi.mock('../src/storage', () => ({
 
 import { db } from '../src/db/client';
 import { auditLog, baseEntities, devices, files, shareLinks, users } from '../src/db/schema';
+import { hashToken, signDeviceToken } from '../src/auth';
+import { touchDevice } from '../src/device-seen';
 import { collectOrphanedFiles } from '../src/files';
 import { cleanUpAuditLog, shortenIp } from '../src/maintenance';
 import { resetLoginLimits } from '../src/rate-limit';
@@ -290,6 +292,22 @@ describe('phase 3: login and tokens', () => {
       expect(row!.previous_token_hash).toBeNull();
     });
     expect((await me(device.token)).status).toBe(401);
+  });
+
+  it('keeps the old token when the bookkeeping of the renew request runs late', async () => {
+    const device = await createDevice((await createUser()).id);
+    const renewed = signDeviceToken(device.id, randomUUID(), device.profileId);
+    expect(renewed).not.toBe(device.token);
+    await db
+      .update(devices)
+      .set({ token_hash: hashToken(renewed), previous_token_hash: hashToken(device.token) })
+      .where(eq(devices.id, device.id));
+
+    // What the request that asked for the new token does, after `renew` is done.
+    await touchDevice(device.id, hashToken(device.token));
+
+    const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+    expect(row!.previous_token_hash).toBe(hashToken(device.token));
   });
 });
 

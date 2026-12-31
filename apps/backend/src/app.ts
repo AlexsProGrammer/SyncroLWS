@@ -22,6 +22,7 @@ import { ensureBucket } from './storage';
 import { asyncHandler, errorHandler, isUnavailable } from './http';
 import { devices, shareLinks, users } from './db/schema';
 import { hashToken, parseBearer, verifyToken } from './auth';
+import { touchDevice } from './device-seen';
 import type { AuthContext, TRPCContext } from '@syncrohws/shared-types';
 
 const app = express();
@@ -95,11 +96,7 @@ async function resolveAuth(authHeader: string | undefined): Promise<AuthContext>
     if (!row || row.revoked_at || rows[0]!.disabled_at) return { kind: 'anonymous' };
     const current = row.token_hash === tokenHash;
     if (!current && row.previous_token_hash !== tokenHash) return { kind: 'anonymous' };
-    db.update(devices)
-      // The first use of a renewed token retires the one before it.
-      .set({ last_seen_at: new Date(), ...(current ? { previous_token_hash: null } : {}) })
-      .where(eq(devices.id, row.id))
-      .catch(() => { /* ignore */ });
+    touchDevice(row.id, current ? tokenHash : null).catch(() => { /* ignore */ });
     return {
       kind: 'device',
       deviceId: row.id,
