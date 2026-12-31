@@ -30,6 +30,7 @@ import { AppHeader } from './ui/shell/AppHeader';
 import { useQuickCreateMenu } from './ui/shell/QuickCreate';
 import { ConfirmDialogHost } from './ui/components/ConfirmDialog';
 import { shortcutFor, TOOL_KEYS } from './core/shortcuts';
+import { routeDeepLink } from './core/deepLinkRoute';
 import { useNav } from './store/navStore';
 import { useDetail } from './store/detailStore';
 import { useConflictsDialog } from './ui/conflictsDialog';
@@ -185,36 +186,26 @@ export default function App(): React.ReactElement {
     const onDeepLink = ({ path, params }: { path: string; params: Record<string, string> }): void => {
       console.log('[deep-link] App received:', path, params);
 
-      // /entity/<type>/<id> — switch to matching tool tab AND open the universal detail sheet
-      const entityMatch = path.match(/^\/entity\/([^/]+)\/([^/]+)/);
-      if (entityMatch && entityMatch[1] && entityMatch[2]) {
-        const type = entityMatch[1] as BaseEntity['type'];
-        const id = entityMatch[2];
-        eventBus.emit('nav:open-entity', { id, type });
-        eventBus.emit('nav:open-detail-sheet', { id });
+      const route = routeDeepLink(path);
+      if (route?.kind === 'entry') {
+        eventBus.emit('nav:open-entity', { id: route.id, type: route.type });
+        eventBus.emit('nav:open-detail-sheet', { id: route.id });
         return;
       }
-
-      // /workspace/<id> — switch active workspace (no-op if already active or missing).
-      const workspaceMatch = path.match(/^\/workspace\/([^/]+)/);
-      if (workspaceMatch && workspaceMatch[1]) {
-        const id = workspaceMatch[1];
+      if (route?.kind === 'workspace') {
         const state = useWorkspaceStore.getState();
-        if (state.activeWorkspaceId !== id && state.workspaces.some((w) => w.id === id)) {
-          void state.switchWorkspace(id);
-        } else if (!state.workspaces.some((w) => w.id === id)) {
+        if (!state.workspaces.some((w) => w.id === route.id)) {
           eventBus.emit('notification:show', {
             title: t('Workspace not found'),
-            body: t('No workspace with id {{id}} in this profile.', { id: id.slice(0, 8) }),
+            body: t('No workspace with id {{id}} in this profile.', { id: route.id.slice(0, 8) }),
             type: 'warning',
           });
+        } else if (state.activeWorkspaceId !== route.id) {
+          void state.switchWorkspace(route.id);
         }
         return;
       }
-
-      // /share/<token> — Phase M will resolve share-link tokens. For now just notify.
-      const shareMatch = path.match(/^\/share\/([^/]+)/);
-      if (shareMatch && shareMatch[1]) {
+      if (route?.kind === 'share') {
         eventBus.emit('notification:show', {
           title: t('Share link received'),
           body: t('Share links open in the web portal.'),

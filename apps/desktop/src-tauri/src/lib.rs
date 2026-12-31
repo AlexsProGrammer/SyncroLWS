@@ -8,11 +8,20 @@ mod secrets;
 
 // ── Deep Links ────────────────────────────────────────────────────────────────
 
+/// In `syncrohws://entity/task/1`, "entity" is the host of the URL, not part of
+/// its path. The UI routes on both together: `/entity/task/1`.
+fn deep_link_path(url: &tauri::Url) -> String {
+    match url.host_str() {
+        Some(host) if !host.is_empty() => format!("/{host}{}", url.path()),
+        _ => url.path().to_string(),
+    }
+}
+
 pub fn setup_deep_links(app: &AppHandle) {
     let handle = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {
-            let path = url.path().to_string();
+            let path = deep_link_path(&url);
             let params: std::collections::HashMap<String, String> = url
                 .query_pairs()
                 .map(|(k, v)| (k.into_owned(), v.into_owned()))
@@ -76,4 +85,21 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running SyncroLWS");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::deep_link_path;
+
+    #[test]
+    fn every_link_type_keeps_its_first_part() {
+        for (link, path) in [
+            ("syncrohws://entity/task/abc", "/entity/task/abc"),
+            ("syncrohws://workspace/abc", "/workspace/abc"),
+            ("syncrohws://share/token?x=1", "/share/token"),
+            ("syncrohws:/entity/note/abc", "/entity/note/abc"),
+        ] {
+            assert_eq!(deep_link_path(&tauri::Url::parse(link).unwrap()), path);
+        }
+    }
 }
