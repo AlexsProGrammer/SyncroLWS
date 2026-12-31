@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { eventBus } from '@/core/events';
 import { ftsSearch, getWorkspaceDB } from '@/core/db';
+import { MAX_RESULTS } from '@/core/search';
+import { Snippet } from '@/ui/components/Snippet';
 import { getEntity } from '@/core/entityStore';
 import { getAllAspectPlugins, getToolByEntityType } from '@/registry/ToolRegistry';
 import type { AspectType, BaseEntity, HybridEntity } from '@syncrohws/shared-types';
@@ -12,6 +14,7 @@ interface SearchHit {
   subtitle?: string;
   tags: string[];
   aspectTypes: string[];
+  snippet: string | null;
 }
 
 const DEBOUNCE_MS = 200;
@@ -75,23 +78,18 @@ export function SearchView(): React.ReactElement {
     void (async (): Promise<void> => {
       setLoading(true);
       try {
-        // Without a query, we can list-by-tag: select base entities matching
-        // the tag/aspect filters directly; if both are empty too, show empty.
-        let ids: string[] = [];
-        if (debounced.trim()) {
-          ids = await ftsSearch(debounced);
-        } else if (selectedTags.size > 0 || selectedAspects.size > 0) {
-          const db = getWorkspaceDB();
-          const rows = await db.select<{ id: string }[]>(
-            `SELECT id FROM base_entities WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200`,
-          );
-          ids = rows.map((r) => r.id);
-        }
-        if (!ids.length) {
+        // Filtered in SQL, so that all entries are searched, not only the newest.
+        const matches = await ftsSearch(debounced, {
+          tags: [...selectedTags],
+          aspectTypes: [...selectedAspects],
+          limit: MAX_RESULTS,
+        });
+        if (!matches.length) {
           if (!cancelled) setHits([]);
           return;
         }
-        const hydrated = await Promise.all(ids.map((id) => getEntity(id)));
+        const snippets = new Map(matches.map((m) => [m.id, m.snippet]));
+        const hydrated = await Promise.all(matches.map((m) => getEntity(m.id)));
         const mapped: SearchHit[] = hydrated
           .filter((h): h is NonNullable<typeof h> => h !== null)
           .map((h) => {
@@ -113,17 +111,11 @@ export function SearchView(): React.ReactElement {
               subtitle,
               tags: Array.isArray(h.core.tags) ? h.core.tags : [],
               aspectTypes: h.aspects.map((a) => a.aspect_type),
+              snippet: snippets.get(h.core.id) ?? null,
             };
           });
 
-        // Apply tag + aspect filters client-side.
-        const filtered = mapped.filter((h) => {
-          if (selectedTags.size > 0 && !h.tags.some((t) => selectedTags.has(t))) return false;
-          if (selectedAspects.size > 0 && !h.aspectTypes.some((a) => selectedAspects.has(a))) return false;
-          return true;
-        });
-
-        if (!cancelled) setHits(filtered);
+        if (!cancelled) setHits(mapped);
       } catch (err) {
         console.error('[search-view] failed:', err);
         if (!cancelled) setHits([]);
@@ -253,7 +245,7 @@ export function SearchView(): React.ReactElement {
           </div>
 
           <div className="px-6 py-3 text-xs text-muted-foreground">
-            {loading ? 'Searching…' : hits.length === 0 ? (hasFilters ? 'No results.' : 'Type to search or pick a filter.') : `${hits.length} result${hits.length === 1 ? '' : 's'}`}
+            {loading ? 'Searching…' : hits.length === 0 ? (hasFilters ? 'No results.' : 'Type to search or pick a filter.') : hits.length === MAX_RESULTS ? `First ${MAX_RESULTS} results` : `${hits.length} result${hits.length === 1 ? '' : 's'}`}
           </div>
 
           <ul className="divide-y divide-border">
@@ -285,8 +277,12 @@ export function SearchView(): React.ReactElement {
                         )}
                         <div className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate font-medium">{r.title}</span>
-                          {r.subtitle && (
-                            <span className="truncate text-xs text-muted-foreground">{r.subtitle}</span>
+                          {r.snippet ? (
+                            <Snippet text={r.snippet} />
+                          ) : (
+                            r.subtitle && (
+                              <span className="truncate text-xs text-muted-foreground">{r.subtitle}</span>
+                            )
                           )}
                           {r.tags.length > 0 && (
                             <span className="mt-1 flex flex-wrap gap-1">

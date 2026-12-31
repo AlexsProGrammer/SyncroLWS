@@ -1,6 +1,7 @@
 import Database from '@tauri-apps/plugin-sql';
 import { invoke } from '@tauri-apps/api/core';
 import { Mutex } from 'async-mutex';
+import { ensureSearchIndex, searchEntries, type SearchFilters, type SearchMatch } from './search';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Two-level database architecture:
@@ -645,21 +646,14 @@ async function runWorkspaceMigrations(db: Database): Promise<void> {
   // ── Analytics axis config persistence ────────────────────────────────────
   await ensureColumn(db, 'analytics_datasets', 'axis_config', '`axis_config` TEXT');
 
+  await ensureSearchIndex(db);
+
   console.log('[db] Workspace migrations complete');
 }
 
 // ── FTS Search (workspace-scoped) ─────────────────────────────────────────────
 
-/**
- * Perform an FTS5 full-text search across all base_entities in the current workspace.
- * Returns matching entity IDs ordered by rank.
- */
-export async function ftsSearch(query: string): Promise<string[]> {
-  const db = getWorkspaceDB();
-  const safe = query.replace(/"/g, '""');
-  const rows = await db.select<{ id: string }[]>(
-    `SELECT id FROM base_entities_fts WHERE base_entities_fts MATCH ? ORDER BY rank LIMIT 50`,
-    [`"${safe}"`],
-  );
-  return rows.map((r) => r.id);
+/** Full-text search in the open workspace. See `search.ts`. */
+export function ftsSearch(query: string, filters?: SearchFilters): Promise<SearchMatch[]> {
+  return searchEntries(getWorkspaceDB(), query, filters);
 }
