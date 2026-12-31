@@ -22,6 +22,8 @@ import { buildAggregationQuery, mapToChartPoints, applyLocalPreprocessing } from
 import type { AggRow, RawRow, ChartPoint } from './utils/aggregationEngine';
 import type { ToolViewProps } from '@/registry/ToolRegistry';
 import { eventBus } from '@/core/events';
+import { getMetrics, type MetricSource } from '@/registry/capabilities';
+import { useEntityEvents } from '@/ui/hooks/useEntityEvents';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -61,6 +63,45 @@ function normalizeAxisConfig(config: AxisConfig): AxisConfig {
   };
 }
 
+// ── App data ──────────────────────────────────────────────────────────────────
+
+export function MetricChart({ metric }: { metric: MetricSource }): React.ReactElement {
+  const [points, setPoints] = useState<{ x: string; y: number }[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(() => {
+    metric.list().then(setPoints, (err: unknown) => {
+      console.error(`[module:analytics] metric "${metric.id}" failed:`, err);
+      setFailed(true);
+    });
+  }, [metric]);
+  useEffect(load, [load]);
+  useEntityEvents(load);
+
+  return (
+    <div className="flex flex-1 flex-col gap-3 overflow-hidden p-6">
+      <h2 className="text-sm font-semibold text-foreground">{metric.label}</h2>
+      {failed ? (
+        <p className="text-sm text-destructive">The data could not be read.</p>
+      ) : points?.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No data yet.</p>
+      ) : (
+        <div className="min-h-0 flex-1">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={points ?? []}>
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="x" tick={{ fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} />
+              <Tooltip />
+              <Bar dataKey="y" name={metric.unit} fill="hsl(var(--primary))" />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React.ReactElement {
@@ -78,6 +119,9 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  const [metricId, setMetricId] = useState<string | null>(null);
+  const metrics = React.useMemo(() => getMetrics(), []);
+  const metric = metrics.find((m) => m.id === metricId);
 
   const loadDatasets = useCallback(async () => {
     try {
@@ -291,7 +335,10 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                 <li key={ds.id}>
                   <button
                     type="button"
-                    onClick={() => setSelectedId(ds.id)}
+                    onClick={() => {
+                      setMetricId(null);
+                      setSelectedId(ds.id);
+                    }}
                     className={cn(
                       'w-full text-left px-4 py-2.5 transition-colors',
                       selectedId === ds.id
@@ -314,6 +361,26 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
           Import zone — CSVImportZone triggers native file picker and
           streams the CSV via the Rust command off the UI thread.
         */}
+        <div className="border-t border-border py-1">
+          <p className="px-4 py-1 text-sm font-semibold text-foreground">App data</p>
+          {metrics.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => {
+                setSelectedId(null);
+                setMetricId(m.id);
+              }}
+              className={cn(
+                'w-full px-4 py-1.5 text-left text-sm transition-colors',
+                metricId === m.id ? 'bg-accent text-accent-foreground' : 'text-foreground hover:bg-accent/50',
+              )}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
         <div className="border-t border-border p-3">
           <CSVImportZone onComplete={() => void loadDatasets()} />
         </div>
@@ -321,6 +388,10 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
 
       {/* ── Main panel ───────────────────────────────────────────────────── */}
       <main className="flex-1 flex flex-col overflow-hidden">
+        {metric ? (
+          <MetricChart key={`${metric.id}-${activeWorkspaceId}`} metric={metric} />
+        ) : (
+          <>
         {selected ? (
           <>
             {/* Dataset header */}
@@ -454,6 +525,8 @@ export function AnalyticsDashboardView({ toolInstanceId }: ToolViewProps): React
                 : 'Select a dataset from the sidebar.'}
             </p>
           </div>
+        )}
+          </>
         )}
       </main>
     </div>

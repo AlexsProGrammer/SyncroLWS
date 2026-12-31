@@ -4,6 +4,7 @@ import { Sidebar, useEnabledTools, type ActiveView } from './ui/Sidebar';
 import { SettingsView } from './ui/SettingsView';
 import { ConflictsView } from './ui/ConflictsView';
 import { SearchView } from './ui/SearchView';
+import { TodayView } from './ui/TodayView';
 import { Toaster } from './ui/Toaster';
 import { Separator } from './ui/components/separator';
 import { EntityDetailSheetHost } from './ui/components/EntityDetailSheetHost';
@@ -31,8 +32,8 @@ import { toast } from './ui/hooks/use-toast';
 import type { BaseEntity } from '@syncrohws/shared-types';
 
 export default function App(): React.ReactElement {
-  // activeView is now a workspace tool INSTANCE UUID (or 'settings')
-  const [activeView, setActiveView] = useState<ActiveView>('settings');
+  // activeView is now a workspace tool INSTANCE UUID (or 'today', 'search', 'settings')
+  const [activeView, setActiveView] = useState<ActiveView>('today');
   const { enabledTools } = useEnabledTools();
 
   // Subscribe to workspace tools from the store (instance list)
@@ -84,7 +85,7 @@ export default function App(): React.ReactElement {
 
   // If activeView is a legacy tool.id (not an instance UUID), resolve to first matching instance
   useEffect(() => {
-    if (activeView === 'settings' || activeView === 'search') return;
+    if (activeView === 'settings' || activeView === 'search' || activeView === 'today') return;
     if (instanceMap.has(activeView)) return; // already an instance UUID
     // It's a legacy tool.id string — find first matching instance
     const wt = workspaceTools.find((w) => w.tool_id === activeView);
@@ -185,17 +186,14 @@ export default function App(): React.ReactElement {
     // Backup scheduler
     const stopBackup = startBackupScheduler();
 
-    // Profile switch → reset active view to first workspace tool instance
+    // Profile switch → back to the start page
     const onProfileSwitched = (): void => {
-      const wts = workspaceToolsRef.current;
-      setActiveView(wts[0]?.id ?? 'settings');
+      setActiveView('today');
     };
     eventBus.on('profile:switched', onProfileSwitched);
 
-    // New workspace with seeded tools → auto-navigate to first instance UUID
-    const onToolsSeeded = ({ firstInstanceId }: { firstInstanceId: string }): void => {
-      setActiveView(firstInstanceId);
-    };
+    // New workspace with seeded tools → back to the start page
+    const onToolsSeeded = (): void => setActiveView('today');
     eventBus.on('workspace:tools-seeded', onToolsSeeded);
 
     return () => {
@@ -212,6 +210,7 @@ export default function App(): React.ReactElement {
   const renderedView = useMemo(() => {
     if (activeView === 'settings') return <SettingsView />;
     if (activeView === 'search') return <SearchView />;
+    if (activeView === 'today') return <TodayView />;
     // Resolve instance UUID → tool_id → component
     const toolId = instanceMap.get(activeView);
     const tool = toolId ? getTool(toolId) : getTool(activeView); // fallback for legacy strings
@@ -230,7 +229,9 @@ export default function App(): React.ReactElement {
   const activeWt = workspaceTools.find((wt) => wt.id === activeView);
   const activeToolId = activeWt ? activeWt.tool_id : activeView;
   const headerTitle =
-    activeView === 'settings'
+    activeView === 'today'
+      ? 'Today'
+      : activeView === 'settings'
       ? 'Settings'
       : activeView === 'search'
         ? 'Search & Tags'
