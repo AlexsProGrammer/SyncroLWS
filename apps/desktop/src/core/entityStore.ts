@@ -1026,19 +1026,22 @@ export async function reconcileWikiLinks(
   const db = getWorkspaceDB();
   const targets = extractWikiLinkTargets(content_md);
 
-  // Resolve target names → ids (case-insensitive title match, exclude self & deleted).
+  // Resolve target names → ids in one query (case-insensitive, exclude self & deleted).
   const resolved = new Set<string>();
   const unresolved: string[] = [];
-  for (const name of targets) {
-    const rows = await db.select<{ id: string }[]>(
-      `SELECT id FROM base_entities
-         WHERE LOWER(title) = LOWER(?) AND deleted_at IS NULL
-         LIMIT 1`,
-      [name],
+  if (targets.length > 0) {
+    const rows = await db.select<{ id: string; name: string }[]>(
+      `SELECT id, LOWER(title) AS name FROM base_entities
+        WHERE deleted_at IS NULL AND LOWER(title) IN (${targets.map(() => 'LOWER(?)').join(', ')})`,
+      targets,
     );
-    const id = rows[0]?.id;
-    if (id && id !== from_entity_id) resolved.add(id);
-    else if (!id) unresolved.push(name);
+    const byName = new Map(rows.map((r) => [r.name, r.id]));
+    for (const name of targets) {
+      // SQLite's LOWER only changes A–Z.
+      const id = byName.get(name.replace(/[A-Z]/g, (c) => c.toLowerCase()));
+      if (id && id !== from_entity_id) resolved.add(id);
+      else if (!id) unresolved.push(name);
+    }
   }
 
   // Existing wiki_link relations originating from this entity.

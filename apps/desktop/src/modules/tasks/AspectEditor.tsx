@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { TaskAspectData } from '@syncrohws/shared-types';
 import { Input } from '@/ui/components/input';
-import { Textarea } from '@/ui/components/textarea';
+import { ChecklistEditor } from './ChecklistEditor';
 import { Button } from '@/ui/components/button';
 import { toLocalInput } from '@/lib/utils';
 import { loadColumns, type KanbanColumn } from './columns';
@@ -94,23 +94,10 @@ export function AspectEditor({ aspect, onChange, onRemove }: AspectEditorProps):
 
       <div>
         <label className="text-xs font-medium text-muted-foreground">Checklist</label>
-        <Textarea
-          value={(data.checklist ?? []).map((c) => `${c.checked ? '[x]' : '[ ]'} ${c.text}`).join('\n')}
-          onChange={(e) => {
-            const lines = e.target.value.split('\n').filter((l) => l.trim());
-            const items = lines.map((l, i) => {
-              const m = l.match(/^\s*\[([ xX])\]\s*(.*)$/);
-              return {
-                id: data.checklist?.[i]?.id ?? crypto.randomUUID(),
-                text: m ? (m[2] ?? '') : l,
-                checked: m ? m[1]?.toLowerCase() === 'x' : false,
-              };
-            });
-            onChange({ checklist: items });
-          }}
-          rows={4}
-          placeholder="[ ] item one\n[x] item two"
-          className="font-mono text-xs"
+        <ChecklistEditor
+          key={aspect.id}
+          items={data.checklist ?? []}
+          onChange={(checklist) => onChange({ checklist })}
         />
       </div>
 

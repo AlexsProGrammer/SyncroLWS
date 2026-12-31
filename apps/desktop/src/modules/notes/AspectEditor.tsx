@@ -4,16 +4,17 @@ import type { AspectEditorProps } from '@/registry/ToolRegistry';
 import type { NoteAspectData } from '@syncrohws/shared-types';
 import { Button } from '@/ui/components/button';
 import { eventBus } from '@/core/events';
-import { getEntity, reconcileWikiLinks } from '@/core/entityStore';
+import { getEntity } from '@/core/entityStore';
+import type { Editor } from '@tiptap/core';
 import { ai, getAISettings } from '@/core/ai';
 
 /**
  * Notes aspect editor — thin wrapper around the shared `RichTextEditor` that
- * adds notes-specific concerns: wiki-link click resolution and the post-save
- * `reconcileWikiLinks` side-effect (Phase E).
+ * adds notes-specific concerns: wiki-link click resolution and the AI summary.
  */
 export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorProps): React.ReactElement {
   const data = aspect.data as Partial<NoteAspectData>;
+  const editorRef = React.useRef<Editor | null>(null);
   const [aiBusy, setAiBusy] = React.useState(false);
   const [aiError, setAiError] = React.useState<string | null>(null);
 
@@ -25,17 +26,20 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
         setAiError('Enable AI in Settings → AI first.');
         return;
       }
-      const md = (data.content_md ?? '').trim();
+      const md = editorRef.current?.getText({ blockSeparator: '\n\n' }).trim() ?? '';
       if (md.length < 30) {
         setAiError('Note is too short to summarize.');
         return;
       }
       const summary = await ai.summarize(md, { sentences: 3 });
-      const quote = `AI summary: ${summary}`;
-      onChange({
-        content_md: `${quote}\n\n${md}`,
-        content_json: prependQuote(data.content_json, md, quote),
-      });
+      // Into the editor, as one step that Ctrl+Z takes back. Autosave stores it.
+      editorRef.current
+        ?.chain()
+        .insertContentAt(0, {
+          type: 'blockquote',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: `AI summary: ${summary}` }] }],
+        })
+        .run();
     } catch (err) {
       setAiError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -47,6 +51,7 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
     <div className="flex h-full flex-col">
       <RichTextEditor
         key={aspect.id}
+        editorRef={editorRef}
         contentJson={data.content_json}
         contentMd={data.content_md}
         placeholder="Start writing…"
@@ -63,12 +68,8 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
           codeBlock: true,
           slashMenu: true,
         }}
-        onChange={({ content_md, content_json }) => {
-          onChange({ content_md, content_json });
-          void reconcileWikiLinks(core.id, content_md).catch((err) => {
-            console.error('[notes] wiki-link reconcile failed:', err);
-          });
-        }}
+        // Wiki links are reconciled by the module, once for each save.
+        onChange={({ content_md, content_json }) => onChange({ content_md, content_json })}
         onWikiLinkClick={(linkText) => {
           void resolveAndOpenLink(linkText);
         }}
@@ -87,22 +88,6 @@ export function AspectEditor({ core, aspect, onChange, onRemove }: AspectEditorP
       </div>
     </div>
   );
-}
-
-/** The editor shows `content_json`, so a summary has to go in there as well. */
-function prependQuote(contentJson: string | undefined, md: string, quote: string): string {
-  const paragraph = (text: string) =>
-    text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' };
-  let body: unknown[];
-  try {
-    body = (JSON.parse(contentJson ?? '') as { content: unknown[] }).content;
-  } catch {
-    body = md.split(/\n\n+/).map(paragraph);
-  }
-  return JSON.stringify({
-    type: 'doc',
-    content: [{ type: 'blockquote', content: [paragraph(quote)] }, ...body],
-  });
 }
 
 async function resolveAndOpenLink(linkText: string): Promise<void> {
