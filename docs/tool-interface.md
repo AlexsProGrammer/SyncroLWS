@@ -31,6 +31,7 @@ optional. `modules/tasks/capabilities.ts` uses all of them and serves as the exa
 | `calendarSource` | list of sources in every calendar |
 | `todayItems(day)` | a section on Today |
 | `metrics` | “App data” in Analytics |
+| `reminders(from, to, ws)` | system notifications due in that time, for any workspace of the profile |
 
 A new tool that only adds actions needs one file:
 
@@ -43,6 +44,12 @@ export const capabilities: ToolCapabilities = {
   actions: [{ id: 'hello', label: 'Say hello', icon: Hand, appliesTo: () => true, run: async () => {} }],
 };
 ```
+
+A reminder has a `key` that is unique per occurrence; the same key is shown once. It is
+only shown while the app runs, so read through the given `ws` and not the open workspace.
+
+A calendar item of a repeating entry also gives `series.change` and `series.remove`, which
+take a scope (`one`, `following` or `all`). The calendar asks for the scope.
 
 An error in one tool is logged and hides only what that tool offers.
 

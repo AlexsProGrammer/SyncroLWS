@@ -22,6 +22,18 @@ send nothing.
 Container and reverse proxy logs are outside the application; set their
 retention yourself.
 
+## What the desktop app contacts and shows
+
+- **Bookmarks:** when a bookmark is added, the app requests the page and its icon from that
+  website to fill in title, description and icon. The website sees your IP address. Only
+  `http`/`https` to public addresses, at most 5 redirects, 8 seconds, 512 KB for the page and
+  200 KB for the icon; no system proxy is used. Turn it off under Settings → General.
+- **Reminders and notifications:** calendar events, habits and the Pomodoro timer are shown as
+  system notifications, with their titles, only while the app runs. The operating system may
+  keep them in its notification history. Reminders can be turned off under Settings → General.
+- **Analytics:** imported files stay on the device. Only the chart settings, the dataset name
+  and its ID sync.
+
 ## What a share link shows
 
 Only listed fields leave the server (`apps/backend/src/portal-filter.ts`).
